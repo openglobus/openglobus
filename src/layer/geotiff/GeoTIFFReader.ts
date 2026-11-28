@@ -6,7 +6,7 @@ import * as mercator from "../../mercator";
 import { getFastNoDataChecker, getRasterMinMax, parseNoDataValue } from "./ColorScale";
 import { warpRasters } from "./warp";
 import type { IWarpParams } from "./warp";
-import { getProjectionHelper, type IProjectionHelper } from "./utm";
+import { getDefinitionProjectionHelper, getProjectionHelper, type IProjectionHelper } from "./utm";
 import { acquireWorkerPool, type IWorkerPoolHandle } from "./workerPool";
 import type { Segment } from "../../segment/Segment";
 import { defineProjection } from "../../proj/epsgIo";
@@ -95,14 +95,20 @@ const CONVERTED_PHOTOMETRICS = [5, 6, 8];
 
 const PALETTE_PHOTOMETRIC = 3;
 
+const EPSG_CODE = /^(?:urn:ogc:def:crs:)?(?:EPSG:(?:[\d.]*:)?)?(\d+)$/i;
+
+/**
+ * Returns the EPSG code of the crs option: a number, "2193", "EPSG:2193" or "urn:ogc:def:crs:EPSG::2193".
+ * Another string is a proj4 or WKT definition, it has no code.
+ */
 export function parseCrsCode(crs?: number | string): number | undefined {
-    if (!crs) return;
-    if (typeof crs === "number") return crs;
-    if (typeof crs === "string") {
-        const match = crs.match(/\d+/);
-        return match ? parseInt(match[0], 10) : undefined;
+    if (typeof crs === "number") {
+        return crs || undefined;
     }
-    return;
+
+    const match = typeof crs === "string" ? crs.trim().match(EPSG_CODE) : null;
+
+    return match ? parseInt(match[1], 10) : undefined;
 }
 
 export class GeoTIFFReader implements IGeoTIFFReader {
@@ -222,9 +228,22 @@ export class GeoTIFFReader implements IGeoTIFFReader {
         const geoKeys = baseImage.getGeoKeys() || {};
         let crsCode = +(geoKeys.ProjectedCSTypeGeoKey || geoKeys.GeographicTypeGeoKey || 0);
 
-        const forcedCrs = parseCrsCode(this.options.crs);
+        const crs = this.options.crs;
+        const forcedCrs = parseCrsCode(crs);
+        const definition = !forcedCrs && typeof crs === "string" ? crs.trim() : "";
+        const definitionHelper = definition ? getDefinitionProjectionHelper(definition) : null;
+
+        if (definition && !definitionHelper) {
+            console.warn(
+                `[GeoTIFFReader] crs "${definition}" is neither an EPSG code nor a proj4 or WKT definition, ` +
+                    `the GeoTIFF CRS is taken.`
+            );
+        }
+
         if (forcedCrs) {
             crsCode = forcedCrs;
+        } else if (definitionHelper) {
+            crsCode = 0;
         } else if (crsCode === 32767 || crsCode === 65535 || !crsCode) {
             if (minX >= -180.5 && maxX <= 180.5 && minY >= -90.5 && maxY <= 90.5) {
                 crsCode = 4326;
@@ -233,7 +252,7 @@ export class GeoTIFFReader implements IGeoTIFFReader {
             }
         }
         this.crsCode = crsCode;
-        this._projHelper = await this._resolveProjection(crsCode);
+        this._projHelper = definitionHelper || (await this._resolveProjection(crsCode));
         this.crsResolved = true;
 
         // Calculate WGS84 Extent
