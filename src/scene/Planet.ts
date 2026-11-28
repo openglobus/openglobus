@@ -1089,13 +1089,11 @@ export class Planet extends Scene {
         }
 
         if (this.terrain) {
-            this.terrain.abortLoading();
-            this.terrain.clearCache();
-            this.terrain._planet = null;
+            this.terrain._unbindPlanet();
         }
 
         this.terrain = terrain;
-        this.terrain._planet = this;
+        this.terrain._bindPlanet(this);
 
         this._normalMapCreator.setGridSize(terrain.plainGridSize);
 

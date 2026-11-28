@@ -371,6 +371,16 @@ class EmptyTerrain {
 
     public clearCache() {}
 
+    public _bindPlanet(planet: Planet) {
+        this._planet = planet;
+    }
+
+    public _unbindPlanet() {
+        this.abortLoading();
+        this.clearCache();
+        this._planet = null;
+    }
+
     /**
      * Returns the cache state, null when the terrain has no cache.
      * @public

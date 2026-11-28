@@ -242,7 +242,8 @@ describe("DragAndDrop asking about a GeoTIFF", () => {
 
         expect(terrain.name).toBe("bdem");
 
-        await terrain.whenReady();
+        // An empty file is not a GeoTIFF
+        await expect(terrain.whenReady()).rejects.toThrow();
         error.mockRestore();
     });
 });
