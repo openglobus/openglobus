@@ -223,6 +223,7 @@ export interface IGeoTIFFReader {
 
 export interface IGeoTIFFMetadata {
     bbox: [number, number, number, number];
+    /** EPSG code of the bbox CRS, 0 when the crs option is a proj4 or WKT definition */
     crsCode: number;
     crsResolved: boolean;
     width: number;
