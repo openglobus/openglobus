@@ -5,6 +5,7 @@ import { LonLat } from "../../LonLat";
 import { getRasterMinMax } from "./ColorScale";
 import { parseCrsCode, RasterReader } from "./RasterReader";
 import type { IRasterWindow } from "./RasterReader";
+import { getDefinitionProjectionHelper } from "./utm";
 import {
     bboxFromCoordinates,
     bboxFromTransform,
@@ -333,16 +334,29 @@ export class GeoZarrReader extends RasterReader<IGeoZarrReaderParams> {
         );
         this.reverseY = reverseY;
 
-        const crsCode =
-            parseCrsCode(this.options.crs) ??
-            parseCrsAttrs(rootAttrs) ??
-            parseCrsCode(firstLevelDef.crs) ??
-            parseCrsAttrs(levelAttrs) ??
-            parseCrsAttrs(firstArray.attrs) ??
-            (await this._readGridMappingCrs(location, firstLevelDef.path, firstArray)) ??
-            fallbackCrs(bbox);
+        // A crs option that is no EPSG code is a proj4 or WKT definition
+        const crs = this.options.crs;
+        const definition = !parseCrsCode(crs) && typeof crs === "string" ? crs.trim() : "";
+        const definitionHelper = definition ? getDefinitionProjectionHelper(definition) : null;
 
-        await this._setGeoreference(bbox, crsCode);
+        if (definition && !definitionHelper) {
+            console.warn(
+                `[GeoZarrReader] crs "${definition}" is neither an EPSG code nor a proj4 or WKT definition, ` +
+                    `the GeoZarr CRS is taken.`
+            );
+        }
+
+        const crsCode = definitionHelper
+            ? 0
+            : (parseCrsCode(crs) ??
+              parseCrsAttrs(rootAttrs) ??
+              parseCrsCode(firstLevelDef.crs) ??
+              parseCrsAttrs(levelAttrs) ??
+              parseCrsAttrs(firstArray.attrs) ??
+              (await this._readGridMappingCrs(location, firstLevelDef.path, firstArray)) ??
+              fallbackCrs(bbox));
+
+        await this._setGeoreference(bbox, crsCode, definitionHelper);
         this._wrapLongitudes();
 
         // The fill values are NaN after the decoding, a user value is compared with the unpacked values
