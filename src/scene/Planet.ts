@@ -2915,6 +2915,7 @@ export class Planet extends Scene {
         this._terrainWorker.destroy();
         this._plainSegmentWorker.destroy();
         this.remove();
+        this.terrain?._unbindPlanet();
         super.destroy();
     }
 

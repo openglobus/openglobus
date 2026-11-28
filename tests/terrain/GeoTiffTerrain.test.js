@@ -5,6 +5,7 @@ import { CubeQuadTreeStrategy, EquiangularCubeQuadTreeStrategy } from "../../src
 import { STRATEGIES, createStrategy } from "../quadTree/quadTreeScene";
 import { Extent } from "../../src/Extent";
 import { LonLat } from "../../src/LonLat";
+import { Planet } from "../../src/scene/Planet";
 
 // The reader opens a GeoTIFF of the width pixels over the lon degrees
 function stubSource(width, lon) {
@@ -375,6 +376,26 @@ describe("GeoTiffTerrain reader while another terrain is active", () => {
         expect(init).toHaveBeenCalledTimes(2);
         expect(destroy).toHaveBeenCalledTimes(1);
         expect(terrain.reader.isReady).toBe(true);
+    });
+
+    test("is closed with the planet destroyed", async () => {
+        stubSource(163840, 3.515625);
+        const destroy = vi.spyOn(GeoTIFFReader.prototype, "destroy");
+        const terrain = new GeoTiffTerrain(null, { src: "dem.tif" });
+        const planet = new Planet();
+        // The test Worker has no terminate
+        vi.spyOn(planet._terrainWorker, "destroy").mockImplementation(() => {});
+        vi.spyOn(planet._plainSegmentWorker, "destroy").mockImplementation(() => {});
+
+        planet.terrain = terrain;
+        terrain._bindPlanet(planet);
+        await terrain.whenReady();
+
+        planet.destroy();
+        await flush();
+
+        expect(terrain._planet).toBe(null);
+        expect(destroy).toHaveBeenCalledTimes(1);
     });
 
     test("of a failed source is opened again with the terrain", async () => {
