@@ -37,7 +37,8 @@ export interface IGeoTiffTerrainParams extends IProceduralTerrainCommon, IGeoTIF
  * @param {Array.<number>} [options.noDataValues=[-10000]] - Heights of no data, GeoTIFF nodata pixels
  * become the first one.
  * @param {number | null} [options.nodata] - GeoTIFF nodata value, from the GeoTIFF by default.
- * @param {number | string} [options.crs] - GeoTIFF CRS code, when the GeoTIFF has another one or none.
+ * @param {number | string} [options.crs] - GeoTIFF CRS, when the GeoTIFF has another one or none: 2193, "EPSG:2193",
+ * "+proj=..." or WKT.
  */
 class GeoTiffTerrain extends ProceduralTerrain {
     protected _reader: GeoTIFFReader | MultiGeoTIFFReader;

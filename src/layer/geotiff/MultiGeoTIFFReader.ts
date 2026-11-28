@@ -117,8 +117,10 @@ export class MultiGeoTIFFReader implements IGeoTIFFReader {
 
         // `metadata.bbox` is expressed in `metadata.crsCode`, the same contract GeoTIFFReader follows.
         // Sources that share a CRS keep their native bounds, a mixed CRS set falls back to WGS84.
+        // If the crs is a definition, there is no code, the definitions are compared
+        const crsKey = (reader: GeoTIFFReader) => reader.crsCode || reader.options.crs;
         const firstCrs = this.childReaders[0]?.crsCode ?? 4326;
-        const isSharedCrs = this.childReaders.every((reader) => reader.crsCode === firstCrs);
+        const isSharedCrs = this.childReaders.every((reader) => crsKey(reader) === crsKey(this.childReaders[0]));
 
         this.crsCode = isSharedCrs ? firstCrs : 4326;
         this.crsResolved = metas.every((meta) => meta.crsResolved);
