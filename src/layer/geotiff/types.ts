@@ -166,7 +166,7 @@ export interface IGeoTIFFSourceCommon {
     /** Alias for nodata */
     noData?: NoDataValue;
 
-    /** Optional CRS code or definition, e.g. 2193 or "EPSG:2193" */
+    /** Optional CRS: 2193, "EPSG:2193", "+proj=..." or WKT */
     crs?: number | string;
 
     /** HTTP request options for geotiff.js range requests */
@@ -301,6 +301,7 @@ export interface IGeoTIFFReader extends IRasterReader<IGeoTIFFReaderParams> {
 
 export interface IGeoTIFFMetadata {
     bbox: [number, number, number, number];
+    /** EPSG code of the bbox CRS, 0 when the crs option is a proj4 or WKT definition */
     crsCode: number;
     crsResolved: boolean;
     width: number;

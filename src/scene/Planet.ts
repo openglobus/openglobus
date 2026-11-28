@@ -55,6 +55,7 @@ import { wgs84 } from "../ellipsoid/wgs84";
 import type { WebGLBufferExt, WebGLContextExt, WebGLTextureExt, IDefaultTextureParams } from "../webgl/Handler";
 import { ShaderProgram } from "../webgl/ShaderProgram";
 import { Segment } from "../segment/Segment";
+import { getSegmentRayDistance } from "../segment/segmentRaycast";
 import type { AtmosphereParameters } from "../shaders/atmos/atmos";
 import { AtmosphereDeferredShading } from "../renderer/AtmosphereDeferredShading";
 import { PhongDeferredShading } from "../renderer/PhongDeferredShading";
@@ -82,6 +83,7 @@ export interface IPlanetParams {
     maxGridSize?: number;
     maxLoadingRequests?: number;
     atmosphereEnabled?: boolean;
+    aerialPerspectiveEnabled?: boolean;
     transitionOpacityEnabled?: boolean;
     atmosphereParameters?: IAtmosphereParams;
     minDistanceBeforeMemClear?: number;
@@ -116,6 +118,18 @@ export type PlanetEventsList = [
  * @default
  */
 const DEFAULT_MAX_NODES = 400;
+
+/**
+ * A segment the ray of Planet.getRayDistanceTerrain may hit, with the distance where the ray enters its
+ * bounding sphere.
+ */
+interface IRayCandidate {
+    entry: number;
+    seg: Segment | null;
+}
+
+// The candidates of Planet.getRayDistanceTerrain; the entries are reused between calls
+const _rayCandidates: IRayCandidate[] = [];
 
 const ATMOSPHERE_OPACITY_MIN_ALTITUDE = 1500000.0;
 const LOW_ALTITUDE_ATMOSPHERE_MIN_OPACITY = 0.1;
@@ -158,6 +172,8 @@ type IndexBufferCacheData = { buffer: WebGLBufferExt | null };
  * @param {number} [options.specularMinCameraHeight=160000] - Minimal camera height for the specular mask; it fades in up to three times this height. The Earth sea mask is coarse and spills onto land when zoomed in; use 0 for planets without such a mask.
  * @param {number} [options.nightMinCameraHeight=3000000] - Minimal camera height for night lights; they fade in up to three times this height. 0 shows them at full brightness at any height.
  * @param {boolean} [options.atmosphereEnabled=false] - Enables atmosphere rendering.
+ * @param {boolean} [options.aerialPerspectiveEnabled=true] - Enables the atmosphere aerial perspective on the surface
+ * when the camera is low. It is over atmosphereParameters.aerialPerspective.
  * @param {boolean} [options.transitionOpacityEnabled] - Enables terrain transition opacity blending.
  * @param {IAtmosphereParams} [options.atmosphereParameters] - Atmosphere model parameters.
  * @param {number} [options.minDistanceBeforeMemClear] - Camera travel distance threshold before automatic memory cleanup.
@@ -432,6 +448,10 @@ export class Planet extends Scene {
         this.ellipsoid = options.ellipsoid || wgs84;
 
         this._atmosphere = new Atmosphere(options.atmosphereParameters);
+
+        if (options.aerialPerspectiveEnabled != undefined) {
+            this._atmosphere.aerialPerspective = options.aerialPerspectiveEnabled;
+        }
 
         this._shadeMode = normalizeShadeMode(options.shadeMode ?? SHADE_PHONG);
 
@@ -728,6 +748,24 @@ export class Planet extends Scene {
      */
     public get atmosphereEnabled(): boolean {
         return this._atmosphereEnabled;
+    }
+
+    /**
+     * Enables or disables the atmosphere aerial perspective on the surface when the camera is low.
+     * @public
+     * @param {boolean} enabled - Aerial perspective activity flag.
+     */
+    public set aerialPerspectiveEnabled(enabled: boolean) {
+        this._atmosphere.aerialPerspective = enabled;
+    }
+
+    /**
+     * Returns aerial perspective activity flag.
+     * @public
+     * @returns {boolean} - `true` when aerial perspective is enabled.
+     */
+    public get aerialPerspectiveEnabled(): boolean {
+        return this._atmosphere.aerialPerspective;
     }
 
     /**
@@ -1051,13 +1089,11 @@ export class Planet extends Scene {
         }
 
         if (this.terrain) {
-            this.terrain.abortLoading();
-            this.terrain.clearCache();
-            this.terrain._planet = null;
+            this.terrain._unbindPlanet();
         }
 
         this.terrain = terrain;
-        this.terrain._planet = this;
+        this.terrain._bindPlanet(this);
 
         this._normalMapCreator.setGridSize(terrain.plainGridSize);
 
@@ -1671,13 +1707,12 @@ export class Planet extends Scene {
             this._updateAtmosphereMaxMinOpacity();
         }
 
-        // free memory
+        // free memory, the terrain caches are limited by themselves (LRU)
         if (
             !this.disableMemClear &&
             this._createdNodesCount > this._maxNodes &&
             this._distBeforeMemClear > this._minDistanceBeforeMemClear
         ) {
-            this.terrain!.clearCache();
             this.memClear();
         }
 
@@ -2460,6 +2495,97 @@ export class Planet extends Scene {
         if (distance) {
             let ray = this.renderer!.activeCamera!.getRay(ms.x, ms.y);
             return ray.origin.add(ray.direction.scaleTo(distance));
+        }
+    }
+
+    /**
+     * Returns the distance along the ray to where it first hits the terrain, as it is drawn, or Infinity when it
+     * hits no terrain. The distance is in lengths of ray.direction, so it is in metres for a normalized ray such
+     * as camera.getRay(x, y). Only the terrain segments rendered in the last frame are taken into account, and
+     * nothing but the terrain: unlike getDistanceFromPixel, it does not see 3D objects and does not use the
+     * depth buffer.
+     * @public
+     * @param {Ray} ray - Ray, cartesian coordinates.
+     * @returns {number} -
+     */
+    public getRayDistanceTerrain(ray: Ray): number {
+        const nodes = this.quadTreeStrategy._renderedNodes,
+            candidates = _rayCandidates;
+
+        let n = 0;
+
+        // The segments whose bounding sphere the ray passes, sorted by where it enters the sphere
+        for (let i = 0; i < nodes.length; i++) {
+            const seg = nodes[i].segment;
+
+            if (!seg || !seg.renderVertices) {
+                continue;
+            }
+
+            const bs = seg.bsphere;
+
+            let entry = 0;
+
+            if (bs && bs.radius > 0) {
+                entry = ray.hitSphereDistance(bs);
+                if (entry === Infinity) {
+                    continue;
+                }
+            }
+
+            let c = candidates[n];
+            if (!c) {
+                c = candidates[n] = { entry: 0, seg: null };
+            }
+
+            // insertion by entry: there are only a few candidates
+            let k = n++;
+            while (k > 0 && candidates[k - 1].entry > entry) {
+                candidates[k] = candidates[k - 1];
+                k--;
+            }
+            candidates[k] = c;
+            c.entry = entry;
+            c.seg = seg;
+        }
+
+        let best = Infinity;
+
+        for (let i = 0; i < n; i++) {
+            const c = candidates[i];
+            if (c.entry >= best) {
+                break;
+            }
+            const t = getSegmentRayDistance(c.seg!, ray, best);
+            if (t < best) {
+                best = t;
+            }
+        }
+
+        // The entries are kept for the next call, the segments are not
+        for (let i = 0; i < n; i++) {
+            candidates[i].seg = null;
+        }
+
+        return best;
+    }
+
+    /**
+     * Returns where the ray first hits the terrain, as it is drawn, or undefined when it hits no terrain.
+     * Only the terrain segments rendered in the last frame are taken into account, see getRayDistanceTerrain.
+     * @public
+     * @param {Ray} ray - Ray, cartesian coordinates.
+     * @param {Vec3} [res] - Result.
+     * @returns {Vec3 | undefined} -
+     */
+    public getRayIntersectionTerrain(ray: Ray, res: Vec3 = new Vec3()): Vec3 | undefined {
+        const t = this.getRayDistanceTerrain(ray);
+        if (t !== Infinity) {
+            return res.set(
+                ray.origin.x + ray.direction.x * t,
+                ray.origin.y + ray.direction.y * t,
+                ray.origin.z + ray.direction.z * t
+            );
         }
     }
 

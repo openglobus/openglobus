@@ -2,7 +2,7 @@ import { Extent } from "../Extent";
 import { binaryInsert, getMatrixSubArray64, getMatrixSubArrayBoundsExt } from "../utils/shared";
 import { getMedian } from "../terrain/terrainUtils";
 import { LonLat } from "../LonLat";
-import { MAX, MIN } from "../math";
+import { MAX, MIN, pow2i } from "../math";
 import { Segment } from "../segment/Segment";
 import { QuadTreeStrategy } from "./QuadTreeStrategy";
 
@@ -140,7 +140,8 @@ class Node {
         this.quadTreeStrategy = quadTreeStrategy;
         this.parentNode = parent;
         this.partId = partId;
-        this.nodeId = partId + (parent ? parent.nodeId * 4 + 1 : 0);
+        const nodeId = partId + (parent ? parent.nodeId * 4 + 1 : 0);
+        this.nodeId = parent && (parent.nodeId < 0 || nodeId > Number.MAX_SAFE_INTEGER) ? -2 - this.__id : nodeId;
         this.state = null;
         this.prevState = null;
         this.appliedTerrainNodeId = -1;
@@ -854,7 +855,7 @@ class Node {
             }
         }
 
-        const dZ2 = 2 << (seg.tileZoom - pn.segment.tileZoom - 1);
+        const dZ2 = pow2i(seg.tileZoom - pn.segment.tileZoom);
 
         seg._normalMapSource = pn.segment;
         seg.normalMapTexture = pn.segment.normalMapTexture;
@@ -880,7 +881,7 @@ class Node {
             return;
         }
 
-        let dZ2 = 2 << (seg.tileZoom - pn.segment.tileZoom - 1), // 2 * Math.pow(2, dZ-1)
+        let dZ2 = pow2i(seg.tileZoom - pn.segment.tileZoom),
             offsetX = seg.tileX - pn.segment.tileX * dZ2,
             offsetY = seg.tileY - pn.segment.tileY * dZ2;
 
@@ -953,12 +954,29 @@ class Node {
             let i0 = Math.floor(gridSize * offsetY),
                 j0 = Math.floor(gridSize * offsetX);
 
-            let bigOne;
-            if (pseg.gridSize === 1) {
-                bigOne = pseg.terrainVertices!;
-            } else {
-                bigOne = getMatrixSubArray64(pseg.terrainVertices!, pseg.gridSize, i0, j0, 1);
+            let bigOne = getMatrixSubArray64(pseg.terrainVertices!, pseg.gridSize, i0, j0, 1);
+
+            const el = seg.planet.ellipsoid,
+                prtc = pseg._relativeCenter,
+                pe = pseg.getExtent(),
+                cellWidth = pe.getWidth() / pseg.gridSize,
+                cellHeight = pe.getHeight() / pseg.gridSize,
+                cellWest = pe.southWest.lon + j0 * cellWidth,
+                cellNorth = pe.northEast.lat - i0 * cellHeight;
+
+            for (let k = 0; k < 4; k++) {
+                const s = el.lonLatToCartesian(
+                        pseg.getLonLat(cellWest + (k & 1) * cellWidth, cellNorth - (k >> 1) * cellHeight)
+                    ),
+                    k3 = k * 3;
+                bigOne[k3] += prtc.x - s.x;
+                bigOne[k3 + 1] += prtc.y - s.y;
+                bigOne[k3 + 2] += prtc.z - s.z;
             }
+
+            const se = seg.getExtent(),
+                segWidth = se.getWidth(),
+                segHeight = se.getHeight();
 
             let insideSize = 1.0 / gridSize;
 
@@ -995,7 +1013,15 @@ class Node {
                         .addA(v_rb);
                 }
 
-                coords.addA(pseg._relativeCenter);
+                // The height over the vertex surface point
+                coords.addA(
+                    el.lonLatToCartesian(
+                        seg.getLonLat(
+                            se.southWest.lon + _vertOrder[i].x * segWidth,
+                            se.northEast.lat - _vertOrder[i].y * segHeight
+                        )
+                    )
+                );
                 let dstCoords = coords.sub(seg._relativeCenter);
 
                 Vec3.doubleToTwoFloats(dstCoords, _tempHigh, _tempLow);
@@ -1183,7 +1209,7 @@ class Node {
                 dz = ns.tileZoom - seg.tileZoom;
 
             if (dz >= 0) {
-                if (nPos === pos * (1 << dz)) {
+                if (nPos === pos * pow2i(dz)) {
                     return n;
                 }
             } else {
@@ -1211,7 +1237,7 @@ class Node {
             offset = 0;
 
         while (pNode.segment.tileZoom > neighbourZoom) {
-            offset += PARTOFFSET[pNode.partId][side] / (1 << (pNode.segment.tileZoom - neighbourZoom));
+            offset += PARTOFFSET[pNode.partId][side] / pow2i(pNode.segment.tileZoom - neighbourZoom);
             pNode = pNode.parentNode!;
         }
 

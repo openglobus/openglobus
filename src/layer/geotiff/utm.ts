@@ -156,3 +156,21 @@ export function getProjectionHelper(
         unproject: (p: number[]) => proj4(epsgStr, "EPSG:4326", p)
     };
 }
+
+/**
+ * Returns the projection helper of a proj4 or WKT definition, null if proj4 can't parse it.
+ */
+export function getDefinitionProjectionHelper(definition: string): IProjectionHelper | null {
+    let converter: { forward: (p: number[]) => number[]; inverse: (p: number[]) => number[] };
+
+    try {
+        converter = proj4("EPSG:4326", definition);
+    } catch {
+        return null;
+    }
+
+    return {
+        project: (p: number[]) => converter.forward(p),
+        unproject: (p: number[]) => converter.inverse(p)
+    };
+}

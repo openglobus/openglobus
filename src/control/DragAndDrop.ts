@@ -316,7 +316,12 @@ export class DragAndDrop extends Control {
     protected async _addTiffTerrain(file: File) {
         const terrain = this._createTiffTerrain(file);
 
-        await terrain.whenReady();
+        try {
+            await terrain.whenReady();
+        } catch (err) {
+            terrain.reader.destroy();
+            throw err;
+        }
 
         if (!this.renderer) {
             terrain.reader.destroy();

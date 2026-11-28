@@ -130,6 +130,11 @@ class SegmentCube extends Segment {
         ];
     }
 
+    protected override _getBoundsPoints(): Vec3[] {
+        const e = this.planet.ellipsoid;
+        return this._getExtremePoints().map((p) => e.lonLatToCartesian(this.getLonLat(p.lon, p.lat)));
+    }
+
     public override createBoundsByExtent() {
         this._createExtentNormals();
 

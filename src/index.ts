@@ -5,7 +5,7 @@ import * as math from "./math";
 import * as mercator from "./mercator";
 import * as utils from "./utils/shared";
 import * as bv from "./bv/index";
-import * as control from "./control/index";
+import * as control from "./control";
 import * as scene from "./scene/index";
 import * as terrain from "./terrain/index";
 import * as layer from "./layer/index";
@@ -110,6 +110,7 @@ import {
     EmptyTerrain,
     GlobusTerrain,
     RgbTerrain,
+    CubeRgbTerrain,
     BilTerrain,
     GlobusRgbTerrain,
     MapterhornTerrain,
@@ -149,6 +150,7 @@ export {
     EmptyTerrain,
     GlobusTerrain,
     RgbTerrain,
+    CubeRgbTerrain,
     GlobusRgbTerrain,
     MapterhornTerrain,
     ProceduralTerrain,
@@ -198,3 +200,5 @@ export {
     Loader,
     IResponse
 };
+
+export * from "./control";

@@ -3,6 +3,7 @@ import type { Pool, ReadRastersOptions } from "geotiff";
 import { getRasterMinMax, parseNoDataValue } from "./ColorScale";
 import { isLonLatBBox, parseCrsCode, RasterReader } from "./RasterReader";
 import type { IRasterWindow } from "./RasterReader";
+import { getDefinitionProjectionHelper } from "./utm";
 import { acquireWorkerPool, type IWorkerPoolHandle } from "./workerPool";
 import type { GeoTIFFSource, IBandStats, IGeoTIFFMetadata, IGeoTIFFReader, IGeoTIFFReaderParams } from "./types";
 
@@ -133,14 +134,27 @@ export class GeoTIFFReader extends RasterReader<IGeoTIFFReaderParams> implements
         const geoKeys = baseImage.getGeoKeys() || {};
         let crsCode = +(geoKeys.ProjectedCSTypeGeoKey || geoKeys.GeographicTypeGeoKey || 0);
 
-        const forcedCrs = parseCrsCode(this.options.crs);
+        const crs = this.options.crs;
+        const forcedCrs = parseCrsCode(crs);
+        const definition = !forcedCrs && typeof crs === "string" ? crs.trim() : "";
+        const definitionHelper = definition ? getDefinitionProjectionHelper(definition) : null;
+
+        if (definition && !definitionHelper) {
+            console.warn(
+                `[GeoTIFFReader] crs "${definition}" is neither an EPSG code nor a proj4 or WKT definition, ` +
+                    `the GeoTIFF CRS is taken.`
+            );
+        }
+
         if (forcedCrs) {
             crsCode = forcedCrs;
+        } else if (definitionHelper) {
+            crsCode = 0;
         } else if (crsCode === 32767 || crsCode === 65535 || !crsCode) {
             crsCode = isLonLatBBox(bbox) ? 4326 : 3857;
         }
 
-        await this._setGeoreference(bbox, crsCode);
+        await this._setGeoreference(bbox, crsCode, definitionHelper);
 
         const samplesPerPixel = baseImage.getSamplesPerPixel();
 

@@ -185,6 +185,7 @@ export class NormalMapCreator {
             fragmentShader: `#version 300 es
                         precision highp float;
                         precision highp sampler2D;
+                        precision highp int;
 
                         // The normals of the (gridSize + 1)² grid vertices, the rows from the north, as the array
                         // is: a component a texel, NORMALS_TEXTURE_WIDTH texels a row
@@ -247,7 +248,6 @@ export class NormalMapCreator {
         const gl = this._handler!.gl!,
             half = normals.BYTES_PER_ELEMENT === 2,
             type = half ? gl.HALF_FLOAT : gl.FLOAT,
-
             // The half floats go to WebGL as their bits
             data = half ? new Uint16Array(normals.buffer, normals.byteOffset, normals.length) : normals;
 

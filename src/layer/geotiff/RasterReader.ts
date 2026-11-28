@@ -83,14 +83,20 @@ const POLE_LAT = 90 - 1e-9;
 // How far inside the tile, along the tile column, the longitude of a pole is taken
 const POLE_STEP = 1e-6;
 
+const EPSG_CODE = /^(?:urn:ogc:def:crs:)?(?:EPSG:(?:[\d.]*:)?)?(\d+)$/i;
+
+/**
+ * Returns the EPSG code of the crs option: a number, "2193", "EPSG:2193" or "urn:ogc:def:crs:EPSG::2193".
+ * Another string is a proj4 or WKT definition, it has no code.
+ */
 export function parseCrsCode(crs?: number | string): number | undefined {
-    if (!crs) return;
-    if (typeof crs === "number") return crs;
-    if (typeof crs === "string") {
-        const match = crs.match(/\d+/);
-        return match ? parseInt(match[0], 10) : undefined;
+    if (typeof crs === "number") {
+        return crs || undefined;
     }
-    return;
+
+    const match = typeof crs === "string" ? crs.trim().match(EPSG_CODE) : null;
+
+    return match ? parseInt(match[1], 10) : undefined;
 }
 
 /**
@@ -340,14 +346,19 @@ export abstract class RasterReader<P extends IRasterReaderParams = IRasterReader
      * Sets the native bounding box and the CRS, and calculates the WGS84 extent of the raster.
      *
      * @param bbox - Bounding box in the native coordinates [minX, minY, maxX, maxY].
-     * @param crsCode - EPSG code of the native coordinates.
+     * @param crsCode - EPSG code of the native coordinates, 0 when they are given by a definition.
+     * @param helper - Projection helper of a proj4 or WKT definition, it takes the place of the code.
      */
-    protected async _setGeoreference(bbox: [number, number, number, number], crsCode: number): Promise<void> {
+    protected async _setGeoreference(
+        bbox: [number, number, number, number],
+        crsCode: number,
+        helper?: IProjectionHelper | null
+    ): Promise<void> {
         this.nativeBBox = bbox;
         const [minX, minY, maxX, maxY] = bbox;
 
         this.crsCode = crsCode;
-        this._projHelper = await this._resolveProjection(crsCode);
+        this._projHelper = helper || (await this._resolveProjection(crsCode));
         this.crsResolved = true;
 
         // Calculate WGS84 Extent

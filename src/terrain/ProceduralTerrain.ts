@@ -1,8 +1,5 @@
-import { createEvents } from "../Events";
 import { EmptyTerrain } from "./EmptyTerrain";
 import type { IEmptyTerrainParams, ITerrainCacheInfo } from "./EmptyTerrain";
-import { TERRAIN_EVENTS } from "./GlobusTerrain";
-import type { TerrainEvents } from "./GlobusTerrain";
 import {
     createHeightsLevels,
     createHeightsLevelsSource,
@@ -16,7 +13,7 @@ import type { IHeightsLevelsSource } from "./terrainUtils";
 import { Extent } from "../Extent";
 import { Layer } from "../layer/Layer";
 import { LonLat } from "../LonLat";
-import { isPowerOfTwo } from "../math";
+import { isPowerOfTwo, pow2i } from "../math";
 import { Vec3 } from "../math/Vec3";
 import type { Segment } from "../segment/Segment";
 import { LRUCache } from "../utils/LRUCache";
@@ -79,8 +76,6 @@ type TileHeights = {
  * });
  */
 class ProceduralTerrain extends EmptyTerrain {
-    public events: TerrainEvents;
-
     protected _loading: number;
 
     protected _getHeights: GetHeightsFunc;
@@ -105,7 +100,6 @@ class ProceduralTerrain extends EmptyTerrain {
             name: name || "ProceduralTerrain"
         });
 
-        this.events = createEvents(TERRAIN_EVENTS, this);
         this.isEmpty = false;
         this.equalizeNormals = true;
         this.plainGridSize = options.plainGridSize || 128;
@@ -228,7 +222,7 @@ class ProceduralTerrain extends EmptyTerrain {
             return this._getSegmentHeights(s);
         }
 
-        let d = 1 << (zoom - s.tileZoom),
+        let d = pow2i(zoom - s.tileZoom),
             e = s.getExtent(),
             width = e.getWidth() / d,
             height = e.getHeight() / d,
@@ -350,7 +344,7 @@ class ProceduralTerrain extends EmptyTerrain {
             return n.segment;
         }
 
-        let d = 1 << (segment.tileZoom - this.maxNativeZoom),
+        let d = pow2i(segment.tileZoom - this.maxNativeZoom),
             e = segment.getExtent(),
             width = e.getWidth(),
             height = e.getHeight(),
