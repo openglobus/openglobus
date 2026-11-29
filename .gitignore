@@ -11,3 +11,4 @@ lib
 examples
 *.tsbuildinfo
 /bench-tmp
+_sandbox/
