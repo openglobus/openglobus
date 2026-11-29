@@ -254,11 +254,12 @@ export class Framebuffer extends BaseFramebuffer {
      *  attachment: "COLOR_ATTACHMENT",
      *  readAsync: true
      * }],
+     * @returns {boolean} false when the read is skipped, because the previous one is not finished yet.
      **/
-    public readPixelBuffersAsync = (callback?: (buf: this) => void) => {
+    public readPixelBuffersAsync = (callback?: (buf: this) => void): boolean => {
         const gl = this.handler.gl!;
 
-        if (this._skipFrame) return;
+        if (this._skipFrame) return false;
 
         this._skipFrame = true;
 
@@ -296,7 +297,16 @@ export class Framebuffer extends BaseFramebuffer {
             gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
             callback && callback(this);
         });
+
+        return true;
     };
+
+    /**
+     * True while an async pixel buffers read is in flight.
+     */
+    public get isReadingPixelBuffers(): boolean {
+        return this._skipFrame;
+    }
 
     /**
      * Synchronously reads all configured async pixel buffers for the current framebuffer state.

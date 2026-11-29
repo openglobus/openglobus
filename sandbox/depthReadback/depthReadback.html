@@ -1,0 +1,666 @@
+<html>
+    <head>
+        <title>OpenGlobus - Depth readback benchmark</title>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="stylesheet" href="../../css/og.css" type="text/css" />
+        <style>
+            body {
+                padding: 0;
+                margin: 0;
+                overflow: hidden;
+            }
+            #panel {
+                position: absolute;
+                left: 8px;
+                top: 8px;
+                max-width: calc(100% - 16px);
+                max-height: calc(100% - 16px);
+                box-sizing: border-box;
+                overflow: auto;
+                padding: 8px 10px;
+                background: rgba(20, 22, 26, 0.88);
+                color: #e8e8e8;
+                font: 12px sans-serif;
+                border-radius: 4px;
+            }
+            #panel.collapsed > :not(.title) {
+                display: none;
+            }
+            #panel .title {
+                font-weight: bold;
+                font-size: 13px;
+                margin-bottom: 6px;
+                cursor: pointer;
+            }
+            #panel .row {
+                margin: 6px 0;
+                display: flex;
+                flex-wrap: wrap;
+                gap: 4px 10px;
+                align-items: center;
+            }
+            #panel button {
+                font: 12px sans-serif;
+                padding: 3px 10px;
+            }
+            #panel input[type="number"] {
+                width: 48px;
+            }
+            #live,
+            #device {
+                color: #b8c0c8;
+                white-space: pre-wrap;
+                font: 11px monospace;
+            }
+            table {
+                border-collapse: collapse;
+                font: 11px monospace;
+                margin-top: 6px;
+            }
+            th,
+            td {
+                border: 1px solid #444;
+                padding: 2px 5px;
+                text-align: right;
+                white-space: nowrap;
+            }
+            th {
+                background: #2a2e34;
+            }
+            td.l {
+                text-align: left;
+            }
+            textarea {
+                width: 100%;
+                height: 120px;
+                font: 10px monospace;
+            }
+        </style>
+    </head>
+
+    <body>
+        <div id="globus" style="position: absolute; width: 100%; height: 100%"></div>
+        <div id="panel">
+            <div class="title" id="title">Depth readback benchmark (tap to collapse)</div>
+            <div class="row">
+                Live: mode
+                <select id="liveMode">
+                    <option>full</option>
+                    <option>packed</option>
+                    <option>query</option>
+                </select>
+                size
+                <select id="liveSize"></select>
+            </div>
+            <div id="live"></div>
+            <div class="row">
+                Modes:
+                <label><input type="checkbox" name="mode" value="full" checked />full</label>
+                <label><input type="checkbox" name="mode" value="packed" checked />packed</label>
+                <label><input type="checkbox" name="mode" value="query" checked />query</label>
+            </div>
+            <div class="row" id="sizes">Depth sizes:</div>
+            <div class="row">
+                <label>seconds per run <input type="number" id="secs" value="5" min="1" max="60" /></label>
+                <label><input type="checkbox" id="picking" />picking reads too</label>
+            </div>
+            <div class="row">
+                <button id="run">Run</button>
+                <button id="copy">Copy JSON</button>
+                <span id="status"></span>
+            </div>
+            <div id="tableWrap"></div>
+            <textarea id="json" hidden readonly></textarea>
+            <div id="device"></div>
+        </div>
+        <script type="module" id="og-sandbox-script">
+            import { Globe, ProceduralTerrain, CanvasTiles, LonLat } from "../../lib/og.es.js";
+            //
+            // Depth buffer readback: "full" (frustum RGBA8 + depth RGBA16F read as FLOAT, the current way),
+            // "packed" (the whole depth packed into one RGBA8 target) and "query" (only the needed texels,
+            // MAX_DEPTH_QUERY_POINTS x 1 RGBA8), for the depth framebuffer sizes below.
+            //
+            // A run: static camera, the depth is rendered and read every frame (og reads it at most every
+            // 200 ms after pointer moves, here it is forced to show the cost), the picking readback is off
+            // unless "picking reads too" is checked. Measured on the main thread:
+            //   submit  - the time inside Framebuffer.readPixelBuffersAsync (readPixels into the pixel buffer,
+            //             fence, flush); a browser that reads synchronously stalls here;
+            //   copy    - the time inside getBufferSubData, made when the fence is signalled;
+            //   latency - from the submit to the data on the CPU, in ms and frames;
+            //   frame   - the time between frames;
+            //   blocked - (submit + copy) share of the run time.
+            // check: the distances at 9 screen points after a fresh read, compared with "full" of the same size.
+            //
+            // URL: ?modes=full,packed,query&sizes=640x480,1280x960,canvas&secs=5&picking=1&auto=1
+            //
+            const params = new URLSearchParams(location.search),
+                $ = (id) => document.getElementById(id),
+                frame = () => new Promise((r) => requestAnimationFrame(() => r())),
+                sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+            // Mountains in Mercator metres
+            function height(x, y) {
+                const h =
+                    1200 +
+                    900 * Math.sin(x / 2300) * Math.cos(y / 3100) +
+                    400 * Math.sin(x / 700 + y / 900) +
+                    150 * Math.sin(x / 230) * Math.sin(y / 170);
+                return Math.max(0, h);
+            }
+
+            const GRID = 32;
+
+            const terrain = new ProceduralTerrain("Mountains", {
+                getHeights(segment) {
+                    const e = segment.getExtent(),
+                        gs = GRID + 1,
+                        stepX = e.getWidth() / GRID,
+                        stepY = e.getHeight() / GRID,
+                        heights = new Float32Array(gs * gs);
+                    for (let i = 0; i < gs; i++) {
+                        for (let j = 0; j < gs; j++) {
+                            heights[i * gs + j] = height(e.southWest.lon + j * stepX, e.northEast.lat - i * stepY);
+                        }
+                    }
+                    return heights;
+                },
+                plainGridSize: GRID,
+                minZoom: 0,
+                maxZoom: 21
+            });
+
+            const greyTile = document.createElement("canvas");
+            greyTile.width = greyTile.height = 16;
+            greyTile.getContext("2d").fillStyle = "#9aa0a6";
+            greyTile.getContext("2d").fillRect(0, 0, 16, 16);
+
+            const globe = new Globe({
+                target: "globus",
+                name: "Earth",
+                terrain,
+                layers: [
+                    new CanvasTiles("Grey", {
+                        isBaseLayer: true,
+                        drawTile: (material, applyCanvas) => applyCanvas(greyTile)
+                    })
+                ],
+                atmosphereEnabled: false
+            });
+            window.globe = globe;
+
+            const planet = globe.planet,
+                cam = planet.camera,
+                r = planet.renderer,
+                handler = r.handler,
+                gl = handler.gl;
+
+            // Camera h metres above the ground at (lon, lat), pitch from nadir, with the horizon in the view
+            const VIEW = { lon: 10.0, lat: 61.0, h: 2500, pitch: 70, heading: 30 };
+            function setView(v = VIEW) {
+                const m = new LonLat(v.lon, v.lat).forwardMercator(),
+                    g = height(m.lon, m.lat),
+                    off = v.h * Math.tan((v.pitch * Math.PI) / 180),
+                    hd = (v.heading * Math.PI) / 180;
+                cam.setLonLat(
+                    new LonLat(v.lon, v.lat, g + v.h),
+                    new LonLat(
+                        v.lon + (off * Math.sin(hd)) / (111320 * Math.cos((v.lat * Math.PI) / 180)),
+                        v.lat + (off * Math.cos(hd)) / 111320,
+                        g
+                    )
+                );
+            }
+
+            const SIZES = {
+                "320x240": () => [320, 240],
+                "640x480": () => [640, 480],
+                "1280x960": () => [1280, 960],
+                canvas: () => [handler.canvas.width, handler.canvas.height]
+            };
+            const sizeLabel = (key) => SIZES[key]().join("×");
+
+            //
+            // Instrumentation
+            //
+            let measuring = false,
+                forceEveryFrame = false,
+                frameNo = 0,
+                lastFrameAt = performance.now(),
+                S = null;
+
+            const readWaiters = new Set();
+
+            const readerFb = () =>
+                r.depthReadMode === "full"
+                    ? r.depthFramebuffer
+                    : r.depthReadMode === "packed"
+                      ? r._depthPackFramebuffer
+                      : r._depthQueryFramebuffer;
+
+            function newStats() {
+                return { submit: [], copy: [], latency: [], latencyFrames: [], frames: [], submitted: 0, done: 0 };
+            }
+
+            // The submit and the latency, on the framebuffer instance og reads the depth from
+            function wrapReaders() {
+                for (const fb of [r.depthFramebuffer, r._depthPackFramebuffer, r._depthQueryFramebuffer]) {
+                    if (!fb || fb.__bench) continue;
+                    fb.__bench = true;
+                    const read = fb.readPixelBuffersAsync;
+                    fb.readPixelBuffersAsync = (callback) => {
+                        const t0 = performance.now(),
+                            f0 = frameNo,
+                            track = measuring && fb === readerFb(),
+                            started = read((b) => {
+                                if (track && S) {
+                                    S.latency.push(performance.now() - t0);
+                                    S.latencyFrames.push(frameNo - f0);
+                                    S.done++;
+                                }
+                                callback && callback(b);
+                                for (const w of [...readWaiters]) w(fb);
+                            });
+                        if (started && track && S) {
+                            S.submit.push(performance.now() - t0);
+                            S.submitted++;
+                        }
+                        return started;
+                    };
+                }
+            }
+
+            // The copy: getBufferSubData of a pixel buffer of the depth reader
+            const GL = WebGL2RenderingContext.prototype,
+                glBindBuffer = GL.bindBuffer,
+                glGetBufferSubData = GL.getBufferSubData;
+            let packBuffer = null;
+            GL.bindBuffer = function (target, buffer) {
+                if (target === this.PIXEL_PACK_BUFFER) packBuffer = buffer;
+                return glBindBuffer.call(this, target, buffer);
+            };
+            GL.getBufferSubData = function (...a) {
+                const t0 = performance.now(),
+                    res = glGetBufferSubData.apply(this, a);
+                if (measuring && S) {
+                    const fb = readerFb();
+                    if (fb && fb.pixelBuffers.some((p) => p.buffer === packBuffer)) {
+                        S.copy.push(performance.now() - t0);
+                    }
+                }
+                return res;
+            };
+
+            r.events.on("postdraw", () => {
+                const now = performance.now();
+                frameNo++;
+                if (measuring && S) S.frames.push(now - lastFrameAt);
+                lastFrameAt = now;
+                if (forceEveryFrame) r.markForDepthRefresh();
+                updateLive(now);
+            });
+
+            // Resolves after n finished depth reads of the current reader
+            function waitDepthReads(n = 2, timeout = 4000) {
+                return new Promise((resolve) => {
+                    let k = 0;
+                    const prev = forceEveryFrame;
+                    forceEveryFrame = true;
+                    const done = (ok) => {
+                        readWaiters.delete(onRead);
+                        forceEveryFrame = prev;
+                        resolve(ok);
+                    };
+                    const onRead = (fb) => {
+                        if (fb === readerFb() && ++k >= n) done(true);
+                    };
+                    readWaiters.add(onRead);
+                    setTimeout(() => done(false), timeout);
+                    r.markForDepthRefresh();
+                });
+            }
+
+            const pickingRead = r._readPickingBuffer;
+            function setPickingReads(on) {
+                r._readPickingBuffer = on ? pickingRead : () => {};
+            }
+
+            //
+            // Stats
+            //
+            const sum = (a) => a.reduce((s, v) => s + v, 0),
+                avg = (a) => (a.length ? sum(a) / a.length : NaN),
+                pct = (a, p) => {
+                    if (!a.length) return NaN;
+                    const s = [...a].sort((x, y) => x - y);
+                    return s[Math.min(s.length - 1, Math.floor(p * s.length))];
+                },
+                summary = (a) => ({ avg: avg(a), p95: pct(a, 0.95), max: a.length ? Math.max(...a) : NaN });
+
+            // Screen points for the check, they are added to Renderer.depthQueryPoints for the "query" mode:
+            // 3 x 3 grid, or ?points=3 - a diagonal, near (bottom left), middle, far (top right)
+            function checkPoints() {
+                const c = handler.canvas,
+                    res = [];
+                if (params.get("points") === "3") {
+                    for (const [fx, fy] of [
+                        [0.2, 0.85],
+                        [0.5, 0.6],
+                        [0.8, 0.35]
+                    ]) {
+                        res.push({ x: Math.round(c.width * fx), y: Math.round(c.height * fy) });
+                    }
+                    return res;
+                }
+                for (const fy of [0.35, 0.6, 0.85]) {
+                    for (const fx of [0.2, 0.5, 0.8]) {
+                        res.push({ x: Math.round(c.width * fx), y: Math.round(c.height * fy) });
+                    }
+                }
+                return res;
+            }
+
+            async function applyConfig(mode, sizeKey) {
+                const [w, h] = SIZES[sizeKey]();
+                r.setDepthReadMode(mode);
+                r.setDepthBufferSize(w, h);
+                wrapReaders();
+                await waitDepthReads(2);
+            }
+
+            async function runOne(mode, sizeKey, secs, withPicking) {
+                await applyConfig(mode, sizeKey);
+
+                // check
+                const pts = checkPoints();
+                r.depthQueryPoints = pts;
+                await waitDepthReads(2);
+                const m0 = r.depthQueryMisses;
+                const check = pts.map((p) => r.getDistanceFromPixel(p) ?? null);
+                const checkCartesian = pts.map((p) => {
+                    const c = r.getCartesianFromPixel(p);
+                    return c ? [c.x, c.y, c.z] : null;
+                });
+                const checkMisses = r.depthQueryMisses - m0;
+                r.depthQueryPoints = [];
+
+                // load
+                setPickingReads(withPicking);
+                S = newStats();
+                forceEveryFrame = true;
+                measuring = true;
+                const t0 = performance.now();
+                while (performance.now() - t0 < secs * 1000) await frame();
+                const dur = performance.now() - t0;
+                measuring = false;
+                forceEveryFrame = false;
+                setPickingReads(true);
+                const s = S;
+                S = null;
+                await sleep(300);
+
+                const fb = readerFb();
+                return {
+                    mode,
+                    size: sizeLabel(sizeKey),
+                    bytesPerRead: fb.pixelBuffers.reduce((a, p) => a + (p.data ? p.data.byteLength : 0), 0),
+                    readsPerSec: s.done / (dur / 1000),
+                    submit: summary(s.submit),
+                    copy: summary(s.copy),
+                    latencyMs: summary(s.latency),
+                    latencyFrames: avg(s.latencyFrames),
+                    frame: summary(s.frames),
+                    fps: s.frames.length / (dur / 1000),
+                    blockedPct: ((sum(s.submit) + sum(s.copy)) / dur) * 100,
+                    checkPoints: pts,
+                    check,
+                    checkCartesian,
+                    checkMisses
+                };
+            }
+
+            // max |d - d_full| / d_full over the check points both see
+            function checkDiff(res, all) {
+                const ref = all.find((x) => x.mode === "full" && x.size === res.size);
+                if (!ref || ref === res) return null;
+                let m = 0,
+                    n = 0;
+                res.check.forEach((d, i) => {
+                    const f = ref.check[i];
+                    if (d == null && f == null) return;
+                    if (d == null || f == null) {
+                        m = Infinity;
+                        return;
+                    }
+                    m = Math.max(m, Math.abs(d - f) / f);
+                    n++;
+                });
+                return { maxRel: m, points: n };
+            }
+
+            //
+            // Output
+            //
+            const results = [];
+            window.depthBench = { results, runAll, runOne, checkPoints, deviceInfo: () => deviceInfo() };
+
+            const f1 = (v) => (Number.isFinite(v) ? v.toFixed(1) : "–"),
+                f2 = (v) => (Number.isFinite(v) ? v.toFixed(2) : "–"),
+                f3 = (v) => (Number.isFinite(v) ? v.toFixed(3) : "–"),
+                bytes = (b) =>
+                    b >= 1048576
+                        ? (b / 1048576).toFixed(2) + " MB"
+                        : b >= 1024
+                          ? (b / 1024).toFixed(1) + " KB"
+                          : b + " B";
+
+            function renderTable() {
+                const head = [
+                    "mode",
+                    "depth size",
+                    "bytes/read",
+                    "reads/s",
+                    "submit avg",
+                    "submit p95",
+                    "submit max",
+                    "copy avg",
+                    "copy p95",
+                    "copy max",
+                    "latency ms",
+                    "latency frames",
+                    "frame avg",
+                    "frame p95",
+                    "frame max",
+                    "fps",
+                    "blocked %",
+                    "check vs full"
+                ];
+                const rows = results.map((x) => {
+                    const c = checkDiff(x, results);
+                    const cs = !c
+                        ? x.mode === "full"
+                            ? "ref"
+                            : "–"
+                        : c.maxRel === Infinity
+                          ? "MISMATCH"
+                          : (c.maxRel * 100).toExponential(1) + " %";
+                    return [
+                        x.mode,
+                        x.size,
+                        bytes(x.bytesPerRead),
+                        f1(x.readsPerSec),
+                        f3(x.submit.avg),
+                        f3(x.submit.p95),
+                        f3(x.submit.max),
+                        f3(x.copy.avg),
+                        f3(x.copy.p95),
+                        f3(x.copy.max),
+                        f1(x.latencyMs.avg),
+                        f2(x.latencyFrames),
+                        f2(x.frame.avg),
+                        f2(x.frame.p95),
+                        f2(x.frame.max),
+                        f1(x.fps),
+                        f2(x.blockedPct),
+                        cs + (x.checkMisses ? ` (${x.checkMisses} misses)` : "")
+                    ];
+                });
+                $("tableWrap").innerHTML =
+                    `<table><tr>${head.map((h) => `<th>${h}</th>`).join("")}</tr>` +
+                    rows
+                        .map(
+                            (row) =>
+                                `<tr>${row.map((v, i) => `<td class="${i < 2 ? "l" : ""}">${v}</td>`).join("")}</tr>`
+                        )
+                        .join("") +
+                    "</table>";
+                $("json").value = JSON.stringify({ device: deviceInfo(), results }, null, 1);
+            }
+
+            async function runAll(modes, sizes, secs, withPicking) {
+                $("run").disabled = true;
+                const liveMode = r.depthReadMode,
+                    liveSize = $("liveSize").value;
+                try {
+                    setView();
+                    $("status").textContent = "warm-up…";
+                    await sleep(1500);
+                    await runOne("full", sizes[0], 1, withPicking);
+                    // full first: the check reference
+                    modes = ["full", "packed", "query"].filter((m) => modes.includes(m));
+                    for (const size of sizes) {
+                        for (const mode of modes) {
+                            $("status").textContent = `${mode} ${sizeLabel(size)}…`;
+                            results.push(await runOne(mode, size, secs, withPicking));
+                            renderTable();
+                        }
+                    }
+                    $("status").textContent = "done";
+                } catch (err) {
+                    console.error(err);
+                    $("status").textContent = "error: " + err.message;
+                } finally {
+                    await applyConfig(liveMode, liveSize);
+                    $("run").disabled = false;
+                }
+                return results;
+            }
+
+            //
+            // Device info: the GPU and the readback format the implementation prefers for the RGBA16F depth
+            //
+            const GLN = {
+                0x1908: "RGBA",
+                0x1907: "RGB",
+                0x8227: "RG",
+                0x1903: "RED",
+                0x8d99: "RGBA_INTEGER",
+                0x1401: "UNSIGNED_BYTE",
+                0x1406: "FLOAT",
+                0x140b: "HALF_FLOAT"
+            };
+            function implReadFormat(fb, attachment) {
+                gl.bindFramebuffer(gl.FRAMEBUFFER, fb._fbo);
+                gl.readBuffer(gl.COLOR_ATTACHMENT0 + attachment);
+                const f = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_FORMAT),
+                    t = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE);
+                gl.readBuffer(gl.COLOR_ATTACHMENT0);
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+                return `${GLN[f] || f}/${GLN[t] || t}`;
+            }
+            let _device = null;
+            function deviceInfo() {
+                if (_device) return _device;
+                const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+                _device = {
+                    userAgent: navigator.userAgent,
+                    gpu: dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER),
+                    devicePixelRatio: window.devicePixelRatio,
+                    canvas: `${handler.canvas.width}×${handler.canvas.height}`,
+                    preferredReadDepth16F: implReadFormat(r.depthFramebuffer, 1),
+                    preferredReadFrustumRGBA8: implReadFormat(r.depthFramebuffer, 0)
+                };
+                return _device;
+            }
+
+            //
+            // Live
+            //
+            let liveAt = 0;
+            function updateLive(now) {
+                if (now - liveAt < 250) return;
+                liveAt = now;
+                const ms = r.events.mouseState,
+                    m0 = r.depthQueryMisses,
+                    d = r.getDistanceFromPixel(ms),
+                    // the panel's own read is not counted
+                    selfMiss = r.depthQueryMisses - m0;
+                r.depthQueryMisses = m0;
+                const c = r.getDistanceFromPixel(handler.getCenter());
+                $("live").textContent =
+                    `under cursor: ${d != null ? d.toFixed(1) + " m" : selfMiss ? "not read (query)" : "–"}\n` +
+                    `screen center: ${c != null ? c.toFixed(1) + " m" : "–"}\n` +
+                    `query misses (og requests for points that were not read): ${r.depthQueryMisses}`;
+            }
+
+            //
+            // UI
+            //
+            for (const key of Object.keys(SIZES)) {
+                const label = document.createElement("label");
+                label.innerHTML = `<input type="checkbox" name="size" value="${key}" ${key === "640x480" || key === "1280x960" ? "checked" : ""}/>${key === "canvas" ? "canvas " + sizeLabel(key) : key}`;
+                $("sizes").appendChild(label);
+                const opt = document.createElement("option");
+                opt.value = key;
+                opt.textContent = key === "canvas" ? "canvas " + sizeLabel(key) : key;
+                $("liveSize").appendChild(opt);
+            }
+            $("liveSize").value = "640x480";
+
+            $("title").onclick = () => $("panel").classList.toggle("collapsed");
+            $("liveMode").onchange = () => applyConfig($("liveMode").value, $("liveSize").value);
+            $("liveSize").onchange = () => applyConfig($("liveMode").value, $("liveSize").value);
+
+            const checked = (name) => [...document.querySelectorAll(`input[name=${name}]:checked`)].map((e) => e.value);
+
+            $("run").onclick = () =>
+                runAll(checked("mode"), checked("size"), Number($("secs").value) || 5, $("picking").checked);
+
+            $("copy").onclick = async () => {
+                renderTable();
+                const text = $("json").value;
+                try {
+                    await navigator.clipboard.writeText(text);
+                    $("status").textContent = "copied";
+                } catch (e) {
+                    // not a secure context (e.g. http on a phone): copy by hand
+                    $("json").hidden = false;
+                    $("json").select();
+                    $("status").textContent = "select and copy the text below";
+                }
+            };
+
+            // URL params
+            if (params.get("modes")) {
+                const m = params.get("modes").split(",");
+                document.querySelectorAll("input[name=mode]").forEach((e) => (e.checked = m.includes(e.value)));
+            }
+            if (params.get("sizes")) {
+                const s = params.get("sizes").split(",");
+                document.querySelectorAll("input[name=size]").forEach((e) => (e.checked = s.includes(e.value)));
+            }
+            if (params.get("secs")) $("secs").value = params.get("secs");
+            if (params.get("picking")) $("picking").checked = params.get("picking") === "1";
+
+            setView();
+            wrapReaders();
+            $("device").textContent = Object.entries(deviceInfo())
+                .map(([k, v]) => `${k}: ${v}`)
+                .join("\n");
+
+            if (params.get("auto")) {
+                setTimeout(() => $("run").onclick(), 500);
+            }
+        </script>
+    </body>
+</html>

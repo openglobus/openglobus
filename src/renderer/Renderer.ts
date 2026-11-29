@@ -4,6 +4,7 @@ import { cons } from "../cons";
 import { createRendererEvents } from "./RendererEvents";
 import type { IBaseInputState, RendererEventsHandler } from "./RendererEvents";
 import { depth } from "../shaders/depth";
+import { depthPack, MAX_DEPTH_QUERY_POINTS } from "../shaders/depthPack";
 import { EntityCollection } from "../entity/EntityCollection";
 import { Framebuffer, Multisample, ShaderProgram } from "../webgl/index";
 import { FontAtlas } from "../utils/FontAtlas";
@@ -98,6 +99,19 @@ let __pickingCallbackCounter__ = 0;
 let __depthCallbackCounter__ = 0;
 
 let _tempDepth_ = new Float32Array(2);
+
+let _tempPackedDepth_ = new Uint8Array(4);
+
+let _tempDepthTexel_ = new Float32Array(2);
+
+/**
+ * How the depth buffer gets to the CPU:
+ * "full"   - the whole depth framebuffer, the frustum RGBA8 and the depth RGBA16F (read as RGBA/FLOAT) attachments;
+ * "packed" - the whole depth framebuffer, packed by a shader into one RGBA8 target (4 bytes per texel);
+ * "query"  - only the texels under the mouse, the touch, the screen center, Renderer.depthQueryPoints
+ *            and the async request points, packed into a MAX_DEPTH_QUERY_POINTS x 1 RGBA8 target.
+ */
+export type DepthReadMode = "full" | "packed" | "query";
 
 /**
  * High-level WebGL interface that runs the WebGL handler in real time.
@@ -263,6 +277,35 @@ class Renderer {
 
     protected _depthRefreshRequired: boolean;
     protected _depthReadInverseProjectionViews: Mat4[] = [];
+
+    protected _depthReadMode: DepthReadMode = "full";
+
+    // "packed" mode target, the depth framebuffer size
+    protected _depthPackFramebuffer: Framebuffer | null = null;
+
+    // "query" mode target, MAX_DEPTH_QUERY_POINTS x 1
+    protected _depthQueryFramebuffer: Framebuffer | null = null;
+
+    // Depth framebuffer texel coordinates (x, y pairs) of the last finished "query" read
+    protected _depthQueryReadTexels: Float32Array = new Float32Array(0);
+
+    // The "packed" or "query" target of the last finished read, readDepth takes the data from it
+    protected _depthLastReadFramebuffer: Framebuffer | null = null;
+
+    /**
+     * Extra screen points (canvas pixels) to read the depth at in the "query" depth read mode,
+     * besides the mouse, the touch and the screen center.
+     * @public
+     * @type {Vec2[]}
+     */
+    public depthQueryPoints: Vec2[] = [];
+
+    /**
+     * "query" depth read mode: the number of depth requests for a point that was not read.
+     * @public
+     * @type {number}
+     */
+    public depthQueryMisses: number = 0;
 
     protected _pickingReadAt: number;
 
@@ -1010,6 +1053,7 @@ class Renderer {
         });
 
         this.handler.addProgram(screenFrame());
+        this.handler.addProgram(depthPack());
 
         this.pickingFramebuffer = new Framebuffer(this.handler, {
             width: 640,
@@ -1041,6 +1085,8 @@ class Renderer {
         });
 
         this.depthFramebuffer.init();
+
+        this._initDepthReadFramebuffers();
 
         this.screenDepthFramebuffer = new Framebuffer(this.handler, {
             useDepth: false
@@ -2059,13 +2105,216 @@ class Renderer {
         gl.enable(gl.BLEND);
     }
 
-    protected _readDepthBuffer(callback?: () => void) {
+    /**
+     * @param {Function} [callback] - Called when the data is on the CPU.
+     * @param {Vec2[]} [points] - "query" mode: screen points to read besides the default ones.
+     * @param {boolean} [wholeFrame] - "query" mode: reads the whole frame packed, as the "packed" mode does.
+     */
+    protected _readDepthBuffer(callback?: () => void, points?: Vec2[], wholeFrame: boolean = false) {
         const inverseProjectionViews = this.activeCamera.frustums.map((f) => f.inverseProjectionViewMatrix.clone());
 
-        this.depthFramebuffer!.readPixelBuffersAsync(() => {
+        if (this._depthReadMode === "full") {
+            this.depthFramebuffer!.readPixelBuffersAsync(() => {
+                this._depthReadInverseProjectionViews = inverseProjectionViews;
+                callback && callback();
+            });
+            return;
+        }
+
+        const query = this._depthReadMode === "query" && !wholeFrame,
+            fb = query ? this._depthQueryFramebuffer! : this._getDepthPackFramebuffer();
+
+        // Keeps the texels of the read in flight
+        if (fb.isReadingPixelBuffers) return;
+
+        const texels = query ? this._getDepthQueryTexels(points) : null;
+
+        this._drawDepthPack(fb, texels);
+
+        fb.readPixelBuffersAsync(() => {
             this._depthReadInverseProjectionViews = inverseProjectionViews;
+            this._depthLastReadFramebuffer = fb;
+            if (texels) {
+                this._depthQueryReadTexels = texels;
+            }
             callback && callback();
         });
+    }
+
+    /**
+     * Sets how the depth buffer gets to the CPU, see DepthReadMode.
+     * @public
+     * @param {DepthReadMode} mode - Depth read mode.
+     */
+    public setDepthReadMode(mode: DepthReadMode) {
+        this._depthReadMode = mode;
+        this._initDepthReadFramebuffers();
+        this.markForDepthRefresh();
+    }
+
+    public get depthReadMode(): DepthReadMode {
+        return this._depthReadMode;
+    }
+
+    /**
+     * Sets the depth framebuffer size, 640x480 by default.
+     * @public
+     * @param {number} width - Width.
+     * @param {number} height - Height.
+     */
+    public setDepthBufferSize(width: number, height: number) {
+        const d = this.depthFramebuffer;
+        if (!d) return;
+        d.setSize(width, height, true);
+        this._initDepthReadFramebuffers();
+        this.screenTexture.frustum = d.textures[0];
+        this.setCurrentScreen(this._currentOutput);
+        this.markForDepthRefresh();
+    }
+
+    protected _initDepthReadFramebuffers() {
+        if (!this.depthFramebuffer) return;
+
+        const p = this._depthPackFramebuffer;
+        if (this._depthReadMode === "packed" || p) {
+            this._getDepthPackFramebuffer();
+        }
+
+        if (this._depthReadMode === "query" && !this._depthQueryFramebuffer) {
+            this._depthQueryFramebuffer = new Framebuffer(this.handler, {
+                width: MAX_DEPTH_QUERY_POINTS,
+                height: 1,
+                useDepth: false,
+                targets: [{ internalFormat: "RGBA8", readAsync: true }]
+            });
+            this._depthQueryFramebuffer.init();
+        }
+    }
+
+    /**
+     * The "packed" target, created or resized to the depth framebuffer size.
+     */
+    protected _getDepthPackFramebuffer(): Framebuffer {
+        const d = this.depthFramebuffer!;
+        let p = this._depthPackFramebuffer;
+        if (!p) {
+            p = this._depthPackFramebuffer = new Framebuffer(this.handler, {
+                width: d.width,
+                height: d.height,
+                useDepth: false,
+                targets: [{ internalFormat: "RGBA8", readAsync: true }]
+            });
+            p.init();
+        } else if (p.width !== d.width || p.height !== d.height) {
+            p.setSize(d.width, d.height, true);
+        }
+        return p;
+    }
+
+    /**
+     * Depth framebuffer texel of the normalized coordinates, the same as Framebuffer.readData takes.
+     */
+    protected _getDepthTexel(nx: number, ny: number, out: Float32Array, offset: number = 0) {
+        const d = this.depthFramebuffer!,
+            w = d.width,
+            h = d.height;
+        out[offset] = Math.min(Math.max(Math.floor(nx * (w - 1)), 0), w - 1);
+        out[offset + 1] = Math.min(Math.max(Math.floor(ny * (h - 1)), 0), h - 1);
+    }
+
+    /**
+     * "query" mode texels: the request points, the mouse, the touch, the screen center, depthQueryPoints.
+     */
+    protected _getDepthQueryTexels(points?: Vec2[]): Float32Array {
+        const e = this.events,
+            cnv = this.handler.canvas!,
+            all: { x: number; y: number }[] = [];
+
+        points && all.push(...points);
+        all.push(e.mouseState, e.touchState, this.handler.getCenter(), ...this.depthQueryPoints);
+
+        const n = Math.min(all.length, MAX_DEPTH_QUERY_POINTS),
+            res = new Float32Array(n * 2);
+
+        for (let i = 0; i < n; i++) {
+            this._getDepthTexel(all[i].x / cnv.width, (cnv.height - all[i].y) / cnv.height, res, i * 2);
+        }
+
+        return res;
+    }
+
+    /**
+     * Packs the depth framebuffer into the RGBA8 target: every texel, or the given texels in "query" mode.
+     */
+    protected _drawDepthPack(fb: Framebuffer, texels: Float32Array | null) {
+        const h = this.handler,
+            gl = h.gl!,
+            sh = h.programs.depthPack,
+            d = this.depthFramebuffer!;
+
+        fb.activate();
+
+        gl.disable(gl.BLEND);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.screenFramePositionBuffer!);
+        gl.vertexAttribPointer(sh.attributes.corners, 2, gl.FLOAT, false, 0, 0);
+
+        sh.activate();
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, d.textures[0]);
+        gl.uniform1i(sh.uniforms.frustumTexture, 0);
+
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, d.textures[1]);
+        gl.uniform1i(sh.uniforms.depthTexture, 1);
+
+        gl.uniform1i(sh.uniforms.queryMode, texels ? 1 : 0);
+        if (texels && texels.length) {
+            gl.uniform2fv(sh.uniforms.queryPoints, texels);
+        }
+
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        gl.enable(gl.BLEND);
+
+        fb.deactivate();
+    }
+
+    /**
+     * Packed depth texel ("packed" and "query" modes) of the normalized coordinates.
+     * @returns {boolean} false when the point was not read ("query" mode).
+     */
+    protected _readPackedDepth(nx: number, ny: number, out: Uint8Array): boolean {
+        const fb = this._depthLastReadFramebuffer;
+
+        if (!fb) return false;
+
+        if (fb === this._depthPackFramebuffer) {
+            fb.readData(nx, ny, out);
+            return true;
+        }
+
+        const t = this._depthQueryReadTexels,
+            data = fb.pixelBuffers[0].data;
+
+        this._getDepthTexel(nx, ny, _tempDepthTexel_);
+
+        for (let i = 0; i < t.length; i += 2) {
+            if (t[i] === _tempDepthTexel_[0] && t[i + 1] === _tempDepthTexel_[1]) {
+                // i / 2 is the point index, 4 bytes per point
+                const k = i * 2;
+                out[0] = data![k];
+                out[1] = data![k + 1];
+                out[2] = data![k + 2];
+                out[3] = data![k + 3];
+                return true;
+            }
+        }
+
+        this.depthQueryMisses++;
+
+        return false;
     }
 
     protected _readPickingBuffer() {
@@ -2091,6 +2340,21 @@ class Renderer {
     }
 
     public readDepth(x: number, y: number, outDepth: NumberArray3 | Float32Array) {
+        if (this._depthReadMode !== "full") {
+            const p = _tempPackedDepth_;
+            if (!this._readPackedDepth(x, y, p)) {
+                outDepth[1] = -1.0;
+                return;
+            }
+            outDepth[0] = (p[0] * 65536 + p[1] * 256 + p[2]) / 16777215;
+            if (this.activeCamera.frustums.length === 1) {
+                outDepth[1] = p[3] === 0 ? -1.0 : 0.0;
+            } else {
+                outDepth[1] = Math.round(p[3] / 10.0) - 1.0; // See Camera.frustumColorIndex
+            }
+            return;
+        }
+
         let ddd = new Float32Array(4);
         let fff = new Uint8Array(4);
 
@@ -2169,7 +2433,7 @@ class Renderer {
         return new Promise((resolve, reject) => {
             this._readDepthBuffer(() => {
                 resolve(this.getCartesianFromPixel(px));
-            });
+            }, [new Vec2(px.x, px.y)]);
         });
     }
 
@@ -2193,9 +2457,14 @@ class Renderer {
 
     public getDepthMinDistanceAsync(): Promise<number> {
         return new Promise((resolve, reject) => {
-            this._readDepthBuffer(() => {
-                resolve(this.getDepthMinDistance());
-            });
+            // the whole frame, in "query" mode too
+            this._readDepthBuffer(
+                () => {
+                    resolve(this.getDepthMinDistance());
+                },
+                undefined,
+                true
+            );
         });
     }
 
@@ -2273,6 +2542,10 @@ class Renderer {
         this._depthCallbacks = [];
 
         this.depthFramebuffer = null;
+        this._depthPackFramebuffer?.destroy();
+        this._depthPackFramebuffer = null;
+        this._depthQueryFramebuffer?.destroy();
+        this._depthQueryFramebuffer = null;
         this.forwardFramebuffer = null;
         this.hdrFramebuffer = null;
         this.toneMappingFramebuffer = null;
