@@ -4,7 +4,7 @@ import { cons } from "../cons";
 import { createRendererEvents } from "./RendererEvents";
 import type { IBaseInputState, RendererEventsHandler } from "./RendererEvents";
 import { depth } from "../shaders/depth";
-import { depthPack, MAX_DEPTH_QUERY_POINTS } from "../shaders/depthPack";
+import { depthPack, DEPTH_QUERY_WINDOW, MAX_DEPTH_QUERY_POINTS } from "../shaders/depthPack";
 import { EntityCollection } from "../entity/EntityCollection";
 import { Framebuffer, Multisample, ShaderProgram } from "../webgl/index";
 import { FontAtlas } from "../utils/FontAtlas";
@@ -108,10 +108,27 @@ let _tempDepthTexel_ = new Float32Array(2);
  * How the depth buffer gets to the CPU:
  * "full"   - the whole depth framebuffer, the frustum RGBA8 and the depth RGBA16F (read as RGBA/FLOAT) attachments;
  * "packed" - the whole depth framebuffer, packed by a shader into one RGBA8 target (4 bytes per texel);
- * "query"  - only the texels under the mouse, the touch, the screen center, Renderer.depthQueryPoints
- *            and the async request points, packed into a MAX_DEPTH_QUERY_POINTS x 1 RGBA8 target.
+ * "query"  - only a DEPTH_QUERY_WINDOW texel window around the mouse and the texels under the touch, the screen
+ *            center, Renderer.depthQueryPoints and the async request points, packed into a small RGBA8 target.
+ *            It is read every frame while the pointer moves. A point that was not read gets undefined, except
+ *            while a mouse button press, a wheel, a double click or a touch start is handled (a grab, a zoom
+ *            take the point under the pointer there): then the point is read synchronously.
  */
 export type DepthReadMode = "full" | "packed" | "query";
+
+interface IDepthQuery {
+    // depth framebuffer texel coordinates, x, y pairs
+    points: Float32Array;
+    // lower left texel of the window around the mouse
+    windowX: number;
+    windowY: number;
+}
+
+interface IDepthReadRequest {
+    callback: () => void;
+    points?: Vec2[];
+    wholeFrame: boolean;
+}
 
 /**
  * High-level WebGL interface that runs the WebGL handler in real time.
@@ -283,14 +300,32 @@ class Renderer {
     // "packed" mode target, the depth framebuffer size
     protected _depthPackFramebuffer: Framebuffer | null = null;
 
-    // "query" mode target, MAX_DEPTH_QUERY_POINTS x 1
+    // "query" mode target, see depthPack
     protected _depthQueryFramebuffer: Framebuffer | null = null;
 
-    // Depth framebuffer texel coordinates (x, y pairs) of the last finished "query" read
-    protected _depthQueryReadTexels: Float32Array = new Float32Array(0);
+    // The points and the window of the last finished "query" read
+    protected _depthQueryRead: IDepthQuery | null = null;
 
     // The "packed" or "query" target of the last finished read, readDepth takes the data from it
     protected _depthLastReadFramebuffer: Framebuffer | null = null;
+
+    // Async depth requests, served by the read at the end of the next frame
+    protected _depthReadRequests: IDepthReadRequest[] = [];
+
+    // "query" mode: true while the input events that take the point under the pointer are handled
+    protected _depthSyncAllowed: boolean = false;
+
+    // The last synchronous "query" read, valid until the next frame is drawn
+    protected _depthSyncTexel: Float32Array = new Float32Array([-1, -1]);
+    protected _depthSyncData: Uint8Array = new Uint8Array(4);
+    protected _depthSyncInverseProjectionViews: Mat4[] = [];
+
+    /**
+     * "query" depth read mode: the number of synchronous reads of the points that were not read.
+     * @public
+     * @type {number}
+     */
+    public depthQuerySyncReads: number = 0;
 
     /**
      * Extra screen points (canvas pixels) to read the depth at in the "query" depth read mode,
@@ -301,7 +336,8 @@ class Renderer {
     public depthQueryPoints: Vec2[] = [];
 
     /**
-     * "query" depth read mode: the number of depth requests for a point that was not read.
+     * "query" depth read mode: the number of depth requests for a point that was not read
+     * (and was not read synchronously).
      * @public
      * @type {number}
      */
@@ -1754,6 +1790,15 @@ class Renderer {
             touchTrigger ||
             this._depthRefreshRequired;
 
+        // "query" depth reads are cheap: they follow the pointer every frame, the picking keeps its interval
+        const refreshDepth =
+            refreshPicking ||
+            this._depthReadRequests.length > 0 ||
+            (this._depthReadMode === "query" && (pointerEvent || e.touchState.moving));
+
+        // The depth framebuffer is drawn again in this frame
+        this._depthSyncTexel[0] = -1;
+
         let h = this.handler,
             gl = h.gl!;
 
@@ -1768,7 +1813,21 @@ class Renderer {
             this.requestRedraw();
         }
 
+        // "query" depth: a grab or a zoom takes the point under the pointer in these events, a point that was not
+        // read is read synchronously there. The button state is taken before the events turn it into "hold".
+        const ms = e.mouseState;
+        this._depthSyncAllowed =
+            this._depthReadMode === "query" &&
+            ((ms.leftButtonDown && !ms.leftButtonHold) ||
+                (ms.rightButtonDown && !ms.rightButtonHold) ||
+                (ms.middleButtonDown && !ms.middleButtonHold) ||
+                ms.leftButtonDoubleClick ||
+                ms.wheelDelta !== 0 ||
+                e.touchState.touchStart);
+
         e.handleEvents();
+
+        this._depthSyncAllowed = false;
 
         this.activeCamera.setDepthZeroToOne(this.activeCamera.reverseDepthActive && !!h.clipControl);
         this.applyDepthForCamera(this.activeCamera);
@@ -1885,6 +1944,9 @@ class Renderer {
 
         if (refreshPicking) {
             this._readPickingBuffer();
+        }
+
+        if (refreshDepth) {
             this._readDepthBuffer();
         }
 
@@ -2106,39 +2168,65 @@ class Renderer {
     }
 
     /**
-     * @param {Function} [callback] - Called when the data is on the CPU.
-     * @param {Vec2[]} [points] - "query" mode: screen points to read besides the default ones.
-     * @param {boolean} [wholeFrame] - "query" mode: reads the whole frame packed, as the "packed" mode does.
+     * Reads the depth framebuffer to the CPU at the end of a frame. It serves the async requests
+     * (getCartesianFromPixelAsync, getDepthMinDistanceAsync), they wait for the next frame when a read is in flight.
      */
-    protected _readDepthBuffer(callback?: () => void, points?: Vec2[], wholeFrame: boolean = false) {
-        const inverseProjectionViews = this.activeCamera.frustums.map((f) => f.inverseProjectionViewMatrix.clone());
+    protected _readDepthBuffer() {
+        const requests = this._depthReadRequests,
+            mode = this._depthReadMode,
+            wholeFrame = mode !== "query" || requests.some((r) => r.wholeFrame),
+            fb =
+                mode === "full"
+                    ? this.depthFramebuffer!
+                    : wholeFrame
+                      ? this._getDepthPackFramebuffer()
+                      : this._depthQueryFramebuffer!;
 
-        if (this._depthReadMode === "full") {
-            this.depthFramebuffer!.readPixelBuffersAsync(() => {
-                this._depthReadInverseProjectionViews = inverseProjectionViews;
-                callback && callback();
-            });
+        if (fb.isReadingPixelBuffers) {
+            requests.length && this.requestRedraw();
             return;
         }
 
-        const query = this._depthReadMode === "query" && !wholeFrame,
-            fb = query ? this._depthQueryFramebuffer! : this._getDepthPackFramebuffer();
+        this._depthReadRequests = [];
 
-        // Keeps the texels of the read in flight
-        if (fb.isReadingPixelBuffers) return;
+        const inverseProjectionViews = this.activeCamera.frustums.map((f) => f.inverseProjectionViewMatrix.clone());
 
-        const texels = query ? this._getDepthQueryTexels(points) : null;
+        let query: IDepthQuery | null = null;
 
-        this._drawDepthPack(fb, texels);
+        if (mode !== "full") {
+            if (!wholeFrame) {
+                const points: Vec2[] = [];
+                for (let i = 0; i < requests.length; i++) {
+                    requests[i].points && points.push(...requests[i].points!);
+                }
+                query = this._getDepthQuery(points);
+            }
+            this._drawDepthPack(fb, query);
+        }
 
         fb.readPixelBuffersAsync(() => {
             this._depthReadInverseProjectionViews = inverseProjectionViews;
-            this._depthLastReadFramebuffer = fb;
-            if (texels) {
-                this._depthQueryReadTexels = texels;
+            if (mode !== "full") {
+                this._depthLastReadFramebuffer = fb;
+                if (query) {
+                    this._depthQueryRead = query;
+                }
             }
-            callback && callback();
+            for (let i = 0; i < requests.length; i++) {
+                requests[i].callback();
+            }
         });
+    }
+
+    /**
+     * Async depth request, served by the read at the end of the next frame.
+     * @param {Function} callback - Called when the data is on the CPU.
+     * @param {Vec2[]} [points] - "query" mode: screen points to read besides the default ones.
+     * @param {boolean} [wholeFrame] - "query" mode: reads the whole frame packed, as the "packed" mode does.
+     */
+    protected _requestDepthRead(callback: () => void, points?: Vec2[], wholeFrame: boolean = false) {
+        this._depthReadRequests.push({ callback, points, wholeFrame });
+        this.requestRedraw();
     }
 
     /**
@@ -2181,9 +2269,10 @@ class Renderer {
         }
 
         if (this._depthReadMode === "query" && !this._depthQueryFramebuffer) {
+            // row 0 - the points, rows 1.. - the window around the mouse, see depthPack
             this._depthQueryFramebuffer = new Framebuffer(this.handler, {
-                width: MAX_DEPTH_QUERY_POINTS,
-                height: 1,
+                width: Math.max(DEPTH_QUERY_WINDOW, MAX_DEPTH_QUERY_POINTS),
+                height: DEPTH_QUERY_WINDOW + 1,
                 useDepth: false,
                 targets: [{ internalFormat: "RGBA8", readAsync: true }]
             });
@@ -2223,15 +2312,20 @@ class Renderer {
     }
 
     /**
-     * "query" mode texels: the request points, the mouse, the touch, the screen center, depthQueryPoints.
+     * "query" mode texels: the request points, the mouse, the touch, the screen center, depthQueryPoints,
+     * and the window around the mouse.
      */
-    protected _getDepthQueryTexels(points?: Vec2[]): Float32Array {
+    protected _getDepthQuery(points: Vec2[]): IDepthQuery {
         const e = this.events,
             cnv = this.handler.canvas!,
-            all: { x: number; y: number }[] = [];
-
-        points && all.push(...points);
-        all.push(e.mouseState, e.touchState, this.handler.getCenter(), ...this.depthQueryPoints);
+            d = this.depthFramebuffer!,
+            all: { x: number; y: number }[] = [
+                ...points,
+                e.mouseState,
+                e.touchState,
+                this.handler.getCenter(),
+                ...this.depthQueryPoints
+            ];
 
         const n = Math.min(all.length, MAX_DEPTH_QUERY_POINTS),
             res = new Float32Array(n * 2);
@@ -2240,13 +2334,23 @@ class Renderer {
             this._getDepthTexel(all[i].x / cnv.width, (cnv.height - all[i].y) / cnv.height, res, i * 2);
         }
 
-        return res;
+        // The mouse moves while the read is in flight: the window keeps the texels around it
+        const t = _tempDepthTexel_,
+            half = DEPTH_QUERY_WINDOW >> 1;
+
+        this._getDepthTexel(e.mouseState.x / cnv.width, (cnv.height - e.mouseState.y) / cnv.height, t);
+
+        return {
+            points: res,
+            windowX: Math.max(0, Math.min(t[0] - half, d.width - DEPTH_QUERY_WINDOW)),
+            windowY: Math.max(0, Math.min(t[1] - half, d.height - DEPTH_QUERY_WINDOW))
+        };
     }
 
     /**
-     * Packs the depth framebuffer into the RGBA8 target: every texel, or the given texels in "query" mode.
+     * Packs the depth framebuffer into the RGBA8 target: every texel, or the query texels in "query" mode.
      */
-    protected _drawDepthPack(fb: Framebuffer, texels: Float32Array | null) {
+    protected _drawDepthPack(fb: Framebuffer, query: IDepthQuery | null) {
         const h = this.handler,
             gl = h.gl!,
             sh = h.programs.depthPack,
@@ -2269,9 +2373,10 @@ class Renderer {
         gl.bindTexture(gl.TEXTURE_2D, d.textures[1]);
         gl.uniform1i(sh.uniforms.depthTexture, 1);
 
-        gl.uniform1i(sh.uniforms.queryMode, texels ? 1 : 0);
-        if (texels && texels.length) {
-            gl.uniform2fv(sh.uniforms.queryPoints, texels);
+        gl.uniform1i(sh.uniforms.queryMode, query ? 1 : 0);
+        if (query) {
+            query.points.length && gl.uniform2fv(sh.uniforms.queryPoints, query.points);
+            gl.uniform2f(sh.uniforms.queryWindow, query.windowX, query.windowY);
         }
 
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -2283,38 +2388,87 @@ class Renderer {
 
     /**
      * Packed depth texel ("packed" and "query" modes) of the normalized coordinates.
-     * @returns {boolean} false when the point was not read ("query" mode).
+     * @returns {Mat4[] | null} The inverse projection-view matrices of the frame the texel comes from,
+     * null when the point was not read ("query" mode).
      */
-    protected _readPackedDepth(nx: number, ny: number, out: Uint8Array): boolean {
-        const fb = this._depthLastReadFramebuffer;
+    protected _readPackedDepth(nx: number, ny: number, out: Uint8Array): Mat4[] | null {
+        const fb = this._depthLastReadFramebuffer,
+            t = _tempDepthTexel_;
 
-        if (!fb) return false;
+        this._getDepthTexel(nx, ny, t);
 
-        if (fb === this._depthPackFramebuffer) {
-            fb.readData(nx, ny, out);
-            return true;
+        // The synchronous read of this frame is the newest
+        const s = this._depthSyncTexel;
+        if (s[0] === t[0] && s[1] === t[1]) {
+            out.set(this._depthSyncData);
+            return this._depthSyncInverseProjectionViews;
         }
 
-        const t = this._depthQueryReadTexels,
-            data = fb.pixelBuffers[0].data;
+        if (fb && fb === this._depthPackFramebuffer) {
+            fb.readData(nx, ny, out);
+            return this._depthReadInverseProjectionViews;
+        }
 
-        this._getDepthTexel(nx, ny, _tempDepthTexel_);
+        const q = this._depthQueryRead,
+            data = fb && fb.pixelBuffers[0].data;
 
-        for (let i = 0; i < t.length; i += 2) {
-            if (t[i] === _tempDepthTexel_[0] && t[i + 1] === _tempDepthTexel_[1]) {
-                // i / 2 is the point index, 4 bytes per point
-                const k = i * 2;
-                out[0] = data![k];
-                out[1] = data![k + 1];
-                out[2] = data![k + 2];
-                out[3] = data![k + 3];
-                return true;
+        if (fb && q && data) {
+            const dx = t[0] - q.windowX,
+                dy = t[1] - q.windowY;
+
+            let k = -1;
+
+            if (dx >= 0 && dy >= 0 && dx < DEPTH_QUERY_WINDOW && dy < DEPTH_QUERY_WINDOW) {
+                k = ((dy + 1) * fb.width + dx) * 4;
+            } else {
+                for (let i = 0; i < q.points.length; i += 2) {
+                    if (q.points[i] === t[0] && q.points[i + 1] === t[1]) {
+                        // i / 2 is the point index in row 0, 4 bytes per point
+                        k = i * 2;
+                        break;
+                    }
+                }
             }
+
+            if (k !== -1) {
+                out[0] = data[k];
+                out[1] = data[k + 1];
+                out[2] = data[k + 2];
+                out[3] = data[k + 3];
+                return this._depthReadInverseProjectionViews;
+            }
+        }
+
+        if (this._depthSyncAllowed && this._depthQueryFramebuffer) {
+            this._readDepthSync(t, out);
+            return this._depthSyncInverseProjectionViews;
         }
 
         this.depthQueryMisses++;
 
-        return false;
+        return null;
+    }
+
+    /**
+     * Reads one depth framebuffer texel synchronously ("query" mode), the CPU waits for the GPU.
+     * The depth framebuffer keeps the last drawn frame, so it is called between frames, e.g. in the input events.
+     */
+    protected _readDepthSync(texel: Float32Array, out: Uint8Array) {
+        const fb = this._depthQueryFramebuffer!;
+
+        // texel in point 0 and in the window corner, the fragment (0, 0) packs it
+        this._drawDepthPack(fb, { points: texel, windowX: texel[0], windowY: texel[1] });
+
+        fb.readPixels(this._depthSyncData, 0, 0);
+
+        this._depthSyncTexel.set(texel);
+        this._depthSyncInverseProjectionViews = this.activeCamera.frustums.map((f) =>
+            f.inverseProjectionViewMatrix.clone()
+        );
+
+        out.set(this._depthSyncData);
+
+        this.depthQuerySyncReads++;
     }
 
     protected _readPickingBuffer() {
@@ -2340,11 +2494,19 @@ class Renderer {
     }
 
     public readDepth(x: number, y: number, outDepth: NumberArray3 | Float32Array) {
+        this._readDepth(x, y, outDepth);
+    }
+
+    /**
+     * readDepth that returns the inverse projection-view matrices of the frustums of the frame the depth comes from.
+     */
+    protected _readDepth(x: number, y: number, outDepth: NumberArray3 | Float32Array): Mat4[] {
         if (this._depthReadMode !== "full") {
-            const p = _tempPackedDepth_;
-            if (!this._readPackedDepth(x, y, p)) {
+            const p = _tempPackedDepth_,
+                inverseProjectionViews = this._readPackedDepth(x, y, p);
+            if (!inverseProjectionViews) {
                 outDepth[1] = -1.0;
-                return;
+                return this._depthReadInverseProjectionViews;
             }
             outDepth[0] = (p[0] * 65536 + p[1] * 256 + p[2]) / 16777215;
             if (this.activeCamera.frustums.length === 1) {
@@ -2352,7 +2514,7 @@ class Renderer {
             } else {
                 outDepth[1] = Math.round(p[3] / 10.0) - 1.0; // See Camera.frustumColorIndex
             }
-            return;
+            return inverseProjectionViews;
         }
 
         let ddd = new Float32Array(4);
@@ -2370,6 +2532,8 @@ class Renderer {
             outDepth[0] = ddd[0];
             outDepth[1] = Math.round(fff[0] / 10.0) - 1.0; // See Camera.frustumColorIndex
         }
+
+        return this._depthReadInverseProjectionViews;
     }
 
     /**
@@ -2388,12 +2552,12 @@ class Renderer {
 
         _tempDepth_[0] = _tempDepth_[1] = 0.0;
 
-        this.readDepth(nx, ny, _tempDepth_);
+        const inverseProjectionViews = this._readDepth(nx, ny, _tempDepth_);
 
         if (_tempDepth_[1] === -1) return;
 
         let depth = _tempDepth_[0],
-            invPV = this._depthReadInverseProjectionViews[_tempDepth_[1]];
+            invPV = inverseProjectionViews[_tempDepth_[1]];
 
         if (!invPV) return;
 
@@ -2430,8 +2594,8 @@ class Renderer {
     }
 
     public getCartesianFromPixelAsync(px: Vec2 | IBaseInputState): Promise<Vec3 | undefined> {
-        return new Promise((resolve, reject) => {
-            this._readDepthBuffer(() => {
+        return new Promise((resolve) => {
+            this._requestDepthRead(() => {
                 resolve(this.getCartesianFromPixel(px));
             }, [new Vec2(px.x, px.y)]);
         });
@@ -2456,9 +2620,9 @@ class Renderer {
     }
 
     public getDepthMinDistanceAsync(): Promise<number> {
-        return new Promise((resolve, reject) => {
+        return new Promise((resolve) => {
             // the whole frame, in "query" mode too
-            this._readDepthBuffer(
+            this._requestDepthRead(
                 () => {
                     resolve(this.getDepthMinDistance());
                 },
@@ -2546,6 +2710,9 @@ class Renderer {
         this._depthPackFramebuffer = null;
         this._depthQueryFramebuffer?.destroy();
         this._depthQueryFramebuffer = null;
+        this._depthQueryRead = null;
+        this._depthLastReadFramebuffer = null;
+        this._depthReadRequests = [];
         this.forwardFramebuffer = null;
         this.hdrFramebuffer = null;
         this.toneMappingFramebuffer = null;
