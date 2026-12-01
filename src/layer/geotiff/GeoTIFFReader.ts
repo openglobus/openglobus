@@ -19,7 +19,6 @@ import type {
     IGeoTIFFReader,
     IGeoTIFFReaderParams,
     IGeoTIFFRenderOptions,
-    IGeoTIFFRequestOptions,
     IGeoTIFFSourceItem,
     ProjFunc
 } from "./types";
@@ -58,43 +57,6 @@ const BLOCK_SIZE = 65536 * 4;
  * Memory taken by cached byte ranges, the default cacheSize is derived from it.
  */
 const BLOCK_CACHE_BYTES = 64 * Math.pow(1024, 2);
-
-/**
- * Finds why a url failed to open, geotiff tells only "Request failed".
- */
-async function getUrlFailureReason(url: string, requestOptions: IGeoTIFFRequestOptions = {}): Promise<string | null> {
-    if (typeof fetch !== "function") {
-        return null;
-    }
-
-    const controller = new AbortController();
-
-    try {
-        const response = await fetch(url, {
-            headers: { ...requestOptions.headers, Range: "bytes=0-0" },
-            credentials: requestOptions.credentials as RequestCredentials | undefined,
-            signal: controller.signal
-        });
-
-        if (!response.ok) {
-            return `HTTP ${response.status} ${response.statusText}`.trim();
-        }
-
-        if (response.headers.get("content-type")?.includes("text/html")) {
-            return "the server returned an HTML page, not a GeoTIFF";
-        }
-
-        if (response.status !== 206 && !requestOptions.allowFullFile) {
-            return "the server ignores HTTP Range requests, set requestOptions.allowFullFile to read the whole file";
-        }
-
-        return null;
-    } catch (err: any) {
-        return `no response (${err?.message}), a network or CORS failure`;
-    } finally {
-        controller.abort();
-    }
-}
 
 const OVERVIEW_RESOLUTION_TOLERANCE = 1.4;
 
@@ -185,21 +147,14 @@ export class GeoTIFFReader implements IGeoTIFFReader {
         let source: GeoTIFF;
 
         if (typeof src === "string") {
-            try {
-                source = await fromUrl(src, {
-                    blockSize: BLOCK_SIZE,
-                    cacheSize: Math.max(
-                        1,
-                        Math.round(BLOCK_CACHE_BYTES / (this.options.requestOptions?.blockSize || BLOCK_SIZE))
-                    ),
-                    ...this.options.requestOptions
-                });
-            } catch (err: any) {
-                const reason = await getUrlFailureReason(src, this.options.requestOptions);
-                throw Object.assign(new Error(`[GeoTIFFReader] Failed to open ${src}: ${reason || err?.message}`), {
-                    cause: err
-                });
-            }
+            source = await fromUrl(src, {
+                blockSize: BLOCK_SIZE,
+                cacheSize: Math.max(
+                    1,
+                    Math.round(BLOCK_CACHE_BYTES / (this.options.requestOptions?.blockSize || BLOCK_SIZE))
+                ),
+                ...this.options.requestOptions
+            });
         } else if (
             src instanceof ArrayBuffer ||
             (typeof ArrayBuffer !== "undefined" && Object.prototype.toString.call(src) === "[object ArrayBuffer]")
