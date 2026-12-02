@@ -267,6 +267,9 @@ class Renderer {
 
     protected _depthRefreshRequired: boolean;
     protected _depthReadInverseProjectionViews: Mat4[] = [];
+    protected _depthRead: Promise<void> | null = null;
+    protected _depthMinDistance: Promise<number> | null = null;
+    protected _projectionRequest = 0;
 
     protected _pickingReadAt: number;
 
@@ -2078,15 +2081,28 @@ class Renderer {
         gl.enable(gl.BLEND);
     }
 
-    protected _readDepthBuffer(callback?: () => void) {
+    protected _readDepthBuffer(): Promise<void> {
+        if (this._depthRead) return this._depthRead;
+
+        const fb = this.depthPackFramebuffer!;
+
+        if (fb.isReadingPixelBuffers) {
+            return Promise.resolve();
+        }
+
         const inverseProjectionViews = this.activeCamera.frustums.map((f) => f.inverseProjectionViewMatrix.clone());
 
         this._drawDepthPack();
 
-        this.depthPackFramebuffer!.readPixelBuffersAsync(() => {
-            this._depthReadInverseProjectionViews = inverseProjectionViews;
-            callback && callback();
+        this._depthRead = new Promise((resolve) => {
+            fb.readPixelBuffersAsync(() => {
+                this._depthReadInverseProjectionViews = inverseProjectionViews;
+                this._depthRead = null;
+                resolve();
+            });
         });
+
+        return this._depthRead;
     }
 
     protected _drawDepthPack() {
@@ -2216,11 +2232,7 @@ class Renderer {
     }
 
     public getCartesianFromPixelAsync(px: Vec2 | IBaseInputState): Promise<Vec3 | undefined> {
-        return new Promise((resolve, reject) => {
-            this._readDepthBuffer(() => {
-                resolve(this.getCartesianFromPixel(px));
-            });
-        });
+        return this._readDepthBuffer().then(() => this.getCartesianFromPixel(px));
     }
 
     public getDepthMinDistance(): number {
@@ -2242,23 +2254,30 @@ class Renderer {
     }
 
     public getDepthMinDistanceAsync(): Promise<number> {
-        return new Promise((resolve, reject) => {
-            this._readDepthBuffer(() => {
-                resolve(this.getDepthMinDistance());
+        if (!this._depthMinDistance) {
+            this._depthMinDistance = this._readDepthBuffer().then(() => {
+                this._depthMinDistance = null;
+                return this.getDepthMinDistance();
             });
-        });
+        }
+        return this._depthMinDistance;
     }
 
     public async setOrthographicProjection(isOrtho: boolean) {
-        if (isOrtho !== this.activeCamera.isOrthographic) {
-            let dist = await this.getDepthMinDistanceAsync();
-            if (dist && isOrtho) {
-                this.activeCamera.focusDistance = dist;
-            }
-            this.activeCamera.isOrthographic = isOrtho;
-            this.events.dispatch(this.events.projchanged, this.activeCamera);
-            this.requestRedraw();
+        const request = ++this._projectionRequest;
+
+        if (isOrtho === this.activeCamera.isOrthographic) return;
+
+        const dist = isOrtho ? await this.getDepthMinDistanceAsync() : 0;
+
+        if (request !== this._projectionRequest) return;
+
+        if (dist) {
+            this.activeCamera.focusDistance = dist;
         }
+        this.activeCamera.isOrthographic = isOrtho;
+        this.events.dispatch(this.events.projchanged, this.activeCamera);
+        this.requestRedraw();
     }
 
     /**

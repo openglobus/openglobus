@@ -1,0 +1,163 @@
+import { Renderer } from "../../src/renderer/Renderer";
+
+/**
+ * Stub framebuffer: a read stays in flight until complete() is called.
+ */
+function createDepthPackFramebuffer() {
+    return {
+        reads: 0,
+        pending: null,
+        get isReadingPixelBuffers() {
+            return !!this.pending;
+        },
+        readPixelBuffersAsync(callback) {
+            if (this.pending) return;
+            this.reads++;
+            this.pending = callback || (() => {});
+        },
+        complete() {
+            const callback = this.pending;
+            this.pending = null;
+            callback(this);
+        }
+    };
+}
+
+function createRenderer() {
+    let frame = 0;
+    const renderer = {
+        depthPackFramebuffer: createDepthPackFramebuffer(),
+        activeCamera: {
+            isOrthographic: false,
+            focusDistance: 0,
+            frustums: [{ inverseProjectionViewMatrix: { clone: () => ({ frame }) } }]
+        },
+        events: { projchanged: "projchanged", dispatch: vi.fn() },
+        requestRedraw: vi.fn(),
+        _drawDepthPack: vi.fn(),
+        getCartesianFromPixel: vi.fn((px) => px),
+        getDepthMinDistance: vi.fn(() => 100),
+        _depthReadInverseProjectionViews: [],
+        _depthRead: null,
+        _depthMinDistance: null,
+        _projectionRequest: 0
+    };
+    Object.setPrototypeOf(renderer, Renderer.prototype);
+    renderer.nextFrame = () => frame++;
+    return renderer;
+}
+
+test("a request made while the read is in flight joins it", async () => {
+    const r = createRenderer();
+    const fb = r.depthPackFramebuffer;
+
+    r._readDepthBuffer(); // the frame read on a pointer move
+    const a = r.getCartesianFromPixelAsync({ x: 1, y: 1 });
+    const b = r.getCartesianFromPixelAsync({ x: 2, y: 2 });
+
+    fb.complete();
+
+    await expect(a).resolves.toEqual({ x: 1, y: 1 });
+    await expect(b).resolves.toEqual({ x: 2, y: 2 });
+    expect(fb.reads).toBe(1);
+    expect(r._drawDepthPack).toHaveBeenCalledTimes(1);
+});
+
+test("the matrices are the ones of the read that brought the depth", async () => {
+    const r = createRenderer();
+    const fb = r.depthPackFramebuffer;
+
+    r._readDepthBuffer();
+    r.nextFrame();
+    const p = r.getCartesianFromPixelAsync({ x: 0, y: 0 });
+    fb.complete();
+    await p;
+
+    expect(r._depthReadInverseProjectionViews).toEqual([{ frame: 0 }]);
+});
+
+test("the requests that wait for one read compute the min distance once", async () => {
+    const r = createRenderer();
+    const fb = r.depthPackFramebuffer;
+
+    const all = [r.getDepthMinDistanceAsync(), r.getDepthMinDistanceAsync(), r.getDepthMinDistanceAsync()];
+    fb.complete();
+
+    await expect(Promise.all(all)).resolves.toEqual([100, 100, 100]);
+    expect(r.getDepthMinDistance).toHaveBeenCalledTimes(1);
+
+    const next = r.getDepthMinDistanceAsync();
+    expect(fb.reads).toBe(2);
+    fb.complete();
+    await next;
+    expect(r.getDepthMinDistance).toHaveBeenCalledTimes(2);
+});
+
+test("a read started outside the renderer serves the data on the CPU and doesn't block later reads", async () => {
+    const r = createRenderer();
+    const fb = r.depthPackFramebuffer;
+
+    fb.readPixelBuffersAsync();
+    await r.getDepthMinDistanceAsync();
+    expect(r._drawDepthPack).not.toHaveBeenCalled();
+
+    fb.complete();
+    const p = r.getDepthMinDistanceAsync();
+    expect(fb.reads).toBe(2);
+    fb.complete();
+    await p;
+});
+
+describe("setOrthographicProjection", () => {
+    test("switches to orthographic with the min distance as the focus distance", async () => {
+        const r = createRenderer();
+
+        const p = r.setOrthographicProjection(true);
+        r.depthPackFramebuffer.complete();
+        await p;
+
+        expect(r.activeCamera.isOrthographic).toBe(true);
+        expect(r.activeCamera.focusDistance).toBe(100);
+        expect(r.events.dispatch).toHaveBeenCalledTimes(1);
+    });
+
+    test("switches to perspective without reading the depth", async () => {
+        const r = createRenderer();
+        r.activeCamera.isOrthographic = true;
+
+        await r.setOrthographicProjection(false);
+
+        expect(r.activeCamera.isOrthographic).toBe(false);
+        expect(r.depthPackFramebuffer.reads).toBe(0);
+        expect(r.events.dispatch).toHaveBeenCalledTimes(1);
+    });
+
+    test("on then off before the depth arrives stays perspective", async () => {
+        const r = createRenderer();
+
+        const on = r.setOrthographicProjection(true);
+        const off = r.setOrthographicProjection(false);
+        r.depthPackFramebuffer.complete();
+        await Promise.all([on, off]);
+
+        expect(r.activeCamera.isOrthographic).toBe(false);
+        expect(r.events.dispatch).not.toHaveBeenCalled();
+    });
+
+    test("on, off, on applies the last call once", async () => {
+        const r = createRenderer();
+
+        const calls = [
+            r.setOrthographicProjection(true),
+            r.setOrthographicProjection(false),
+            r.setOrthographicProjection(true)
+        ];
+        r.depthPackFramebuffer.complete();
+        await Promise.all(calls);
+
+        expect(r.activeCamera.isOrthographic).toBe(true);
+        expect(r.events.dispatch).toHaveBeenCalledTimes(1);
+        expect(r.getDepthMinDistance).toHaveBeenCalledTimes(1);
+        expect(r.depthPackFramebuffer.reads).toBe(1);
+    });
+});
