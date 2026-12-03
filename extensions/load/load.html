@@ -1,0 +1,48 @@
+<html>
+    <head>
+        <title>Load extension at runtime</title>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <script src="./load.js" type="module"></script>
+        <link rel="stylesheet" href="../../css/og.css" type="text/css" />
+        <style>
+            body {
+                padding: 0;
+                margin: 0;
+            }
+            #panel {
+                position: absolute;
+                top: 10px;
+                left: 10px;
+                z-index: 1;
+                width: 420px;
+                padding: 8px 10px;
+                background: rgba(20, 22, 26, 0.85);
+                color: #e8e8e8;
+                font: 12px sans-serif;
+                border-radius: 4px;
+            }
+            #panel input {
+                width: 100%;
+                margin: 2px 0 6px 0;
+            }
+            #status {
+                margin-top: 6px;
+                font: 12px monospace;
+            }
+        </style>
+    </head>
+
+    <body>
+        <div id="earth" style="position: absolute; width: 100%; height: 100%"></div>
+        <div id="panel">
+            Extension url
+            <input id="url" value="../template/dist/index.js" />
+            Integrity, e.g. sha384-..., optional
+            <input id="integrity" />
+            <button id="load">Load</button>
+            <button id="remove">Remove</button>
+            <div id="status"></div>
+        </div>
+    </body>
+</html>
