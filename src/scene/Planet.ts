@@ -1356,7 +1356,8 @@ export class Planet extends Scene {
             let img = new Image();
             img.crossOrigin = "Anonymous";
             img.onload = () => {
-                this._nightTexture = this.renderer!.handler.createTextureDefault(img, srgbInternalFormat)!;
+                if (!this.renderer?.handler.gl) return;
+                this._nightTexture = this.renderer.handler.createTextureDefault(img, srgbInternalFormat)!;
                 this._nightTexture.default = true;
             };
             img.src = this._nightTextureSrc;
@@ -1371,7 +1372,8 @@ export class Planet extends Scene {
             let img = new Image();
             img.crossOrigin = "Anonymous";
             img.onload = () => {
-                this._specularTexture = this.renderer!.handler.createTextureDefault(img)!;
+                if (!this.renderer?.handler.gl) return;
+                this._specularTexture = this.renderer.handler.createTextureDefault(img)!;
                 this._specularTexture.default = true;
             };
             img.src = this._specularTextureSrc;

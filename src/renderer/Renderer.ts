@@ -2201,7 +2201,9 @@ class Renderer {
     public getDistanceFromPixel(px: Vec2 | IBaseInputState): number | undefined {
         let camera = this.activeCamera!;
 
-        let cnv = this.handler!.canvas!;
+        let cnv = this.handler.canvas;
+
+        if (!cnv) return;
 
         let nx = px.x / cnv.width;
         let ny = (cnv.height - px.y) / cnv.height;
@@ -2254,7 +2256,8 @@ class Renderer {
     }
 
     public getDepthMinDistance(): number {
-        let cnv = this.handler!.canvas!;
+        let cnv = this.handler.canvas;
+        if (!cnv) return 0;
         let w = cnv.width,
             h = cnv.height,
             min = MAX_FLOAT;

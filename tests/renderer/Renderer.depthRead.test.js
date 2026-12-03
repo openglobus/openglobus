@@ -161,3 +161,14 @@ describe("setOrthographicProjection", () => {
         expect(r.depthPackFramebuffer.reads).toBe(1);
     });
 });
+
+test("reading depth after the handler dropped its canvas returns nothing", () => {
+    const r = Object.setPrototypeOf(
+        { handler: { canvas: null }, activeCamera: { isOrthographic: false } },
+        Renderer.prototype
+    );
+
+    expect(r.getDistanceFromPixel({ x: 1, y: 1 })).toBeUndefined();
+    expect(r.getCartesianFromPixel({ x: 1, y: 1 })).toBeUndefined();
+    expect(r.getDepthMinDistance()).toBe(0);
+});
