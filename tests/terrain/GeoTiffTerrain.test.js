@@ -1,3 +1,4 @@
+import { EmptyTerrain } from "../../src/terrain/EmptyTerrain";
 import { GeoTiffTerrain } from "../../src/terrain/GeoTiffTerrain";
 import { GeoTIFFReader } from "../../src/layer/geotiff/GeoTIFFReader";
 import { MultiGeoTIFFReader } from "../../src/layer/geotiff/MultiGeoTIFFReader";
@@ -396,6 +397,46 @@ describe("GeoTiffTerrain reader while another terrain is active", () => {
 
         expect(terrain._planet).toBe(null);
         expect(destroy).toHaveBeenCalledTimes(1);
+    });
+
+    test("answers a deferred height request after the terrain is replaced", async () => {
+        let openSource;
+        const opening = new Promise((resolve) => {
+            openSource = resolve;
+        });
+        const init = stubSource(163840, 3.515625);
+        const initSource = init.getMockImplementation();
+        init.mockImplementation(function () {
+            return opening.then(() => initSource.call(this));
+        });
+
+        const terrain = new GeoTiffTerrain(null, { src: "dem.tif", geoidSrc: null });
+        const planet = new Planet();
+        const callback = vi.fn();
+
+        // The test workers echo geoid messages as if they were segment results.
+        vi.spyOn(planet._plainSegmentWorker, "setGeoid").mockImplementation(() => {});
+        vi.spyOn(planet._terrainWorker, "setGeoid").mockImplementation(() => {});
+
+        planet.setTerrain(terrain);
+        expect(terrain.getHeightAsync(new LonLat(1, 41), callback, 10)).toBe(false);
+        expect(callback).not.toHaveBeenCalled();
+
+        planet.setTerrain(new EmptyTerrain());
+        expect(terrain._planet).toBe(null);
+
+        const unhandledRejection = vi.fn();
+        process.on("unhandledRejection", unhandledRejection);
+        try {
+            openSource();
+            await terrain.whenReady();
+            await flush();
+        } finally {
+            process.off("unhandledRejection", unhandledRejection);
+        }
+
+        expect.soft(unhandledRejection).not.toHaveBeenCalled();
+        expect(callback.mock.calls).toEqual([[0]]);
     });
 
     test("of a failed source is opened again with the terrain", async () => {
