@@ -215,7 +215,10 @@ class GlobusTerrain extends EmptyTerrain {
         zoom?: number,
         firstAttempt?: boolean
     ): boolean {
-        if (!this._planet) return false;
+        if (!this._planet) {
+            callback(0);
+            return true;
+        }
 
         if (!lonLat || lonLat.lat > mercator.MAX_LAT || lonLat.lat < mercator.MIN_LAT) {
             callback(0);
@@ -255,7 +258,10 @@ class GlobusTerrain extends EmptyTerrain {
             }
 
             def!.then((response: IResponse) => {
-                if (!this._planet) return;
+                if (!this._planet) {
+                    callback(0);
+                    return;
+                }
 
                 let extent = mercator.getTileExtent(x, y, z);
 

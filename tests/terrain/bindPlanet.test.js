@@ -68,7 +68,7 @@ describe.each([
         return { terrain, answer: (response) => answer(response) };
     }
 
-    test.each(["error", "ready"])("answered with %s after the planet is destroyed calls nothing", (status) => {
+    test.each(["error", "ready"])("answered with %s after the planet is destroyed answers 0", (status) => {
         const { terrain, answer } = bind(),
             callback = vi.fn();
 
@@ -76,27 +76,27 @@ describe.each([
         terrain._unbindPlanet();
 
         expect(() => answer({ status, data: null })).not.toThrow();
-        expect(callback).not.toHaveBeenCalled();
+        expect(callback.mock.calls).toEqual([[0]]);
     });
 
-    test("made on the unbound terrain calls nothing", () => {
+    test("made on the unbound terrain answers 0", () => {
         const { terrain } = bind(),
             callback = vi.fn();
 
         terrain._unbindPlanet();
 
-        expect(terrain.getHeightAsync(new LonLat(10, 10), callback, 12)).toBe(false);
-        expect(callback).not.toHaveBeenCalled();
+        expect(terrain.getHeightAsync(new LonLat(10, 10), callback, 12)).toBe(true);
+        expect(callback.mock.calls).toEqual([[0]]);
     });
 });
 
-test("ProceduralTerrain height request made on the unbound terrain calls nothing", () => {
+test("ProceduralTerrain height request made on the unbound terrain answers 0", () => {
     const terrain = new ProceduralTerrain(null, { getHeights: () => null }),
         callback = vi.fn();
 
     terrain._bindPlanet({});
     terrain._unbindPlanet();
 
-    expect(terrain.getHeightAsync(new LonLat(10, 10), callback, 12)).toBe(false);
-    expect(callback).not.toHaveBeenCalled();
+    expect(terrain.getHeightAsync(new LonLat(10, 10), callback, 12)).toBe(true);
+    expect(callback.mock.calls).toEqual([[0]]);
 });
