@@ -307,6 +307,8 @@ class Globe {
             }
         );
 
+        this.renderer.extensions.globe = this;
+
         this.renderer.div = this.$inner;
         this.renderer.uiContainer = options.uiContainer || null;
 

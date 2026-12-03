@@ -9,17 +9,13 @@ const raycast = defineExtension({
     id: "demo.raycast-picking",
     extensionApi: "^1",
     activate(host) {
-        for (const planet of Object.values(host.renderer.scenes)) {
-            planet.getDistanceFromPixel = function (px) {
-                const t = this.getRayDistanceTerrain(this.renderer.activeCamera.getRay(px.x, px.y));
-                return t !== Infinity ? t : this.getDistanceFromPixelEllipsoid(px) || 0;
-            };
-        }
+        host.globe.planet.getDistanceFromPixel = function (px) {
+            const t = this.getRayDistanceTerrain(this.renderer.activeCamera.getRay(px.x, px.y));
+            return t !== Infinity ? t : this.getDistanceFromPixelEllipsoid(px) || 0;
+        };
     },
     deactivate(host) {
-        for (const planet of Object.values(host.renderer.scenes)) {
-            delete planet.getDistanceFromPixel;
-        }
+        delete host.globe.planet.getDistanceFromPixel;
     }
 });
 
@@ -39,6 +35,7 @@ test("terrain pixel helpers go through the patched getDistanceFromPixel, removin
     planet.getRayDistanceTerrain = () => 900;
 
     const host = new ExtensionHost(planet.renderer);
+    host.globe = { planet };
     host.init();
     await host.add(raycast);
 

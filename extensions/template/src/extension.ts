@@ -1,4 +1,4 @@
-import { defineExtension, Entity, Planet, Vector, version } from "@openglobus/og";
+import { defineExtension, Entity, Vector, version } from "@openglobus/og";
 import type { ExtensionHost } from "@openglobus/og";
 
 declare const __VERSION__: string;
@@ -24,8 +24,7 @@ export default defineExtension<IHelloExports>({
             ]
         });
 
-        const planet = Object.values(host.renderer.scenes).find((s) => s instanceof Planet) as Planet | undefined;
-        planet?.addLayer(layer);
+        host.globe?.planet.addLayer(layer);
 
         console.log("Hello, world! og", version);
 

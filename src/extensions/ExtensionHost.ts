@@ -1,5 +1,6 @@
 import { createEvents } from "../Events";
 import type { EventsHandler } from "../Events";
+import type { Globe } from "../Globe";
 import type { Renderer } from "../renderer/Renderer";
 import { version } from "../version";
 import { loadExtension } from "./load";
@@ -104,12 +105,20 @@ function ogMismatch(r: ExtensionRecord): string | null {
  * @example
  * const globe = new Globe({ target: "map", extensions: [hello] });
  * await globe.extensions.add(other);
+ * // in activate(host)
+ * host.globe?.planet.addLayer(layer);
  * globe.extensions.get("demo.other").exports;
  * await globe.extensions.remove("demo.other");
  * @param {Renderer} renderer - Renderer.
  */
 export class ExtensionHost {
     public readonly renderer: Renderer;
+
+    /**
+     * Globe of the renderer, null when the renderer is made without Globe.
+     * @public
+     */
+    public globe: Globe | null;
 
     /**
      * Events: "extension:ready", "extension:error", "extension:removed", the callback gets IExtensionInfo.
@@ -127,6 +136,7 @@ export class ExtensionHost {
 
     constructor(renderer: Renderer, params: IExtensionHostParams = {}) {
         this.renderer = renderer;
+        this.globe = null;
         this.events = createEvents<ExtensionHostEventsType>([
             "extension:ready",
             "extension:error",

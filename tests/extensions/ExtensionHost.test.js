@@ -87,6 +87,22 @@ describe("lifecycle", () => {
         await p;
     });
 
+    test("globe is null without Globe, activate gets the globe that Globe sets", async () => {
+        expect(createHost().globe).toBe(null);
+
+        // As Globe does: sets itself after the renderer is made, before the initialization
+        const globe = { planet: {} };
+        let seen;
+        const host = new ExtensionHost(
+            { scenes: {} },
+            { extensions: [ext("a", { activate: (h) => (seen = h.globe) })] }
+        );
+        host.globe = globe;
+        host.init();
+        await tick();
+        expect(seen).toBe(globe);
+    });
+
     test("removed before the initialization, never activates", async () => {
         const activate = vi.fn();
         const host = new ExtensionHost({ scenes: {} }, { extensions: [ext("a", { activate })] });
