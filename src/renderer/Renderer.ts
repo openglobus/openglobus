@@ -4,6 +4,7 @@ import { cons } from "../cons";
 import { createRendererEvents } from "./RendererEvents";
 import type { IBaseInputState, RendererEventsHandler } from "./RendererEvents";
 import { depth } from "../shaders/depth";
+import { depthPack } from "../shaders/depthPack";
 import { EntityCollection } from "../entity/EntityCollection";
 import { Framebuffer, Multisample, ShaderProgram } from "../webgl/index";
 import { FontAtlas } from "../utils/FontAtlas";
@@ -102,6 +103,8 @@ let __pickingCallbackCounter__ = 0;
 let __depthCallbackCounter__ = 0;
 
 let _tempDepth_ = new Float32Array(2);
+
+let _tempPackedDepth_ = new Uint8Array(4);
 
 /**
  * High-level WebGL interface that runs the WebGL handler in real time.
@@ -264,6 +267,7 @@ class Renderer {
     protected _depthCallbacks: IFrameCallbackHandler[];
 
     public depthFramebuffer: Framebuffer | null;
+    public depthPackFramebuffer: Framebuffer | null;
 
     protected _msaa: number;
 
@@ -274,6 +278,9 @@ class Renderer {
 
     protected _depthRefreshRequired: boolean;
     protected _depthReadInverseProjectionViews: Mat4[] = [];
+    protected _depthRead: Promise<void> | null = null;
+    protected _depthMinDistance: Promise<number> | null = null;
+    protected _projectionRequest = 0;
 
     protected _pickingReadAt: number;
 
@@ -429,6 +436,7 @@ class Renderer {
         this._depthCallbacks = [];
 
         this.depthFramebuffer = null;
+        this.depthPackFramebuffer = null;
 
         this._depthRefreshRequired = false;
 
@@ -1044,19 +1052,33 @@ class Renderer {
             targets: [
                 {
                     internalFormat: "RGBA8",
-                    attachment: "COLOR_ATTACHMENT",
-                    readAsync: true
+                    attachment: "COLOR_ATTACHMENT"
                 },
                 {
                     internalFormat: "RGBA16F",
-                    attachment: "COLOR_ATTACHMENT",
-                    readAsync: true
+                    attachment: "COLOR_ATTACHMENT"
                 }
             ],
             useDepth: true
         });
 
         this.depthFramebuffer.init();
+
+        this.handler.addProgram(depthPack());
+
+        this.depthPackFramebuffer = new Framebuffer(this.handler, {
+            width: this.depthFramebuffer.width,
+            height: this.depthFramebuffer.height,
+            targets: [
+                {
+                    internalFormat: "RGBA8",
+                    readAsync: true
+                }
+            ],
+            useDepth: false
+        });
+
+        this.depthPackFramebuffer.init();
 
         this.screenDepthFramebuffer = new Framebuffer(this.handler, {
             useDepth: false
@@ -2077,13 +2099,59 @@ class Renderer {
         gl.enable(gl.BLEND);
     }
 
-    protected _readDepthBuffer(callback?: () => void) {
+    protected _readDepthBuffer(): Promise<void> {
+        if (this._depthRead) return this._depthRead;
+
+        const fb = this.depthPackFramebuffer!;
+
+        if (fb.isReadingPixelBuffers) {
+            return Promise.resolve();
+        }
+
         const inverseProjectionViews = this.activeCamera.frustums.map((f) => f.inverseProjectionViewMatrix.clone());
 
-        this.depthFramebuffer!.readPixelBuffersAsync(() => {
-            this._depthReadInverseProjectionViews = inverseProjectionViews;
-            callback && callback();
+        this._drawDepthPack();
+
+        this._depthRead = new Promise((resolve) => {
+            fb.readPixelBuffersAsync(() => {
+                this._depthReadInverseProjectionViews = inverseProjectionViews;
+                this._depthRead = null;
+                resolve();
+            });
         });
+
+        return this._depthRead;
+    }
+
+    protected _drawDepthPack() {
+        const h = this.handler,
+            gl = h.gl!,
+            sh = h.programs.depthPack,
+            p = sh,
+            d = this.depthFramebuffer!;
+
+        this.depthPackFramebuffer!.activate();
+
+        gl.disable(gl.BLEND);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.screenFramePositionBuffer!);
+        gl.vertexAttribPointer(p.attributes.corners, 2, gl.FLOAT, false, 0, 0);
+
+        sh.activate();
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, d.textures[0]);
+        gl.uniform1i(p.uniforms.frustumTexture, 0);
+
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, d.textures[1]);
+        gl.uniform1i(p.uniforms.depthTexture, 1);
+
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        gl.enable(gl.BLEND);
+
+        this.depthPackFramebuffer!.deactivate();
     }
 
     protected _readPickingBuffer() {
@@ -2109,20 +2177,18 @@ class Renderer {
     }
 
     public readDepth(x: number, y: number, outDepth: NumberArray3 | Float32Array) {
-        let ddd = new Float32Array(4);
-        let fff = new Uint8Array(4);
+        let p = _tempPackedDepth_;
+
+        p.fill(0);
+
+        this.depthPackFramebuffer!.readData(x, y, p);
+
+        outDepth[0] = (p[0] * 65536 + p[1] * 256 + p[2]) / 16777216;
 
         if (this.activeCamera.frustums.length === 1) {
-            this.depthFramebuffer!.readData(x, y, fff, 0);
-            this.depthFramebuffer!.readData(x, y, ddd, 1);
-            outDepth[0] = ddd[0];
-            outDepth[1] = fff[0] === 0 && fff[1] === 0 && fff[2] === 0 ? -1.0 : 0.0;
+            outDepth[1] = p[3] === 0 ? -1.0 : 0.0;
         } else {
-            this.depthFramebuffer!.readData(x, y, fff, 0);
-            this.depthFramebuffer!.readData(x, y, ddd, 1);
-
-            outDepth[0] = ddd[0];
-            outDepth[1] = Math.round(fff[0] / 10.0) - 1.0; // See Camera.frustumColorIndex
+            outDepth[1] = Math.round(p[3] / 10.0) - 1.0; // See Camera.frustumColorIndex
         }
     }
 
@@ -2184,11 +2250,7 @@ class Renderer {
     }
 
     public getCartesianFromPixelAsync(px: Vec2 | IBaseInputState): Promise<Vec3 | undefined> {
-        return new Promise((resolve, reject) => {
-            this._readDepthBuffer(() => {
-                resolve(this.getCartesianFromPixel(px));
-            });
-        });
+        return this._readDepthBuffer().then(() => this.getCartesianFromPixel(px));
     }
 
     public getDepthMinDistance(): number {
@@ -2210,23 +2272,30 @@ class Renderer {
     }
 
     public getDepthMinDistanceAsync(): Promise<number> {
-        return new Promise((resolve, reject) => {
-            this._readDepthBuffer(() => {
-                resolve(this.getDepthMinDistance());
+        if (!this._depthMinDistance) {
+            this._depthMinDistance = this._readDepthBuffer().then(() => {
+                this._depthMinDistance = null;
+                return this.getDepthMinDistance();
             });
-        });
+        }
+        return this._depthMinDistance;
     }
 
     public async setOrthographicProjection(isOrtho: boolean) {
-        if (isOrtho !== this.activeCamera.isOrthographic) {
-            let dist = await this.getDepthMinDistanceAsync();
-            if (dist && isOrtho) {
-                this.activeCamera.focusDistance = dist;
-            }
-            this.activeCamera.isOrthographic = isOrtho;
-            this.events.dispatch(this.events.projchanged, this.activeCamera);
-            this.requestRedraw();
+        const request = ++this._projectionRequest;
+
+        if (isOrtho === this.activeCamera.isOrthographic) return;
+
+        const dist = isOrtho ? await this.getDepthMinDistanceAsync() : 0;
+
+        if (request !== this._projectionRequest) return;
+
+        if (dist) {
+            this.activeCamera.focusDistance = dist;
         }
+        this.activeCamera.isOrthographic = isOrtho;
+        this.events.dispatch(this.events.projchanged, this.activeCamera);
+        this.requestRedraw();
     }
 
     /**
@@ -2293,6 +2362,7 @@ class Renderer {
         this._depthCallbacks = [];
 
         this.depthFramebuffer = null;
+        this.depthPackFramebuffer = null;
         this.forwardFramebuffer = null;
         this.hdrFramebuffer = null;
         this.toneMappingFramebuffer = null;
