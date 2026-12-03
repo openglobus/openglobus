@@ -13,21 +13,21 @@ const url = document.getElementById("url");
 const integrity = document.getElementById("integrity");
 const status = document.getElementById("status");
 
-let loaded = null;
+let ext = null;
 
 document.getElementById("load").onclick = async () => {
     try {
-        loaded = await globe.extensions.load(url.value, { integrity: integrity.value || undefined });
-        status.textContent = `${loaded.id} ${loaded.extension.version} is ${loaded.state}`;
+        ext = await globe.extensions.load(url.value, { integrity: integrity.value || undefined });
+        status.textContent = `${ext.id} ${ext.extension.version} is ${ext.state}`;
     } catch (e) {
         status.textContent = e.message;
     }
 };
 
 document.getElementById("remove").onclick = async () => {
-    if (loaded) {
-        await globe.extensions.remove(loaded.id);
-        status.textContent = `${loaded.id} is ${loaded.state}`;
+    if (ext) {
+        await globe.extensions.remove(ext.id);
+        status.textContent = `${ext.id} is ${ext.state}`;
     }
 };
 
