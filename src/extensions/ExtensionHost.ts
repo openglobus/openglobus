@@ -213,7 +213,7 @@ export class ExtensionHost {
      * import * as og from "@openglobus/og";
      * await globe.extensions.load([rulerUrl, { url: profileUrl, integrity: "sha384-..." }], { og });
      * @public
-     * @param {string | Array.<string | {url: string, integrity?: string}>} src - Module url or urls.
+     * @param {string | Array.<string | ILoadItem>} src - Module url or urls.
      * @param {ILoadExtensionOptions} [options] - integrity of a single module, og of the app, strict as in add.
      * @returns {Promise<IExtensionInfo>} -
      */
