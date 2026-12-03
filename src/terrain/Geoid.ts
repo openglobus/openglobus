@@ -76,8 +76,9 @@ class Geoid {
         this.model = options.model || null;
         this.src = options.src || null;
 
-        this._cached_ix = 0;
-        this._cached_iy = 0;
+        // No raster cell is cached yet: the first query must read the model.
+        this._cached_ix = -1;
+        this._cached_iy = -1;
         this._v00 = 0;
         this._v01 = 0;
         this._v10 = 0;
@@ -206,6 +207,8 @@ class Geoid {
 
     setModel(model: GeoidModel | null) {
         this.model = model;
+        this._cached_ix = -1;
+        this._cached_iy = -1;
     }
 
     protected _rawval(ix: number, iy: number): number {
