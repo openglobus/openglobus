@@ -39,6 +39,8 @@ import type { NumberArray3 } from "../math/Vec3";
 import { Vec4 } from "../math/Vec4";
 import type { NumberArray4 } from "../math/Vec4";
 import type { Mat4 } from "../math/Mat4";
+import { ExtensionHost } from "../extensions/ExtensionHost";
+import type { IExtension } from "../extensions/types";
 
 /** Formats of the forward and HDR render targets, see IRendererParams.hdrFormat. */
 export type HdrFormat = "RGBA16F" | "RGBA8" | "SRGB8_ALPHA8";
@@ -76,6 +78,8 @@ export interface IRendererParams {
     lightDiffuse?: NumberArray3;
     lightSpecular?: NumberArray4;
     idleMode?: boolean;
+    extensions?: IExtension[];
+    excludeExtensions?: string[] | boolean;
 }
 
 interface IPickingObject {
@@ -211,6 +215,13 @@ class Renderer {
      * @type {RendererEvents}
      */
     public events: RendererEventsHandler;
+
+    /**
+     * Renderer extensions.
+     * @public
+     * @type {ExtensionHost}
+     */
+    public extensions: ExtensionHost;
 
     /**
      * Controls array.
@@ -484,6 +495,11 @@ class Renderer {
 
         this.outputTexture = null;
         this._textureResourceManager = new TextureResourceManager(this.handler);
+
+        this.extensions = new ExtensionHost(this, {
+            extensions: params.extensions,
+            exclude: params.excludeExtensions
+        });
 
         if (params.autoActivate || isEmpty(params.autoActivate)) {
             this.start();
@@ -1158,6 +1174,8 @@ class Renderer {
         this.cascadeShadowManager.init();
 
         this._initializeControls();
+
+        this.extensions.init();
     }
 
     public _initializeControls() {
@@ -2224,6 +2242,8 @@ class Renderer {
     }
 
     public destroy() {
+        this.extensions.destroy();
+
         for (let i in this.controls) {
             this.controls[i].remove();
         }
