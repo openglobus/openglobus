@@ -176,8 +176,10 @@ class ProceduralTerrain extends EmptyTerrain {
      * Calls back right away and returns true when the heights are ready.
      */
     public override getHeightAsync(lonLat: LonLat, callback: (h: number) => void, zoom?: number): boolean {
-        if (!this._planet) return false;
-
+        if (!this._planet) {
+            callback(0);
+            return true;
+        }
         let z = zoom != undefined ? zoom : this.maxZoom,
             tile = this._getPointTileHeights(lonLat, z, _point),
             x = _point.x,
@@ -187,8 +189,6 @@ class ProceduralTerrain extends EmptyTerrain {
 
         if (tile instanceof Promise) {
             tile.then((t) => {
-                if (!this._planet) return;
-
                 if (!t.heights && z > this.maxNativeZoom) {
                     this.getHeightAsync(lonLat, callback, z - 1);
                 } else {
