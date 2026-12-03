@@ -4,7 +4,9 @@ import { GlobusTerrain } from "../../src/terrain/GlobusTerrain";
 import { RgbTerrain } from "../../src/terrain/RgbTerrain";
 import { MapterhornTerrain } from "../../src/terrain/MapterhornTerrain";
 import { ProceduralTerrain } from "../../src/terrain/ProceduralTerrain";
+import { GlobusRgbTerrain } from "../../src/terrain/GlobusRgbTerrain";
 import { Extent } from "../../src/Extent";
+import { LonLat } from "../../src/LonLat";
 
 afterEach(() => {
     vi.restoreAllMocks();
@@ -47,4 +49,54 @@ test("GlobusTerrain unbound has no loads and no tiles", () => {
 
     expect(abortAll).toHaveBeenCalled();
     expect(terrain.getCacheInfo().tiles).toBe(0);
+});
+
+describe.each([
+    ["GlobusTerrain", () => new GlobusTerrain("")],
+    ["GlobusRgbTerrain", () => new GlobusRgbTerrain()]
+])("%s height request", (_, create) => {
+    function bind() {
+        const terrain = create();
+        terrain._bindPlanet({
+            quadTreeStrategy: {
+                getTileXY: (lonLat, z) => [1, 1, z, 0],
+                getLonLatTileOffset: () => [0, 0]
+            }
+        });
+        let answer;
+        terrain.loader.fetch = () => ({ then: (cb) => (answer = cb) });
+        return { terrain, answer: (response) => answer(response) };
+    }
+
+    test.each(["error", "ready"])("answered with %s after the planet is destroyed calls nothing", (status) => {
+        const { terrain, answer } = bind(),
+            callback = vi.fn();
+
+        terrain.getHeightAsync(new LonLat(10, 10), callback, 12);
+        terrain._unbindPlanet();
+
+        expect(() => answer({ status, data: null })).not.toThrow();
+        expect(callback).not.toHaveBeenCalled();
+    });
+
+    test("made on the unbound terrain calls nothing", () => {
+        const { terrain } = bind(),
+            callback = vi.fn();
+
+        terrain._unbindPlanet();
+
+        expect(terrain.getHeightAsync(new LonLat(10, 10), callback, 12)).toBe(false);
+        expect(callback).not.toHaveBeenCalled();
+    });
+});
+
+test("ProceduralTerrain height request made on the unbound terrain calls nothing", () => {
+    const terrain = new ProceduralTerrain(null, { getHeights: () => null }),
+        callback = vi.fn();
+
+    terrain._bindPlanet({});
+    terrain._unbindPlanet();
+
+    expect(terrain.getHeightAsync(new LonLat(10, 10), callback, 12)).toBe(false);
+    expect(callback).not.toHaveBeenCalled();
 });
