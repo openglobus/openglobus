@@ -971,7 +971,7 @@ export class Quat {
      * @returns {number} -
      */
     public dot(q: Quat): number {
-        return this.x * q.x + this.y * q.y + this.z * q.z;
+        return this.x * q.x + this.y * q.y + this.z * q.z + this.w * q.w;
     }
 
     /**
