@@ -122,6 +122,7 @@ describe("dependency rules", () => {
 
         for (const entry of [
             "renderer/Renderer.ts",
+            "extensions/index.ts",
             "entity/EntityCollection.ts",
             "entity/Entity.ts",
             "entity/billboard/Billboard.ts",

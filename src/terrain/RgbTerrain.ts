@@ -566,6 +566,11 @@ class RgbTerrain extends GlobusTerrain {
     }
 
     public override getHeightAsync(lonLat: LonLat, callback: (h: number) => void, zoom?: number): boolean {
+        if (!this._planet) {
+            callback(0);
+            return true;
+        }
+
         zoom = zoom != undefined ? zoom : this.maxZoom;
 
         if (zoom === 0) {
@@ -607,6 +612,12 @@ class RgbTerrain extends GlobusTerrain {
         }
 
         def!.then((response: IResponse) => {
+            // Terrain has been changed
+            if (!this._planet) {
+                callback(0);
+                return;
+            }
+
             if (response.status === "ready") {
                 delete this._fetchCache[tileIndex];
 

@@ -32,6 +32,8 @@ import { Sun } from "./control/Sun";
 import { TouchNavigation } from "./control/TouchNavigation";
 import { Renderer } from "./renderer/Renderer";
 import type { HdrFormat, HTMLDivElementExt } from "./renderer/Renderer";
+import type { ExtensionHost } from "./extensions/ExtensionHost";
+import type { IExtension } from "./extensions/types";
 import { Scene } from "./scene/Scene";
 import { Extent } from "./Extent";
 import type { IAtmosphereParams } from "./control/atmosphere/Atmosphere";
@@ -108,6 +110,8 @@ export interface IGlobeParams {
     shadeMode?: ShadeModeInput;
     reverseDepth?: boolean;
     idleMode?: boolean;
+    extensions?: IExtension[];
+    excludeExtensions?: string[] | boolean;
 }
 
 const DEFAULT_NIGHT_SRC = `/night.png`;
@@ -188,6 +192,9 @@ const PLANET_NAME_PREFIX = "globus_planet_";
  * @param {boolean} [options.transparentBackground=false] - Enables a transparent WebGL canvas background so HTML behind the globe container remains visible.
  * @param {number} [options.frameOpacity=1.0] - Frame opacity applied by renderer transparency flags.
  * @param {boolean} [options.reverseDepth=true] - Enables reverse-Z depth for the planet camera perspective mode.
+ * @param {Array.<IExtension>} [options.extensions] - Extensions, they are activated when the globe starts.
+ * @param {Array.<string>|boolean} [options.excludeExtensions] - Ids of the useExtension extensions not used
+ * by this globe, true for all of them.
  */
 
 class Globe {
@@ -294,9 +301,13 @@ class Globe {
                 gamma: options.gamma,
                 exposure: options.exposure,
                 frameOpacity: options.frameOpacity,
+                extensions: options.extensions,
+                excludeExtensions: options.excludeExtensions,
                 ...(options.transparentBackground && { clearColor: [0, 0, 0, 0] })
             }
         );
+
+        this.renderer.extensions.globe = this;
 
         this.renderer.div = this.$inner;
         this.renderer.uiContainer = options.uiContainer || null;
@@ -488,6 +499,15 @@ class Globe {
         }
     }
 
+    /**
+     * Globe extensions, the renderer extensions host.
+     * @public
+     * @type {ExtensionHost}
+     */
+    public get extensions(): ExtensionHost {
+        return this.renderer.extensions;
+    }
+
     public start() {
         this.renderer.start();
         this.fadeIn();
@@ -541,6 +561,7 @@ class Globe {
     }
 
     public destroy() {
+        this.renderer.extensions.destroy();
         this.detach();
         this.planet.layers.forEach((l) => l.remove());
         this.planet.destroy();
