@@ -249,12 +249,12 @@ class Geoid {
         let iy = Math.floor(fy);
         let ix = Math.floor(fx);
 
-        fx -= ix;
-        fy -= iy;
-
         if (iy === model.height - 1) {
             iy--;
         }
+
+        fx -= ix;
+        fy -= iy;
 
         if (this._cached_ix !== ix || this._cached_iy !== iy) {
             this._cached_ix = ix;
