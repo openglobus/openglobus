@@ -194,7 +194,6 @@ export class Events<T extends string[]> {
         }
         this._eventNames.length = 0;
         this._eventNames = [] as any;
-        // No handler is attached anymore, so on() must accept these callbacks again.
         this._stampCache = {};
     }
 }
