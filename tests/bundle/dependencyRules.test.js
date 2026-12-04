@@ -188,13 +188,7 @@ describe("dependency rules", () => {
 
         // Dependencies of an allowed control are allowed too.
         const ALLOWED = {
-            entityEditor: ["entityGizmo", "CameraLock"],
-            entityTree: ["entityEditor"],
-            heightRuler: ["ruler", "RulerSwitcher"],
-            DragAndDrop: ["GeoTiffTypeDialog", "entityEditor"],
-            DrawingSwitcher: ["drawing"],
-            FreeNavigation: ["Navigation"],
-            RulerSwitcher: ["heightRuler"]
+            FreeNavigation: ["Navigation"]
         };
 
         const allowedFor = (control, out = new Set([control])) => {

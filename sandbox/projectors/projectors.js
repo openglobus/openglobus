@@ -31,8 +31,6 @@ const globus = new Globe({
 globus.planet.addControl(new control.TimelineControl());
 globus.planet.addControl(new control.DebugInfo());
 globus.planet.addControl(new control.LayerSwitcher());
-globus.planet.addControl(new control.DrawingSwitcher());
-globus.planet.addControl(new control.EntityEditor());
 
 const skyCubeObject3d = Object3d.createCube(10000, 10000, 10000).setColor("white");
 

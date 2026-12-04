@@ -21,7 +21,7 @@ const MARKERS = {
     geotiff: "Invalid byte order",
     Globe: "globus_planet_",
     TimelineControl: "og-timeline",
-    EntityEditor: "og-editor-panel"
+    EntityGizmo: "transformcancel"
 };
 
 // Initial load gzip budgets in KB, with some room above the current sizes.
@@ -31,7 +31,7 @@ const APPS = [
     { app: "entities", maxKB: 200, absent: ["Bing", "OpenStreetMap", "MapterhornTerrain", "geotiff", "Globe"] },
     { app: "globe", maxKB: 330, absent: ["Bing", "OpenStreetMap", "MapterhornTerrain", "geotiff"] },
     // A control imported by name brings no other optional control.
-    { app: "control", maxKB: 330, absent: ["MapterhornTerrain", "geotiff", "TimelineControl", "EntityEditor"] }
+    { app: "control", maxKB: 330, absent: ["MapterhornTerrain", "geotiff", "TimelineControl", "EntityGizmo"] }
 ];
 
 const STATIC_IMPORT_RE = /(?:from|import)\s*["'](\.\.?\/[^"']+)["']/g;
