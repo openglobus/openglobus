@@ -95,6 +95,7 @@ import { Extent } from "./Extent";
 import { LonLat } from "./LonLat";
 import { Scene } from "./scene/Scene";
 import { Planet } from "./scene/Planet";
+import { Slice } from "./segment/Slice";
 import { Popup } from "./Popup";
 import { Loader, type IResponse } from "./utils/Loader";
 
@@ -171,6 +172,7 @@ export {
     Planet,
     PlanetCamera,
     ShaderProgram,
+    Slice,
     Handler,
     Multisample,
     Renderer,
