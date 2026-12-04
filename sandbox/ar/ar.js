@@ -110,13 +110,10 @@ opacityInput.addEventListener("input", () => {
 });
 
 const controlsList = [
-    new control.EntityEditor(),
     new control.LayerSwitcher(),
     new control.ToggleWireframe(),
     new control.TimelineControl(),
     new control.OrthoSwitcher(),
-    new control.RulerSwitcher(),
-    new control.ElevationProfileControl(),
     new control.DebugInfo(),
     new control.Lighting()
 ];

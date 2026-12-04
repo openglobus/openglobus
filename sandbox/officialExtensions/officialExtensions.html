@@ -1,0 +1,45 @@
+<html>
+<head>
+    <title>Official extensions</title>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <script src="https://www.gstatic.com/draco/versioned/decoders/1.5.7/draco_decoder.js"></script>
+    <script src="./officialExtensions.js" type="module"></script>
+    <link rel="stylesheet" href="../../css/og.css" type="text/css"/>
+    <style>
+        body {
+            padding: 0;
+            margin: 0;
+        }
+
+        #panel {
+            position: absolute;
+            bottom: 40px;
+            left: 10px;
+            z-index: 100;
+            padding: 8px 12px;
+            border-radius: 6px;
+            background: rgba(20, 20, 20, 0.82);
+            color: #eee;
+            font: 12px/1.7 monospace;
+        }
+
+        #panel label {
+            display: block;
+            cursor: pointer;
+        }
+
+        #status {
+            max-width: 320px;
+            color: #f88;
+        }
+    </style>
+</head>
+<body>
+<div id="earth" style="position: absolute; width: 100%; height: 100%"></div>
+<div id="panel">
+    <div id="list"></div>
+    <div id="status"></div>
+</div>
+</body>
+</html>

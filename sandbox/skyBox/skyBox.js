@@ -106,7 +106,6 @@ let globe = new Globe({
 });
 
 const controlsList = [
-    new control.EntityEditor(),
     new control.LayerSwitcher(),
     new control.ToggleWireframe(),
     new control.TimelineControl()
@@ -341,14 +340,7 @@ var strips = new Vector("Strips", {
 
 globe.planet.addLayer(strips);
 
-globe.planet.addControl(new control.ElevationProfileControl());
 globe.planet.addControl(new control.DebugInfo());
-
-let ruler = new control.RulerSwitcher({
-    ignoreTerrain: false
-});
-
-globe.planet.addControl(ruler);
 
 globe.planet.addControl(new control.AtmosphereConfig());
 globe.planet.addControl(new control.Lighting());
