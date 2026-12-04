@@ -127,4 +127,17 @@ describe('Quat class', () => {
             Math.sin(outPitchYawRoll[2]).toFixed(7)
         ]);
     });
+
+    test('dot includes w, so isEqual matches identical rotations', () => {
+        const id = new Quat(0, 0, 0, 1);
+        expect(id.dot(id)).toBe(1);
+        expect(id.isEqual(id.clone())).toBe(true);
+
+        const r = Quat.axisAngleToQuat(new Vec3(0, 0, 1), Math.PI / 3);
+        expect(r.dot(r)).toBeCloseTo(1, 12);
+        expect(r.isEqual(r.clone())).toBe(true);
+        expect(r.isEqual(id)).toBe(false);
+
+        expect(new Quat(1, 2, 3, 4).dot(new Quat(5, 6, 7, 8))).toBe(70);
+    });
 });

@@ -23,3 +23,20 @@ test('Test multiple event handlers for one function', () => {
     e.dispatch(e.three, "three");
     expect(resultA).toEqual("A:three");
 });
+
+test('A callback can be attached again after clear()', () => {
+    let e = new Events(["tick"]);
+
+    let calls = 0;
+    let _onTick = function () {
+        calls++;
+    };
+
+    e.on("tick", _onTick);
+    e.clear();
+    e.registerNames(["tick"]);
+    e.on("tick", _onTick);
+
+    e.dispatch(e.tick);
+    expect(calls).toEqual(1);
+});
