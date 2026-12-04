@@ -18,7 +18,9 @@ const EXTENSIONS = [
     "elevation-profile",
     "drag-and-drop",
     "entity-editor",
-    "entity-tree"
+    "entity-tree",
+    "lighting",
+    "atmosphere-config"
 ];
 
 const url = (name) => `https://cdn.jsdelivr.net/npm/@openglobus/ext-${name}/dist/index.js`;

@@ -114,11 +114,11 @@ const controlsList = [
     new control.ToggleWireframe(),
     new control.TimelineControl(),
     new control.OrthoSwitcher(),
-    new control.DebugInfo(),
-    new control.Lighting()
+    new control.DebugInfo()
 ];
 
 globe.planet.addControls(controlsList);
+globe.extensions.load("https://cdn.jsdelivr.net/npm/@openglobus/ext-lighting/dist/index.js");
 
 let draggableObject = null;
 let dragStartClick = new Vec2();

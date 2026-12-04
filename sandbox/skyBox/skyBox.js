@@ -342,7 +342,6 @@ globe.planet.addLayer(strips);
 
 globe.planet.addControl(new control.DebugInfo());
 
-globe.planet.addControl(new control.AtmosphereConfig());
-globe.planet.addControl(new control.Lighting());
+globe.extensions.load(["https://cdn.jsdelivr.net/npm/@openglobus/ext-atmosphere-config/dist/index.js", "https://cdn.jsdelivr.net/npm/@openglobus/ext-lighting/dist/index.js"]);
 
 globe.planet.addControl(new control.FreeNavigation({ autoActivate: false, showInfo: true }));

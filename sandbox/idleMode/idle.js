@@ -156,8 +156,6 @@ const controls = [
     new control.DebugInfo(),
     new control.LayerSwitcher(),
     new control.ToggleWireframe(),
-    new control.AtmosphereConfig(),
-    new control.Lighting(),
     new control.FreeNavigation({ autoActivate: false, showInfo: true }),
     new control.TimelineControl()
 ];
@@ -167,3 +165,7 @@ if (control.OrthoSwitcher) {
 }
 
 globus.planet.addControls(controls);
+globus.extensions.load([
+    "https://cdn.jsdelivr.net/npm/@openglobus/ext-atmosphere-config/dist/index.js",
+    "https://cdn.jsdelivr.net/npm/@openglobus/ext-lighting/dist/index.js"
+]);

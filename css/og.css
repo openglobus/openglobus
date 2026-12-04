@@ -233,34 +233,6 @@ input {
     visibility: hidden !important;
 }
 
-.og-options-container {
-    position: relative;
-    padding: 12px;
-    height: calc(100% - 30px);
-    color: var(--grey6);
-}
-
-.og-option {
-    width: 100%;
-    position: relative;
-    display: inline-block;
-    flex-direction: row;
-    padding-bottom: 7px;
-    text-overflow: ellipsis;
-    align-items: center;
-    justify-content: left;
-}
-
-.og-option .og-slider {
-    width: 100%;
-}
-
-.og-option .og-slider .og-slider-label,
-.og-option .og-color-label {
-    width: 100px;
-    font-size: 12px;
-}
-
 .og-ddialog {
     position: absolute;
     display: flex;
@@ -720,70 +692,14 @@ input {
 }
 
 /*
-    Lighting control
+    Sun buttons of the timeline
 */
-
-.og-suncontrol {
-}
 
 .og-suncontrol-button {
     width: 25px;
     height: 25px;
     float: left;
     margin: 3px;
-}
-
-.og-lighing {
-    position: relative;
-    padding: 12px;
-    height: calc(100% - 30px);
-    color: var(--grey6);
-}
-
-.og-lighing .og-layers {
-    display: flex;
-    flex-direction: row;
-    align-items: center;
-}
-
-.og-lighing .og-color-options {
-}
-
-.og-lighing .og-caption {
-    position: relative;
-}
-
-.og-emptyline,
-.og-lighing .og-lighting-emptyline {
-    width: 100%;
-    padding: 3px;
-}
-
-.og-emptyline-2 {
-    width: 100%;
-    padding: 5px;
-}
-
-.og-lighing .og-slider {
-    width: 100%;
-}
-
-.og-lighing .og-slider .og-slider-label,
-.og-lighing .og-color-label {
-    width: 100px;
-    font-size: 12px;
-}
-
-.og-lighing .og-color {
-    padding-right: 10px;
-}
-
-.og-lighing #layers,
-.og-lighing #toneMapping {
-    font-family: monospace;
-    padding: 2px;
-    margin-left: 21px;
-    width: 200px;
 }
 
 .og-free-navigation-info {
@@ -881,21 +797,6 @@ input {
     right: 50%;
     position: absolute;
     pointer-events: none;
-}
-
-/*
-==========================
-    Atmosphere Config
-==========================
- */
-.og-atmosphere.og-options-container .og-slider-label {
-    width: 300px;
-    overflow: hidden;
-    height: 20px;
-}
-
-.og-atmosphere.og-options-container .og-slider input {
-    width: 87px;
 }
 
 /*
@@ -1308,10 +1209,6 @@ TIMELINE
 /* Firefox */
 .og-input input[type="number"] {
     -moz-appearance: textfield;
-}
-
-.og-simpleskybackground {
-    display: flex;
 }
 
 .og-color-label {
