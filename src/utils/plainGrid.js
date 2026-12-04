@@ -52,12 +52,14 @@ function getHeightMSL(lon, lat) {
     var iy = Math.floor(fy);
     var ix = Math.floor(fx);
 
-    fx -= ix;
-    fy -= iy;
-
+    // At the south pole iy is the last row: use the cell above it, so fy becomes 1
+    // and the result is the last row's value (GeographicLib clamps iy before taking fy).
     if (iy === model.height - 1) {
         iy--;
     }
+
+    fx -= ix;
+    fy -= iy;
 
     if (cached_ix !== ix || cached_iy !== iy) {
         cached_ix = ix;

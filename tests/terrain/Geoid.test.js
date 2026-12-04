@@ -25,4 +25,12 @@ describe("Geoid.getHeight", () => {
         geoid.setModel(model(20, 20, 20));
         expect(geoid.getHeight(180, 0)).toBe(20);
     });
+
+    test("reads the south pole row at latitude -90", () => {
+        const geoid = new Geoid({ model: model(10, 20, 30) });
+        expect(geoid.getHeight(0, -90)).toBe(30);
+        expect(geoid.getHeight(0, -89.999)).toBeCloseTo(30, 2);
+        expect(geoid.getHeight(0, 90)).toBe(10);
+        expect(geoid.getHeight(0, 0)).toBe(20);
+    });
 });
