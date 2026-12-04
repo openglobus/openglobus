@@ -17,10 +17,11 @@ const EXTENSIONS = [
     "geoimage-drag",
     "elevation-profile",
     "drag-and-drop",
-    "entity-editor"
+    "entity-editor",
+    "entity-tree"
 ];
 
-const url = (name) => `https://cdn.jsdelivr.net/npm/@openglobus/ext-${name}@1/dist/index.js`;
+const url = (name) => `https://cdn.jsdelivr.net/npm/@openglobus/ext-${name}/dist/index.js`;
 
 DracoDecoderModule().then((decoderModule) => {
     Gltf.connectDracoDecoderModule(decoderModule);
