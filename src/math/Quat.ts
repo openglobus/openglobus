@@ -438,7 +438,7 @@ export class Quat {
 
         this.x = sin_a * cos_lat * sin_long;
         this.y = sin_a * sin_lat;
-        this.z = sin_a * sin_lat * cos_long;
+        this.z = sin_a * cos_lat * cos_long;
         this.w = cos_a;
 
         return this;
@@ -472,7 +472,7 @@ export class Quat {
         }
 
         if (lon < 0) {
-            lon += 360.0;
+            lon += TWO_PI;
         }
 
         return {

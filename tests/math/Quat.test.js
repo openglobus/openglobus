@@ -157,3 +157,18 @@ describe('Quat getRotationBetweenVectors', () => {
         }
     });
 });
+
+describe('Quat spherical coordinates', () => {
+    test('setFromSphericalCoords uses a unit rotation axis', () => {
+        const q = new Quat().setFromSphericalCoords(0, 0, Math.PI / 2);
+        expect(q.x).toBeCloseTo(0, 12);
+        expect(q.y).toBeCloseTo(0, 12);
+        expect(q.z).toBeCloseTo(Math.SQRT1_2, 12);
+        expect(q.w).toBeCloseTo(Math.SQRT1_2, 12);
+    });
+
+    test('getSphericalCoords returns a negative longitude wrapped in radians', () => {
+        const q = Quat.axisAngleToQuat(new Vec3(-1, 0, 0), Math.PI / 2);
+        expect(q.getSphericalCoords().lon).toBeCloseTo((3 * Math.PI) / 2, 12);
+    });
+});
