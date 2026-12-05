@@ -2337,6 +2337,8 @@ export class Planet extends Scene {
             this.quadTreeStrategy._fadingOpaqueSegments[i].colorPickingRendering(sh, sl[0], 0);
         }
 
+        renderer.enableBlendOneSrcAlpha();
+
         gl.enable(gl.POLYGON_OFFSET_FILL);
         for (let j = 1, len = sl.length; j < len; j++) {
             i = rn.length;
@@ -2347,7 +2349,6 @@ export class Planet extends Scene {
             }
         }
 
-        gl.enable(gl.BLEND);
         gl.disable(gl.POLYGON_OFFSET_FILL);
     }
 
