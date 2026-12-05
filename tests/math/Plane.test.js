@@ -25,3 +25,19 @@ describe("Plane.getProjectionPoint", () => {
         expect([plane.n.x, plane.n.y, plane.n.z]).toEqual([0, 1, 0]);
     });
 });
+
+describe("Plane.distance", () => {
+    test("is zero for a point on a plane that does not pass through the origin", () => {
+        const plane = new Plane(new Vec3(0, 5, 0), new Vec3(0, 1, 0));
+
+        expect(plane.distance(new Vec3(0, 5, 0))).toBe(0);
+        expect(plane.distance(new Vec3(3, 8, 1))).toBe(3);
+        expect(plane.distance(new Vec3(-2, 1, 4))).toBe(4);
+    });
+
+    test("does not depend on the length of the normal", () => {
+        const plane = Plane.fromPoints(new Vec3(0, 0, 1), new Vec3(2, 0, 1), new Vec3(0, 1, 1));
+
+        expect(plane.distance(new Vec3(5, -3, 4))).toBe(3);
+    });
+});
