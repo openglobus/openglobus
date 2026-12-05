@@ -185,6 +185,10 @@ test('Test stringTemplate2 replaces escaped placeholders', () => {
     expect(res).toBe('a/12/TONE_MAPPING_REINHARD_WHITE/0');
 });
 
+test('Test stringTemplate keeps zero values', () => {
+    expect(shared.stringTemplate('{z}/{y}/{x}', { x: 0, y: 0, z: 0 })).toBe('0/0/0');
+});
+
 test('Test spliceTypedArray', () => {
 
     const startPos = 0;
