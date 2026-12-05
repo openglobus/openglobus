@@ -111,13 +111,13 @@ export class Mat4 {
         let is3 = 1 / scaling.z;
 
         let sm11 = this._m[0] * is1;
-        let sm12 = this._m[1] * is2;
-        let sm13 = this._m[2] * is3;
-        let sm21 = this._m[4] * is1;
+        let sm12 = this._m[1] * is1;
+        let sm13 = this._m[2] * is1;
+        let sm21 = this._m[4] * is2;
         let sm22 = this._m[5] * is2;
-        let sm23 = this._m[6] * is3;
-        let sm31 = this._m[8] * is1;
-        let sm32 = this._m[9] * is2;
+        let sm23 = this._m[6] * is2;
+        let sm31 = this._m[8] * is3;
+        let sm32 = this._m[9] * is3;
         let sm33 = this._m[10] * is3;
 
         let trace = sm11 + sm22 + sm33;
