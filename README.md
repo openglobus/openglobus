@@ -43,9 +43,10 @@ npm i @openglobus/openglobus-react
 
 Besides the engine controls, OpenGlobus has a flexible and simple extension system. 
 Extensions add tools, layers and other features to the globe without changing the engine. 
-See the official and community extensions in the [extensions catalog](https://openglobus.github.io/extensions-catalog/).
+The [official extensions](https://github.com/openglobus/og-extensions) are maintained by the OpenGlobus team, 
+all extensions, the community ones too, are in the [extensions catalog](https://openglobus.github.io/extensions-catalog/).
 
-Install an extension as an npm package:
+Install an extension as an npm package, e.g. the official [ruler](https://github.com/openglobus/og-extensions/tree/main/packages/ruler):
 
 ```sh
 npm install @openglobus/ext-ruler
