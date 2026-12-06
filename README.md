@@ -39,6 +39,39 @@ The OpenGlobus React module is available in the [openglobus-react](https://githu
 npm i @openglobus/openglobus-react
 ```
 
+## Extensions
+
+Besides the engine controls, OpenGlobus has a flexible and simple extension system. 
+Extensions add tools, layers and other features to the globe without changing the engine. 
+See the official and community extensions in the [extensions catalog](https://openglobus.github.io/extensions-catalog/).
+
+Install an extension as an npm package:
+
+```sh
+npm install @openglobus/ext-ruler
+```
+
+```js
+import ruler from "@openglobus/ext-ruler";
+
+const globe = new Globe({
+    target: "earth",
+    extensions: [ruler]
+});
+```
+
+Or load it at runtime by url:
+
+```js
+import * as og from "@openglobus/og";
+
+await globe.extensions.load("https://cdn.jsdelivr.net/npm/@openglobus/ext-ruler/dist/index.js", { og });
+```
+
+`{ og }` gives the extension the OpenGlobus of your app, it isn't needed when OpenGlobus is loaded as a file, e.g. from a CDN.
+
+To make your own extension, see [HOWTO: Create your extension](https://github.com/openglobus/openglobus/wiki/HOWTO:-Create-your-extension).
+
 ## Documentation and Examples
 
 - [Examples](https://sandbox.openglobus.org)
