@@ -35,7 +35,7 @@ describe("Plane.distance", () => {
         expect(plane.distance(new Vec3(-2, 1, 4))).toBe(4);
     });
 
-    test("does not depend on the length of the normal", () => {
+    test("works for a plane built from three points", () => {
         const plane = Plane.fromPoints(new Vec3(0, 0, 1), new Vec3(2, 0, 1), new Vec3(0, 1, 1));
 
         expect(plane.distance(new Vec3(5, -3, 4))).toBe(3);
