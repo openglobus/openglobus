@@ -553,7 +553,7 @@ class Ellipsoid {
             if (qw < 0.0) {
                 // Looking inward.
                 w2 = w.dot(w);
-                return origin.add(direction.scaleTo(-qw / w2));
+                return origin.add(direction.scaleTo((-2.0 * qw) / w2));
             }
             // qw >= 0.0.  Looking outward or tangent.
             // return undefined
