@@ -14,7 +14,7 @@ import segment_colorPicking_frag from "./segment_colorPicking.frag.glsl";
 import segment_depth_vert from "./segment_depth.vert.glsl";
 import segment_depth_frag from "./segment_depth.frag.glsl";
 import { stringTemplate2 } from "../../utils/shared";
-import { cascadeShadowUniforms, projectorUniforms, shadowMapUniforms } from "../common/uniforms";
+import { lightingFeatureDefines, lightingFeatureUniforms, projectorShaderParams } from "../common/uniforms";
 
 // REMEMBER!
 // src*(1)+dest*(1-src.alpha)
@@ -51,8 +51,8 @@ export function segment_screen_deferred(): ShaderProgram {
             specularTexture: "sampler2d",
             lightPosition: "vec3",
             shadeMode: "float",
-            camHeight: "float",
-            nightTextureCoefficient: "float"
+            specularFactor: "float",
+            nightFactor: "float"
         },
         attributes: {
             aVertexPositionHigh: "vec3",
@@ -66,6 +66,7 @@ export function segment_screen_deferred(): ShaderProgram {
 
 export function segment_screen_wl_forward_noatmos(): ShaderProgram {
     return new ShaderProgram("segment_screen_wl_forward", {
+        defines: lightingFeatureDefines,
         uniforms: {
             projectionMatrix: "mat4",
             viewMatrix: "mat4",
@@ -87,14 +88,12 @@ export function segment_screen_wl_forward_noatmos(): ShaderProgram {
             diffuse: "vec3",
             ambient: "vec3",
             specular: "vec4",
-            camHeight: "float",
-            nightTextureCoefficient: "float",
+            specularFactor: "float",
+            nightFactor: "float",
             transitionOpacity: "float",
             shadeMode: "float",
             frameOpacity: "float",
-            ...projectorUniforms,
-            ...shadowMapUniforms,
-            ...cascadeShadowUniforms
+            ...lightingFeatureUniforms
         },
         attributes: {
             aVertexPositionHigh: "vec3",
@@ -102,12 +101,13 @@ export function segment_screen_wl_forward_noatmos(): ShaderProgram {
             aTextureCoord: "vec2"
         },
         vertexShader: segment_screen_wl,
-        fragmentShader: segment_screen_wl_noatmos_forward_frag
+        fragmentShader: stringTemplate2(segment_screen_wl_noatmos_forward_frag, projectorShaderParams)
     });
 }
 
 export function segment_screen_wl_forward_atmos(atmosParams: AtmosphereParameters = DEFAULT_PARAMS): ShaderProgram {
     return new ShaderProgram("segment_screen_wl_forward", {
+        defines: lightingFeatureDefines,
         uniforms: {
             projectionMatrix: "mat4",
             viewMatrix: "mat4",
@@ -131,18 +131,20 @@ export function segment_screen_wl_forward_atmos(atmosParams: AtmosphereParameter
             diffuse: "vec3",
             ambient: "vec3",
             specular: "vec4",
-            transmittanceTexture: "sampler2D",
-            scatteringTexture: "sampler2D",
+            atmosLutTexture: "sampler2d",
+            aerialPerspectiveTexture: "sampler3d",
+            aerialPerspectiveFrame: "mat3",
+            aerialPerspectiveParams: "vec4",
+            aerialPerspectiveStartDistance: "float",
+            aerialPerspectiveIntensity: "float",
             atmosFadeDist: "vec2",
             atmosMaxMinOpacity: "vec3",
-            camHeight: "float",
-            nightTextureCoefficient: "float",
+            specularFactor: "float",
+            nightFactor: "float",
             transitionOpacity: "float",
             shadeMode: "float",
             frameOpacity: "float",
-            ...projectorUniforms,
-            ...shadowMapUniforms,
-            ...cascadeShadowUniforms
+            ...lightingFeatureUniforms
         },
         attributes: {
             aVertexPositionHigh: "vec3",
@@ -150,7 +152,10 @@ export function segment_screen_wl_forward_atmos(atmosParams: AtmosphereParameter
             aTextureCoord: "vec2"
         },
         vertexShader: segment_screen_wl,
-        fragmentShader: stringTemplate2(segment_screen_wl_atmos_forward_frag, atmosParams)
+        fragmentShader: stringTemplate2(segment_screen_wl_atmos_forward_frag, {
+            ...atmosParams,
+            ...projectorShaderParams
+        })
     });
 }
 

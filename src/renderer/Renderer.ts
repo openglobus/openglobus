@@ -4,6 +4,7 @@ import { cons } from "../cons";
 import { createRendererEvents } from "./RendererEvents";
 import type { IBaseInputState, RendererEventsHandler } from "./RendererEvents";
 import { depth } from "../shaders/depth";
+import { depthPack } from "../shaders/depthPack";
 import { EntityCollection } from "../entity/EntityCollection";
 import { Framebuffer, Multisample, ShaderProgram } from "../webgl/index";
 import { FontAtlas } from "../utils/FontAtlas";
@@ -17,12 +18,18 @@ import { MAX_FLOAT, randomi } from "../math";
 import { Scene } from "../scene/Scene";
 import { screenFrame } from "../shaders/screenFrame";
 import { toneMappingProgram } from "../shaders/tone_mapping/toneMapping";
+import {
+    LIGHTING_FEATURE_CASCADE_SHADOWS,
+    LIGHTING_FEATURE_PROJECTORS,
+    LIGHTING_FEATURE_SHADOW_MAPS
+} from "../shaders/common/uniforms";
 import type { IDeferredShadingPass } from "./IDeferredShadingPass";
 import type { ITransparencyPass } from "./ITransparencyPass";
 import { PhongDeferredShading } from "./PhongDeferredShading";
 import { ProjectorManager } from "./projectors/ProjectorManager";
 import { CascadeShadowManager } from "./cascadeShadows/CascadeShadowManager";
 import { ShadowManager } from "./shadows/ShadowManager";
+import { DepthCameraHandler } from "./depthCamera/DepthCameraHandler";
 import { TextureResourceManager } from "../utils/TextureResourceManager";
 import type { RendererTextureRequest } from "../utils/TextureResourceManager";
 import { WOITPass } from "./WOITPass";
@@ -32,10 +39,32 @@ import { Vec3 } from "../math/Vec3";
 import type { NumberArray3 } from "../math/Vec3";
 import { Vec4 } from "../math/Vec4";
 import type { NumberArray4 } from "../math/Vec4";
+import type { Mat4 } from "../math/Mat4";
+import { ExtensionHost } from "../extensions/ExtensionHost";
+import type { IExtension } from "../extensions/types";
+
+/** Formats of the forward and HDR render targets, see IRendererParams.hdrFormat. */
+export type HdrFormat = "RGBA16F" | "RGBA8" | "SRGB8_ALPHA8";
+
+const HDR_FORMATS: HdrFormat[] = ["RGBA16F", "RGBA8", "SRGB8_ALPHA8"];
+
+/**
+ * The hdrFormat option as a supported format, RGBA16F when it is missing or unknown.
+ * @param {string} [format] - Requested format.
+ * @returns {HdrFormat}
+ */
+export function normalizeHdrFormat(format?: string): HdrFormat {
+    if (!format) return "RGBA16F";
+    const upper = format.toUpperCase() as HdrFormat;
+    if (HDR_FORMATS.includes(upper)) return upper;
+    cons.logWrn(`Renderer: hdrFormat "${format}" is not supported, using RGBA16F`);
+    return "RGBA16F";
+}
 
 export interface IRendererParams {
     controls?: Control[];
     msaa?: number;
+    hdrFormat?: HdrFormat;
     autoActivate?: boolean;
     deferredDisabled?: boolean;
     fontsSrc?: string;
@@ -50,6 +79,8 @@ export interface IRendererParams {
     lightDiffuse?: NumberArray3;
     lightSpecular?: NumberArray4;
     idleMode?: boolean;
+    extensions?: IExtension[];
+    excludeExtensions?: string[] | boolean;
 }
 
 interface IPickingObject {
@@ -72,6 +103,8 @@ let __pickingCallbackCounter__ = 0;
 let __depthCallbackCounter__ = 0;
 
 let _tempDepth_ = new Float32Array(2);
+
+let _tempPackedDepth_ = new Uint8Array(4);
 
 /**
  * High-level WebGL interface that runs the WebGL handler in real time.
@@ -187,6 +220,13 @@ class Renderer {
     public events: RendererEventsHandler;
 
     /**
+     * Renderer extensions.
+     * @public
+     * @type {ExtensionHost}
+     */
+    public extensions: ExtensionHost;
+
+    /**
      * Controls array.
      * @public
      * @type {Object}
@@ -227,20 +267,31 @@ class Renderer {
     protected _depthCallbacks: IFrameCallbackHandler[];
 
     public depthFramebuffer: Framebuffer | null;
+    public depthPackFramebuffer: Framebuffer | null;
 
     protected _msaa: number;
 
     protected _internalFormat: string;
+
+    protected _hdrFormat: HdrFormat;
     protected _depthComponent: string;
 
     protected _depthRefreshRequired: boolean;
+    protected _depthReadInverseProjectionViews: Mat4[] = [];
+    protected _depthRead: Promise<void> | null = null;
+    protected _depthMinDistance: Promise<number> | null = null;
+    protected _projectionRequest = 0;
 
     protected _pickingReadAt: number;
 
     // The pointer has moved since the last picking readback, it is made when the interval passes
     protected _pickingReadPending: boolean;
 
-    public forwardFramebuffer: Multisample | null;
+    /**
+     * Forward render target. Without MSAA it is a texture the tone mapping reads directly;
+     * with MSAA it is multisampled renderbuffers resolved into hdrFramebuffer every frame.
+     */
+    public forwardFramebuffer: Multisample | Framebuffer | null;
     protected hdrFramebuffer: Framebuffer | null;
 
     public deferredDisabled: boolean;
@@ -297,6 +348,7 @@ class Renderer {
     public projectors: ProjectorManager;
     public cascadeShadowManager: CascadeShadowManager;
     public shadows: ShadowManager;
+    public depthCameraHandler: DepthCameraHandler;
 
     //public lightColor: Float32Array;
     //public lightIntensity: number;
@@ -333,6 +385,7 @@ class Renderer {
         this.projectors = new ProjectorManager(this);
         this.cascadeShadowManager = new CascadeShadowManager(this);
         this.shadows = new ShadowManager(this);
+        this.depthCameraHandler = new DepthCameraHandler(this);
 
         this.lightAmbient = params.lightAmbient || [0.2, 0.2, 0.2];
         this.lightDiffuse = params.lightDiffuse || [1, 1, 1];
@@ -383,6 +436,7 @@ class Renderer {
         this._depthCallbacks = [];
 
         this.depthFramebuffer = null;
+        this.depthPackFramebuffer = null;
 
         this._depthRefreshRequired = false;
 
@@ -399,6 +453,7 @@ class Renderer {
         }
 
         this._internalFormat = "RGBA16F";
+        this._hdrFormat = normalizeHdrFormat(params.hdrFormat);
         this._depthComponent = "DEPTH_COMPONENT24";
 
         this.forwardFramebuffer = null;
@@ -448,6 +503,11 @@ class Renderer {
 
         this.outputTexture = null;
         this._textureResourceManager = new TextureResourceManager(this.handler);
+
+        this.extensions = new ExtensionHost(this, {
+            extensions: params.extensions,
+            exclude: params.excludeExtensions
+        });
 
         if (params.autoActivate || isEmpty(params.autoActivate)) {
             this.start();
@@ -784,6 +844,56 @@ class Renderer {
     }
 
     /**
+     * Format of the forward and HDR render targets (IRendererParams.hdrFormat).
+     * @public
+     * @returns {HdrFormat}
+     */
+    public get hdrFormat(): HdrFormat {
+        return this._hdrFormat;
+    }
+
+    /**
+     * Lighting features with something active, a variant mask of LIGHTING_FEATURE_* bits: programs
+     * with lighting feature switches draw with program.variant(renderer.activeLightingFeatures).
+     * @public
+     * @returns {number}
+     */
+    public get activeLightingFeatures(): number {
+        return (
+            (this.projectors.activeCount > 0 ? LIGHTING_FEATURE_PROJECTORS : 0) |
+            (this.shadows.activeCount > 0 ? LIGHTING_FEATURE_SHADOW_MAPS : 0) |
+            (this.cascadeShadowManager.activeCount > 0 ? LIGHTING_FEATURE_CASCADE_SHADOWS : 0)
+        );
+    }
+
+    /**
+     * Binds the lighting features (projectors, shadows) to a program, the ones its feature variant
+     * has. Texture units left undefined take each manager's default.
+     * @public
+     * @param {ShaderProgram} program - Activated program.
+     * @param {number} [projectorUnit] - First texture unit for projectors.
+     * @param {number} [shadowUnit] - Texture unit for shadow maps.
+     * @param {number} [cascadeUnit] - Texture unit for cascade shadows.
+     */
+    public bindLightingFeatures(
+        program: ShaderProgram,
+        projectorUnit?: number,
+        shadowUnit?: number,
+        cascadeUnit?: number
+    ) {
+        const u = program.uniforms;
+        if (u.u_projectorCount) {
+            this.projectors.bindForward(program, projectorUnit);
+        }
+        if (u.u_shadowMapCount) {
+            this.shadows.bindForward(program, shadowUnit);
+        }
+        if (u.u_cascadeShadowCount) {
+            this.cascadeShadowManager.bindForward(program, cascadeUnit);
+        }
+    }
+
+    /**
      * Returns the canvas client width.
      * @public
      * @returns {number}
@@ -942,13 +1052,11 @@ class Renderer {
             targets: [
                 {
                     internalFormat: "RGBA8",
-                    attachment: "COLOR_ATTACHMENT",
-                    readAsync: true
+                    attachment: "COLOR_ATTACHMENT"
                 },
                 {
                     internalFormat: "RGBA16F",
-                    attachment: "COLOR_ATTACHMENT",
-                    readAsync: true
+                    attachment: "COLOR_ATTACHMENT"
                 }
             ],
             useDepth: true
@@ -956,12 +1064,28 @@ class Renderer {
 
         this.depthFramebuffer.init();
 
+        this.handler.addProgram(depthPack());
+
+        this.depthPackFramebuffer = new Framebuffer(this.handler, {
+            width: this.depthFramebuffer.width,
+            height: this.depthFramebuffer.height,
+            targets: [
+                {
+                    internalFormat: "RGBA8",
+                    readAsync: true
+                }
+            ],
+            useDepth: false
+        });
+
+        this.depthPackFramebuffer.init();
+
         this.screenDepthFramebuffer = new Framebuffer(this.handler, {
             useDepth: false
         });
         this.screenDepthFramebuffer.init();
 
-        let _maxMSAA = this.getMaxMSAA(this._internalFormat);
+        let _maxMSAA = this.getMaxMSAA(this._hdrFormat);
 
         if (this._msaa > _maxMSAA) {
             this._msaa = _maxMSAA;
@@ -974,15 +1098,31 @@ class Renderer {
 
         this.activeCamera.setViewportSize(initWidth, initHeight);
 
-        this.forwardFramebuffer = new Multisample(this.handler, {
-            width: initWidth,
-            height: initHeight,
-            size: 1,
-            msaa: this._msaa,
-            internalFormat: this._internalFormat,
-            filter: "NEAREST",
-            depthComponent: this._depthComponent
-        });
+        if (this._msaa > 0) {
+            this.forwardFramebuffer = new Multisample(this.handler, {
+                width: initWidth,
+                height: initHeight,
+                size: 1,
+                msaa: this._msaa,
+                internalFormat: this._hdrFormat,
+                filter: "NEAREST",
+                depthComponent: this._depthComponent
+            });
+        } else {
+            // Rendered straight into a texture, so the frame needs no resolve blit into hdrFramebuffer.
+            this.forwardFramebuffer = new Framebuffer(this.handler, {
+                width: initWidth,
+                height: initHeight,
+                useDepth: true,
+                depthComponent: this._depthComponent,
+                targets: [
+                    {
+                        internalFormat: this._hdrFormat,
+                        filter: "NEAREST"
+                    }
+                ]
+            });
+        }
 
         this.forwardFramebuffer.init();
 
@@ -991,19 +1131,23 @@ class Renderer {
             this.transparencyPass.init();
         }
 
-        this.hdrFramebuffer = new Framebuffer(this.handler, {
-            width: initWidth,
-            height: initHeight,
-            useDepth: false,
-            targets: [
-                {
-                    internalFormat: this._internalFormat,
-                    filter: "NEAREST"
-                }
-            ]
-        });
+        if (this._msaa > 0) {
+            this.hdrFramebuffer = new Framebuffer(this.handler, {
+                width: initWidth,
+                height: initHeight,
+                useDepth: false,
+                targets: [
+                    {
+                        internalFormat: this._hdrFormat,
+                        filter: "NEAREST"
+                    }
+                ]
+            });
 
-        this.hdrFramebuffer.init();
+            this.hdrFramebuffer.init();
+        } else {
+            this.hdrFramebuffer = null;
+        }
 
         this.toneMappingFramebuffer = new Framebuffer(this.handler, {
             width: initWidth,
@@ -1029,6 +1173,11 @@ class Renderer {
 
         this.handler.ONFRAMECHECK = () => {
             this._checkActiveCameraChanges();
+
+            // Idle mode only: sources that change without a camera move request a frame themselves.
+            if (this.handler.idleMode) {
+                this.projectors.checkRedraw();
+            }
         };
 
         this.screenFramePositionBuffer = this.handler.createArrayBuffer(
@@ -1041,11 +1190,14 @@ class Renderer {
 
         this._appendControlContainers();
 
-        this.cascadeShadowManager.init();
-
         this._initializeScenes();
 
+        this.depthCameraHandler.init();
+        this.cascadeShadowManager.init();
+
         this._initializeControls();
+
+        this.extensions.init();
     }
 
     public _initializeControls() {
@@ -1624,6 +1776,10 @@ class Renderer {
 
         e.dispatch(e.predraw, this);
 
+        this.depthCameraHandler.prepareFrame();
+
+        this.projectors.updateSources();
+
         this.activeCamera.checkFly();
 
         let frustums = this.activeCamera.frustums;
@@ -1634,6 +1790,8 @@ class Renderer {
         this.activeCamera.setCurrentFrustum(this.activeCamera.FARTHEST_FRUSTUM_INDEX);
 
         e.dispatch(e.draw, this);
+
+        this.depthCameraHandler.frame();
 
         //
         // Scenes PASS
@@ -1742,51 +1900,107 @@ class Renderer {
     //     return this.handler.canvas ? this.handler.canvas.toDataURL(type, quality) : "";
     // }
 
+    /**
+     * Tone maps the forward image onto the canvas.
+     * @protected
+     */
     protected _screenFrame() {
-        let h = this.handler;
+        const f = this.forwardFramebuffer!,
+            cnv = this.handler.canvas!;
+        if (this._currentOutput === "screen" && f.width === cnv.width && f.height === cnv.height) {
+            this._screenFrameDirect();
+        } else {
+            this._screenFrameOutput();
+        }
+    }
 
-        let sh = h.programs.toneMapping,
-            p = sh,
-            gl = h.gl!;
+    /**
+     * Tone maps the forward image straight into the canvas. The tone mapping reads the image
+     * texel by texel (texelFetch at gl_FragCoord), so the image must be the canvas size.
+     * toneMappingFramebuffer (screenTexture.screen) is not written.
+     * @protected
+     */
+    protected _screenFrameDirect() {
+        const gl = this.handler.gl!,
+            cnv = this.handler.canvas!;
 
-        this.forwardFramebuffer!.blitTo(this.hdrFramebuffer!);
+        const hdrTexture = this._resolveForwardTexture();
 
         gl.disable(gl.DEPTH_TEST);
         gl.disable(gl.BLEND);
 
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.screenFramePositionBuffer!);
-        gl.vertexAttribPointer(p.attributes.corners, 2, gl.FLOAT, false, 0, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, cnv.width, cnv.height);
+        this._drawToneMapping(hdrTexture);
+
+        gl.enable(gl.BLEND);
+        gl.enable(gl.DEPTH_TEST);
+    }
+
+    /**
+     * Tone maps the forward image into toneMappingFramebuffer, then draws the current output
+     * texture (screen, picking, depth, frustum) on the canvas.
+     * @protected
+     */
+    protected _screenFrameOutput() {
+        const gl = this.handler.gl!;
+
+        const hdrTexture = this._resolveForwardTexture();
+
+        gl.disable(gl.DEPTH_TEST);
+        gl.disable(gl.BLEND);
 
         this.toneMappingFramebuffer!.activate();
-
         gl.clearColor(0.0, 0.0, 0.0, 0.0);
         gl.clear(gl.COLOR_BUFFER_BIT);
-
-        sh.activate();
-
-        // screen texture
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, this.hdrFramebuffer!.textures[0]);
-        gl.uniform1i(p.uniforms.hdrBuffer, 0);
-
-        gl.uniform1f(p.uniforms.gamma, this.gamma);
-        gl.uniform1f(p.uniforms.exposure, this.exposure);
-        p.uniforms.whitepoint && gl.uniform1f(p.uniforms.whitepoint, this.whitepoint);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-
+        this._drawToneMapping(hdrTexture);
         this.toneMappingFramebuffer!.deactivate();
 
         // SCREEN PASS
-        sh = h.programs.screenFrame;
-        p = sh;
+        const sh = this.handler.programs.screenFrame;
         sh.activate();
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, this.outputTexture);
-        gl.uniform1i(p.uniforms.texture, 0);
+        gl.uniform1i(sh.uniforms.texture, 0);
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 
         gl.enable(gl.BLEND);
         gl.enable(gl.DEPTH_TEST);
+    }
+
+    /**
+     * Returns the texture holding the forward image; with MSAA it resolves it into hdrFramebuffer first.
+     * @protected
+     */
+    protected _resolveForwardTexture(): WebGLTexture {
+        if (this.hdrFramebuffer) {
+            (this.forwardFramebuffer as Multisample).blitTo(this.hdrFramebuffer);
+            return this.hdrFramebuffer.textures[0];
+        }
+        return (this.forwardFramebuffer as Framebuffer).textures[0];
+    }
+
+    /**
+     * Draws the tone mapped image into the bound framebuffer. Leaves the screen quad bound for the next pass.
+     * @protected
+     */
+    protected _drawToneMapping(hdrTexture: WebGLTexture) {
+        const gl = this.handler.gl!,
+            sh = this.handler.programs.toneMapping;
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.screenFramePositionBuffer!);
+        gl.vertexAttribPointer(sh.attributes.corners, 2, gl.FLOAT, false, 0, 0);
+
+        sh.activate();
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, hdrTexture);
+        gl.uniform1i(sh.uniforms.hdrBuffer, 0);
+
+        gl.uniform1f(sh.uniforms.gamma, this.gamma);
+        gl.uniform1f(sh.uniforms.exposure, this.exposure);
+        sh.uniforms.whitepoint && gl.uniform1f(sh.uniforms.whitepoint, this.whitepoint);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
     }
 
     /**
@@ -1885,8 +2099,59 @@ class Renderer {
         gl.enable(gl.BLEND);
     }
 
-    protected _readDepthBuffer(callback?: () => void) {
-        this.depthFramebuffer!.readPixelBuffersAsync(callback);
+    protected _readDepthBuffer(): Promise<void> {
+        if (this._depthRead) return this._depthRead;
+
+        const fb = this.depthPackFramebuffer!;
+
+        if (fb.isReadingPixelBuffers) {
+            return Promise.resolve();
+        }
+
+        const inverseProjectionViews = this.activeCamera.frustums.map((f) => f.inverseProjectionViewMatrix.clone());
+
+        this._drawDepthPack();
+
+        this._depthRead = new Promise((resolve) => {
+            fb.readPixelBuffersAsync(() => {
+                this._depthReadInverseProjectionViews = inverseProjectionViews;
+                this._depthRead = null;
+                resolve();
+            });
+        });
+
+        return this._depthRead;
+    }
+
+    protected _drawDepthPack() {
+        const h = this.handler,
+            gl = h.gl!,
+            sh = h.programs.depthPack,
+            p = sh,
+            d = this.depthFramebuffer!;
+
+        this.depthPackFramebuffer!.activate();
+
+        gl.disable(gl.BLEND);
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, this.screenFramePositionBuffer!);
+        gl.vertexAttribPointer(p.attributes.corners, 2, gl.FLOAT, false, 0, 0);
+
+        sh.activate();
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, d.textures[0]);
+        gl.uniform1i(p.uniforms.frustumTexture, 0);
+
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, d.textures[1]);
+        gl.uniform1i(p.uniforms.depthTexture, 1);
+
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        gl.enable(gl.BLEND);
+
+        this.depthPackFramebuffer!.deactivate();
     }
 
     protected _readPickingBuffer() {
@@ -1912,20 +2177,18 @@ class Renderer {
     }
 
     public readDepth(x: number, y: number, outDepth: NumberArray3 | Float32Array) {
-        let ddd = new Float32Array(4);
-        let fff = new Uint8Array(4);
+        let p = _tempPackedDepth_;
+
+        p.fill(0);
+
+        this.depthPackFramebuffer!.readData(x, y, p);
+
+        outDepth[0] = (p[0] * 65536 + p[1] * 256 + p[2]) / 16777216;
 
         if (this.activeCamera.frustums.length === 1) {
-            this.depthFramebuffer!.readData(x, y, fff, 0);
-            this.depthFramebuffer!.readData(x, y, ddd, 1);
-            outDepth[0] = ddd[0];
-            outDepth[1] = fff[0] === 0 && fff[1] === 0 && fff[2] === 0 ? -1.0 : 0.0;
+            outDepth[1] = p[3] === 0 ? -1.0 : 0.0;
         } else {
-            this.depthFramebuffer!.readData(x, y, fff, 0);
-            this.depthFramebuffer!.readData(x, y, ddd, 1);
-
-            outDepth[0] = ddd[0];
-            outDepth[1] = Math.round(fff[0] / 10.0) - 1.0; // See Camera.frustumColorIndex
+            outDepth[1] = Math.round(p[3] / 10.0) - 1.0; // See Camera.frustumColorIndex
         }
     }
 
@@ -1938,7 +2201,9 @@ class Renderer {
     public getDistanceFromPixel(px: Vec2 | IBaseInputState): number | undefined {
         let camera = this.activeCamera!;
 
-        let cnv = this.handler!.canvas!;
+        let cnv = this.handler.canvas;
+
+        if (!cnv) return;
 
         let nx = px.x / cnv.width;
         let ny = (cnv.height - px.y) / cnv.height;
@@ -1950,22 +2215,20 @@ class Renderer {
         if (_tempDepth_[1] === -1) return;
 
         let depth = _tempDepth_[0],
-            frustum = camera.frustums[_tempDepth_[1]];
+            invPV = this._depthReadInverseProjectionViews[_tempDepth_[1]];
 
-        if (!frustum) return;
+        if (!invPV) return;
 
         let ndcZ = camera.depthZeroToOne ? depth : depth * 2.0 - 1.0;
         let ndc = new Vec4(nx * 2.0 - 1.0, ny * 2.0 - 1.0, ndcZ, 1.0);
-        let view = frustum.inverseProjectionMatrix.mulVec4(ndc);
-        let zView = -view.z / view.w;
+        let d = invPV.mulVec4(ndc).affinity().toVec3().subA(camera.eye);
+        let zView = d.dot(camera.getForward());
 
-        //
-        // todo: maybe lets calculate distance to camera eye????? No?
-        //
-        if (camera.isOrthographic) return zView;
+        if (zView <= 0) {
+            return;
+        }
 
-        let dir = (px as IBaseInputState).direction || camera.unproject(px.x, px.y);
-        return zView / Math.max(1e-6, dir.dot(camera.getForward()));
+        return camera.isOrthographic ? zView : d.length();
     }
 
     /**
@@ -1989,15 +2252,12 @@ class Renderer {
     }
 
     public getCartesianFromPixelAsync(px: Vec2 | IBaseInputState): Promise<Vec3 | undefined> {
-        return new Promise((resolve, reject) => {
-            this._readDepthBuffer(() => {
-                resolve(this.getCartesianFromPixel(px));
-            });
-        });
+        return this._readDepthBuffer().then(() => this.getCartesianFromPixel(px));
     }
 
     public getDepthMinDistance(): number {
-        let cnv = this.handler!.canvas!;
+        let cnv = this.handler.canvas;
+        if (!cnv) return 0;
         let w = cnv.width,
             h = cnv.height,
             min = MAX_FLOAT;
@@ -2015,23 +2275,30 @@ class Renderer {
     }
 
     public getDepthMinDistanceAsync(): Promise<number> {
-        return new Promise((resolve, reject) => {
-            this._readDepthBuffer(() => {
-                resolve(this.getDepthMinDistance());
+        if (!this._depthMinDistance) {
+            this._depthMinDistance = this._readDepthBuffer().then(() => {
+                this._depthMinDistance = null;
+                return this.getDepthMinDistance();
             });
-        });
+        }
+        return this._depthMinDistance;
     }
 
     public async setOrthographicProjection(isOrtho: boolean) {
-        if (isOrtho !== this.activeCamera.isOrthographic) {
-            let dist = await this.getDepthMinDistanceAsync();
-            if (dist && isOrtho) {
-                this.activeCamera.focusDistance = dist;
-            }
-            this.activeCamera.isOrthographic = isOrtho;
-            this.events.dispatch(this.events.projchanged, this.activeCamera);
-            this.requestRedraw();
+        const request = ++this._projectionRequest;
+
+        if (isOrtho === this.activeCamera.isOrthographic) return;
+
+        const dist = isOrtho ? await this.getDepthMinDistanceAsync() : 0;
+
+        if (request !== this._projectionRequest) return;
+
+        if (dist) {
+            this.activeCamera.focusDistance = dist;
         }
+        this.activeCamera.isOrthographic = isOrtho;
+        this.events.dispatch(this.events.projchanged, this.activeCamera);
+        this.requestRedraw();
     }
 
     /**
@@ -2047,6 +2314,8 @@ class Renderer {
     }
 
     public destroy() {
+        this.extensions.destroy();
+
         for (let i in this.controls) {
             this.controls[i].remove();
         }
@@ -2096,6 +2365,7 @@ class Renderer {
         this._depthCallbacks = [];
 
         this.depthFramebuffer = null;
+        this.depthPackFramebuffer = null;
         this.forwardFramebuffer = null;
         this.hdrFramebuffer = null;
         this.toneMappingFramebuffer = null;
@@ -2114,6 +2384,7 @@ class Renderer {
         this._textureResourceManager.clear();
         this.projectors.clear();
         this.cascadeShadowManager.destroy();
+        this.depthCameraHandler.destroy();
         this.shadows.clear();
 
         this.handler.ONCANVASRESIZE = null;

@@ -2,11 +2,15 @@ import { ProceduralTerrain } from "./ProceduralTerrain";
 import type { IProceduralTerrainCommon, ProceduralHeights } from "./ProceduralTerrain";
 import { TERRAIN_GRID_SIZE_BY_ZOOM } from "./terrainUtils";
 import { GeoTIFFReader } from "../layer/geotiff/GeoTIFFReader";
-import type { IGeoTIFFMetadata, IGeoTIFFSourceCommon } from "../layer/geotiff/types";
+import { MultiGeoTIFFReader } from "../layer/geotiff/MultiGeoTIFFReader";
+import type { IGeoTIFFSourceCommon, IGeoTIFFSourceItem } from "../layer/geotiff/types";
+import type { Extent } from "../Extent";
 import type { LonLat } from "../LonLat";
+import type { Planet } from "../scene/Planet";
 import type { Segment } from "../segment/Segment";
 
 export interface IGeoTiffTerrainParams extends IProceduralTerrainCommon, IGeoTIFFSourceCommon {
+    sources?: IGeoTIFFSourceItem[];
     sampleSize?: number;
     band?: number;
 }
@@ -17,7 +21,9 @@ export interface IGeoTiffTerrainParams extends IProceduralTerrainCommon, IGeoTIF
  * @extends {ProceduralTerrain}
  * @param {string} [name="GeoTiffTerrain"] - Terrain provider name.
  * @param {IGeoTiffTerrainParams} options - Provider options:
- * @param {string | Blob | File | ArrayBuffer} options.src - GeoTIFF url or binary.
+ * @param {string | Blob | File | ArrayBuffer} [options.src] - GeoTIFF url or binary.
+ * @param {Array.<IGeoTIFFSourceItem>} [options.sources] - GeoTIFF sources of one mosaic instead of src. Where they
+ * overlap the heights of the first one are taken, so the more detailed ones go first.
  * @param {number} [options.sampleSize=256] - Pixels by the segment side read from the GeoTIFF, power of two,
  * not less than plainGridSize. The GeoTIFF overview is taken by them.
  * @param {number} [options.band=1] - Elevation band.
@@ -25,60 +31,143 @@ export interface IGeoTiffTerrainParams extends IProceduralTerrainCommon, IGeoTIF
  * @param {number} [options.plainGridSize=128] - Elevation grid size.
  * @param {number} [options.maxZoom=21] - Last zoom of the segment heights, the last zoom of the default grid sizes.
  * @param {number} [options.maxNativeZoom] - Last zoom of the GeoTIFF reads, by default, the first zoom which
- * sampleSize pixels are not larger than the GeoTIFF ones. Deeper segments are its subdivision levels.
- * @param {string} [options.geoidSrc="https://openglobus.org/geoid/egm84-30.pgm"] - Geoid of the heights.
+ * sampleSize pixels are not larger than the GeoTIFF ones, of the most detailed source in a mosaic. The tile size is
+ * the one of the planet quad tree strategy. Deeper segments are its subdivision levels.
+ * @param {string|null} [options.geoidSrc="https://openglobus.org/geoid/egm84-30.pgm"] - Geoid model URL, null for no
+ * geoid. Undefined is the same as not given.
  * @param {Array.<number>} [options.noDataValues=[-10000]] - Heights of no data, GeoTIFF nodata pixels
  * become the first one.
  * @param {number | null} [options.nodata] - GeoTIFF nodata value, from the GeoTIFF by default.
- * @param {number | string} [options.crs] - GeoTIFF CRS code, when the GeoTIFF has another one or none.
+ * @param {number | string} [options.crs] - GeoTIFF CRS, when the GeoTIFF has another one or none: 2193, "EPSG:2193",
+ * "+proj=..." or WKT.
  */
 class GeoTiffTerrain extends ProceduralTerrain {
-    protected _reader: GeoTIFFReader;
+    protected _reader: GeoTIFFReader | MultiGeoTIFFReader;
     protected _sampleSize: number;
     protected _samples: number[];
+    protected _sourceOptions: IGeoTiffTerrainParams;
     protected _sourceReady: boolean;
     protected _readyPromise: Promise<void>;
+    protected _readerClosed: boolean;
+
+    // The native zoom is found from the sources, and the root tile width it was found for
+    protected _autoNativeZoom: boolean;
+    protected _nativeZoomRootTileWidth: number;
 
     constructor(name: string | null, options: IGeoTiffTerrainParams) {
         super(name || "GeoTiffTerrain", {
             plainGridSize: 128,
             maxZoom: TERRAIN_GRID_SIZE_BY_ZOOM.length - 1,
-            geoidSrc: "https://openglobus.org/geoid/egm84-30.pgm",
             noDataValues: [-10000],
             ...options,
+            geoidSrc: options.geoidSrc !== undefined ? options.geoidSrc : "https://openglobus.org/geoid/egm84-30.pgm",
             getHeights: (segment) => this._readHeights(segment)
         });
 
-        this._reader = new GeoTIFFReader(options);
         this._sampleSize = options.sampleSize || 256;
         this._samples = [(options.band || 1) - 1];
+        this._sourceOptions = options;
         this._sourceReady = false;
+        this._readerClosed = false;
+        this._autoNativeZoom = options.maxNativeZoom == undefined;
+        this._nativeZoomRootTileWidth = NaN;
 
-        this._readyPromise = this._reader
-            .init(options.src!)
-            .then((meta) => {
-                if (options.maxNativeZoom == undefined) {
-                    this.maxNativeZoom = Math.min(this._getNativeZoom(meta), this.maxZoom);
-                }
-            })
-            .catch((err) => console.error(err))
-            .then(() => {
-                this._sourceReady = true;
-            });
+        this._reader =
+            options.sources && options.sources.length
+                ? new MultiGeoTIFFReader({ ...options, mosaic: true })
+                : new GeoTIFFReader(options);
+
+        this._readyPromise = this._openReader();
     }
 
-    public get reader(): GeoTIFFReader {
+    /**
+     * Opens the sources. Also used to open them again when the terrain is active again.
+     */
+    protected _openReader(): Promise<void> {
+        const reader = this._reader;
+        const options = this._sourceOptions;
+
+        this._sourceReady = false;
+
+        const init: Promise<unknown> =
+            reader instanceof MultiGeoTIFFReader ? reader.init(options.sources) : reader.init(options.src!);
+
+        const promise = init
+            .then(() => this._updateNativeZoom())
+            .finally(() => {
+                this._sourceReady = true;
+            });
+
+        promise.catch((err) => console.error(err));
+
+        return promise;
+    }
+
+    public get reader(): GeoTIFFReader | MultiGeoTIFFReader {
         return this._reader;
     }
 
+    /**
+     * Resolves when the sources are open, rejects with the error when they do not open.
+     * @public
+     */
     public whenReady(): Promise<void> {
         return this._readyPromise;
     }
 
-    // The first zoom which tile pixels are not larger than the GeoTIFF ones, a tile is 360 degrees by 2^zoom
-    protected _getNativeZoom(meta: IGeoTIFFMetadata): number {
-        let pixel = this._reader.extentWgs84.getWidth() / meta.width;
-        return Math.ceil(Math.log2(360 / (this._sampleSize * pixel)) - 1e-6);
+    public override _bindPlanet(planet: Planet) {
+        super._bindPlanet(planet);
+
+        if (this._readerClosed) {
+            this._readerClosed = false;
+            this._readyPromise = this._openReader();
+        }
+    }
+
+    public override _unbindPlanet() {
+        super._unbindPlanet();
+
+        const open = this._readyPromise;
+
+        const close = () => {
+            if (!this._planet && !this._readerClosed && this._readyPromise === open) {
+                this._readerClosed = true;
+                this._reader.destroy();
+            }
+        };
+
+        this._readyPromise.then(close, close);
+    }
+
+    public override getExtent(): Extent {
+        return this._reader.extentWgs84;
+    }
+
+    /**
+     * Flies over the highest point of the GeoTIFF: the heights of the extent center may be not loaded or no data.
+     * @public
+     */
+    public override flyExtent() {
+        this._readyPromise.then(
+            () => {
+                if (this._reader.isReady) {
+                    this._planet?.flyExtent(this.getExtent(), this._reader.metadata?.bands[this._samples[0] + 1]?.max);
+                }
+            },
+            () => {
+                // No sources, no extent
+            }
+        );
+    }
+
+    // The planet comes after the sources, so the native zoom is found again for the tile size of its strategy
+    protected _updateNativeZoom() {
+        const width = this._planet ? this._planet.quadTreeStrategy.rootTileWidth : 360;
+
+        if (this._autoNativeZoom && this._reader.isReady && width !== this._nativeZoomRootTileWidth) {
+            this._nativeZoomRootTileWidth = width;
+            this.maxNativeZoom = Math.min(this._reader.getNativeZoom(width, this._sampleSize), this.maxZoom);
+        }
     }
 
     public override loadTerrain(segment: Segment) {
@@ -86,14 +175,17 @@ class GeoTiffTerrain extends ProceduralTerrain {
             segment.terrainIsLoading = false;
             return;
         }
+        this._updateNativeZoom();
         super.loadTerrain(segment);
     }
 
     public override getHeightAsync(lonLat: LonLat, callback: (h: number) => void, zoom?: number): boolean {
         if (this._sourceReady) {
+            this._updateNativeZoom();
             return super.getHeightAsync(lonLat, callback, zoom);
         }
-        this._readyPromise.then(() => super.getHeightAsync(lonLat, callback, zoom));
+        const read = () => super.getHeightAsync(lonLat, callback, zoom);
+        this._readyPromise.then(read, read);
         return false;
     }
 
@@ -105,7 +197,7 @@ class GeoTiffTerrain extends ProceduralTerrain {
         }
 
         return this._reader
-            .readTileRasters(extent, segment.tileZoom, this._sampleSize, this._samples, segment._projection)
+            .readTileRasters(segment, this._sampleSize, this._samples)
             .then((data) => data && data.rasters[0]);
     }
 }

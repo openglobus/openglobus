@@ -34,7 +34,7 @@ import { Key, Lock } from "../Lock";
 import { Layer } from "../layer/Layer";
 import { Loader } from "../utils/Loader";
 import { LonLat } from "../LonLat";
-import { lerp } from "../math";
+import { clamp, lerp } from "../math";
 import { Node } from "../quadTree/Node";
 import { NormalMapCreator } from "../utils/NormalMapCreator";
 import { PlainSegmentWorker } from "../utils/PlainSegmentWorker";
@@ -52,9 +52,10 @@ import type { NumberArray2, NumberArray4 } from "../math/index";
 import { Vector } from "../layer/Vector";
 import { VectorTileCreator } from "../utils/VectorTileCreator";
 import { wgs84 } from "../ellipsoid/wgs84";
-import type { WebGLBufferExt, WebGLTextureExt, IDefaultTextureParams } from "../webgl/Handler";
+import type { WebGLBufferExt, WebGLContextExt, WebGLTextureExt, IDefaultTextureParams } from "../webgl/Handler";
 import { ShaderProgram } from "../webgl/ShaderProgram";
 import { Segment } from "../segment/Segment";
+import { getSegmentRayDistance } from "../segment/segmentRaycast";
 import type { AtmosphereParameters } from "../shaders/atmos/atmos";
 import { AtmosphereDeferredShading } from "../renderer/AtmosphereDeferredShading";
 import { PhongDeferredShading } from "../renderer/PhongDeferredShading";
@@ -77,9 +78,12 @@ export interface IPlanetParams {
     quadTreeStrategyPrototype?: typeof QuadTreeStrategy;
     nightTextureSrc?: string | null;
     specularTextureSrc?: string | null;
+    specularMinCameraHeight?: number;
+    nightMinCameraHeight?: number;
     maxGridSize?: number;
     maxLoadingRequests?: number;
     atmosphereEnabled?: boolean;
+    aerialPerspectiveEnabled?: boolean;
     transitionOpacityEnabled?: boolean;
     atmosphereParameters?: IAtmosphereParams;
     minDistanceBeforeMemClear?: number;
@@ -115,9 +119,30 @@ export type PlanetEventsList = [
  */
 const DEFAULT_MAX_NODES = 400;
 
+/**
+ * A segment the ray of Planet.getRayDistanceTerrain may hit, with the distance where the ray enters its
+ * bounding sphere.
+ */
+interface IRayCandidate {
+    entry: number;
+    seg: Segment | null;
+}
+
+// The candidates of Planet.getRayDistanceTerrain; the entries are reused between calls
+const _rayCandidates: IRayCandidate[] = [];
+
 const ATMOSPHERE_OPACITY_MIN_ALTITUDE = 1500000.0;
 const LOW_ALTITUDE_ATMOSPHERE_MIN_OPACITY = 0.1;
 const LOW_ALTITUDE_ATMOSPHERE_CURVE_SHIFT = 0.0;
+
+const DEFAULT_SPECULAR_MIN_CAMERA_HEIGHT = 160000.0;
+const DEFAULT_NIGHT_MIN_CAMERA_HEIGHT = 3000000.0;
+const CAMERA_HEIGHT_FADE_END_FACTOR = 3.0;
+
+function getCameraHeightFade(cameraHeight: number, minHeight: number): number {
+    if (minHeight <= 0.0) return 1.0;
+    return clamp((cameraHeight - minHeight) / (minHeight * (CAMERA_HEIGHT_FADE_END_FACTOR - 1.0)), 0.0, 1.0);
+}
 
 // Reserved early renderer priorities for the planet frame pipeline.
 const PLANET_DRAW_PRIORITY = -10000;
@@ -144,7 +169,11 @@ type IndexBufferCacheData = { buffer: WebGLBufferExt | null };
  * @param {Function} [options.quadTreeStrategyPrototype=EarthQuadTreeStrategy] - Quadtree strategy class.
  * @param {string|null} [options.nightTextureSrc] - Night lights texture URL (`null` disables texture loading).
  * @param {string|null} [options.specularTextureSrc] - Water/specular mask texture URL (`null` disables texture loading).
+ * @param {number} [options.specularMinCameraHeight=160000] - Minimal camera height for the specular mask; it fades in up to three times this height. The Earth sea mask is coarse and spills onto land when zoomed in; use 0 for planets without such a mask.
+ * @param {number} [options.nightMinCameraHeight=3000000] - Minimal camera height for night lights; they fade in up to three times this height. 0 shows them at full brightness at any height.
  * @param {boolean} [options.atmosphereEnabled=false] - Enables atmosphere rendering.
+ * @param {boolean} [options.aerialPerspectiveEnabled=true] - Enables the atmosphere aerial perspective on the surface
+ * when the camera is low. It is over atmosphereParameters.aerialPerspective.
  * @param {boolean} [options.transitionOpacityEnabled] - Enables terrain transition opacity blending.
  * @param {IAtmosphereParams} [options.atmosphereParameters] - Atmosphere model parameters.
  * @param {number} [options.minDistanceBeforeMemClear] - Camera travel distance threshold before automatic memory cleanup.
@@ -367,6 +396,18 @@ export class Planet extends Scene {
     public nightTextureCoefficient: number;
 
     /**
+     * Minimal camera height for the specular mask; it fades in up to three times this height.
+     * @type {number}
+     */
+    public specularMinCameraHeight: number;
+
+    /**
+     * Minimal camera height for night lights; they fade in up to three times this height.
+     * @type {number}
+     */
+    public nightMinCameraHeight: number;
+
+    /**
      * Global terrain shading for segment (forward + deferred): 0 unlit, 0.5 Phong, 1 PBR.
      * @public
      */
@@ -407,6 +448,10 @@ export class Planet extends Scene {
         this.ellipsoid = options.ellipsoid || wgs84;
 
         this._atmosphere = new Atmosphere(options.atmosphereParameters);
+
+        if (options.aerialPerspectiveEnabled != undefined) {
+            this._atmosphere.aerialPerspective = options.aerialPerspectiveEnabled;
+        }
 
         this._shadeMode = normalizeShadeMode(options.shadeMode ?? SHADE_PHONG);
 
@@ -516,6 +561,10 @@ export class Planet extends Scene {
         this._collectRenderNodesIsActive = true;
 
         this.nightTextureCoefficient = 1.0;
+
+        this.specularMinCameraHeight = options.specularMinCameraHeight ?? DEFAULT_SPECULAR_MIN_CAMERA_HEIGHT;
+
+        this.nightMinCameraHeight = options.nightMinCameraHeight ?? DEFAULT_NIGHT_MIN_CAMERA_HEIGHT;
 
         //this._renderOpaqueScreenNodesPASS = this._renderOpaqueScreenNodesPASSNoAtmos;
         //this._renderTransparentScreenNodesPASS = this._renderTransparentScreenNodesPASSNoAtmos;
@@ -702,6 +751,24 @@ export class Planet extends Scene {
     }
 
     /**
+     * Enables or disables the atmosphere aerial perspective on the surface when the camera is low.
+     * @public
+     * @param {boolean} enabled - Aerial perspective activity flag.
+     */
+    public set aerialPerspectiveEnabled(enabled: boolean) {
+        this._atmosphere.aerialPerspective = enabled;
+    }
+
+    /**
+     * Returns aerial perspective activity flag.
+     * @public
+     * @returns {boolean} - `true` when aerial perspective is enabled.
+     */
+    public get aerialPerspectiveEnabled(): boolean {
+        return this._atmosphere.aerialPerspective;
+    }
+
+    /**
      * Returns active terrain shade mode.
      * @public
      * @returns {number} - Shade mode id.
@@ -872,7 +939,7 @@ export class Planet extends Scene {
         }
     }
 
-    protected _applyBaseLayerLighting(layer: Layer) {
+    public _applyBaseLayerLighting(layer: Layer) {
         const renderer = this.renderer;
         if (!renderer) return;
 
@@ -889,6 +956,18 @@ export class Planet extends Scene {
         }
 
         this.nightTextureCoefficient = layer.nightTextureCoefficient;
+    }
+
+    protected _setSurfaceEffectFactors(
+        gl: WebGLContextExt,
+        shu: { [id: string]: WebGLUniformLocation },
+        cameraHeight: number
+    ) {
+        gl.uniform1f(shu.specularFactor, getCameraHeightFade(cameraHeight, this.specularMinCameraHeight));
+        gl.uniform1f(
+            shu.nightFactor,
+            getCameraHeightFade(cameraHeight, this.nightMinCameraHeight) * this.nightTextureCoefficient
+        );
     }
 
     /**
@@ -1010,18 +1089,21 @@ export class Planet extends Scene {
         }
 
         if (this.terrain) {
-            this.terrain.abortLoading();
-            this.terrain.clearCache();
-            this.terrain._planet = null;
+            this.terrain._unbindPlanet();
         }
 
         this.terrain = terrain;
-        this.terrain._planet = this;
+        this.terrain._bindPlanet(this);
+
+        this._normalMapCreator.setGridSize(terrain.plainGridSize);
 
         this.addTerrain(terrain);
 
         this.quadTreeStrategy.destroyBranches();
         this.quadTreeStrategy.clearRenderedNodes();
+
+        this._terrainWorker.clearPendingQueue();
+        this._plainSegmentWorker.clearPendingQueue();
 
         this.events.dispatch(this.events.terrainchange, terrain);
 
@@ -1029,12 +1111,14 @@ export class Planet extends Scene {
 
         if (terrain._geoid.model) {
             this._plainSegmentWorker.setGeoid(terrain.getGeoid());
+            this._terrainWorker.setGeoid(terrain.getGeoid());
             terrain._isReady = true;
         } else {
             Geoid.loadModel(terrain.geoid.src)
                 .then((m: GeoidModel | null) => {
                     terrain.geoid.setModel(m);
                     this._plainSegmentWorker.setGeoid(terrain.getGeoid());
+                    this._terrainWorker.setGeoid(terrain.getGeoid());
                     terrain._isReady = true;
                 })
                 .catch((err) => {
@@ -1089,9 +1173,9 @@ export class Planet extends Scene {
             this._atmosphere.activate();
             this._atmosphereBottomRadius = this._atmosphere.parameters.BOTTOM_RADIUS;
 
-            h.addProgram(shaders.segment_screen_wl_forward_atmos(this._atmosphere.parameters));
+            h.addProgram(shaders.segment_screen_wl_forward_atmos(this._atmosphere.effectiveParameters));
             if (!this.renderer.deferredDisabled) {
-                this._swapDeferredShadingPass(this._atmosphere.parameters);
+                this._swapDeferredShadingPass(this._atmosphere.effectiveParameters);
             }
 
             if (!this._transparentBackground) {
@@ -1272,7 +1356,8 @@ export class Planet extends Scene {
             let img = new Image();
             img.crossOrigin = "Anonymous";
             img.onload = () => {
-                this._nightTexture = this.renderer!.handler.createTextureDefault(img, srgbInternalFormat)!;
+                if (!this.renderer?.handler.gl) return;
+                this._nightTexture = this.renderer.handler.createTextureDefault(img, srgbInternalFormat)!;
                 this._nightTexture.default = true;
             };
             img.src = this._nightTextureSrc;
@@ -1287,7 +1372,8 @@ export class Planet extends Scene {
             let img = new Image();
             img.crossOrigin = "Anonymous";
             img.onload = () => {
-                this._specularTexture = this.renderer!.handler.createTextureDefault(img)!;
+                if (!this.renderer?.handler.gl) return;
+                this._specularTexture = this.renderer.handler.createTextureDefault(img)!;
                 this._specularTexture.default = true;
             };
             img.src = this._specularTextureSrc;
@@ -1333,8 +1419,6 @@ export class Planet extends Scene {
         this.camera.events.on("frustumschanged", () => {
             this.camera.bindFrustumsPickingColors(this.renderer!);
         });
-
-        this.renderer!.cascadeShadowManager.bindPlanet(this);
     }
 
     /**
@@ -1555,7 +1639,7 @@ export class Planet extends Scene {
         this._renderingOpaqueScreenNodes(
             cam,
             this.quadTreeStrategy,
-            this._setUniformsNoAtmos(cam, this.renderer!.handler.programs.segment_screen_wl_forward, true),
+            this._setUniformsNoAtmos(cam, this._terrainForwardProgram(), true),
             this.quadTreeStrategy._renderedNodesInFrustum[cam.currentFrustumIndex]
         );
     }
@@ -1567,7 +1651,7 @@ export class Planet extends Scene {
         this._renderingOpaqueScreenNodes(
             cam,
             this.quadTreeStrategy,
-            this._setUniformsAtmos(cam, this.renderer!.handler.programs.segment_screen_wl_forward, true),
+            this._setUniformsAtmos(cam, this._terrainForwardProgram(), true),
             this.quadTreeStrategy._renderedNodesInFrustum[cam.currentFrustumIndex]
         );
     }
@@ -1577,7 +1661,7 @@ export class Planet extends Scene {
         this._renderingTransparentScreenNodes(
             this.camera,
             this.quadTreeStrategy,
-            this._setUniformsNoAtmos(this.camera, this.renderer!.handler.programs.segment_screen_wl_forward, false)
+            this._setUniformsNoAtmos(this.camera, this._terrainForwardProgram(), false)
         );
     }
 
@@ -1588,7 +1672,7 @@ export class Planet extends Scene {
         this._renderingScreenNodesWithHeight(
             cam,
             this.quadTreeStrategy,
-            this._setUniformsNoAtmos(cam, this.renderer!.handler.programs.segment_screen_wl_forward, false),
+            this._setUniformsNoAtmos(cam, this._terrainForwardProgram(), false),
             this.quadTreeStrategy._renderedNodesInFrustum[cam.currentFrustumIndex]
         );
     }
@@ -1598,7 +1682,7 @@ export class Planet extends Scene {
         this._renderingTransparentScreenNodes(
             this.camera,
             this.quadTreeStrategy,
-            this._setUniformsAtmos(this.camera, this.renderer!.handler.programs.segment_screen_wl_forward, false)
+            this._setUniformsAtmos(this.camera, this._terrainForwardProgram(), false)
         );
     }
 
@@ -1609,7 +1693,7 @@ export class Planet extends Scene {
         this._renderingScreenNodesWithHeight(
             cam,
             this.quadTreeStrategy,
-            this._setUniformsAtmos(cam, this.renderer!.handler.programs.segment_screen_wl_forward, false),
+            this._setUniformsAtmos(cam, this._terrainForwardProgram(), false),
             this.quadTreeStrategy._renderedNodesInFrustum[cam.currentFrustumIndex]
         );
     }
@@ -1625,13 +1709,12 @@ export class Planet extends Scene {
             this._updateAtmosphereMaxMinOpacity();
         }
 
-        // free memory
+        // free memory, the terrain caches are limited by themselves (LRU)
         if (
             !this.disableMemClear &&
             this._createdNodesCount > this._maxNodes &&
             this._distBeforeMemClear > this._minDistanceBeforeMemClear
         ) {
-            this.terrain!.clearCache();
             this.memClear();
         }
 
@@ -1715,6 +1798,11 @@ export class Planet extends Scene {
         this.camera.setTerrainCollisionActivity(true);
     }
 
+    protected _terrainForwardProgram(): ShaderProgram {
+        const r = this.renderer!;
+        return r.handler.programs.segment_screen_wl_forward.variant(r.activeLightingFeatures);
+    }
+
     protected _setUniformsDeferred(cam: PlanetCamera, program: ShaderProgram): ShaderProgram {
         let sh, shu;
         let renderer = this.renderer!;
@@ -1737,8 +1825,6 @@ export class Planet extends Scene {
         gl.uniformMatrix4fv(shu.projectionMatrix, false, cam.getProjectionMatrix());
         gl.uniform3f(shu.cameraPosition, cam.eye.x, cam.eye.y, cam.eye.z);
 
-        gl.uniform1f(shu.nightTextureCoefficient, this.nightTextureCoefficient);
-
         //
         // Night and specular
         //
@@ -1750,7 +1836,7 @@ export class Planet extends Scene {
         gl.bindTexture(gl.TEXTURE_2D, this._specularTexture! || this.transparentTexture!);
         gl.uniform1i(shu.specularTexture, this.SLICE_SIZE + 1);
 
-        gl.uniform1f(shu.camHeight, cam.getHeight());
+        this._setSurfaceEffectFactors(gl, shu, cam.getHeight());
 
         return sh;
     }
@@ -1789,8 +1875,6 @@ export class Planet extends Scene {
         gl.uniform3fv(shu.ambient, renderer._lightAmbient);
         gl.uniform4fv(shu.specular, renderer._lightSpecular);
 
-        gl.uniform1f(shu.nightTextureCoefficient, this.nightTextureCoefficient);
-
         //
         // Night and specular
         //
@@ -1802,12 +1886,15 @@ export class Planet extends Scene {
         gl.bindTexture(gl.TEXTURE_2D, this._specularTexture! || this.transparentTexture!);
         gl.uniform1i(shu.specularTexture, this.SLICE_SIZE + 1);
 
-        gl.uniform1f(shu.camHeight, cam.getHeight());
+        this._setSurfaceEffectFactors(gl, shu, cam.getHeight());
         gl.uniform3f(shu.cameraPosition, cam.eye.x, cam.eye.y, cam.eye.z);
 
-        renderer.projectors.bindForward(sh, this.SLICE_SIZE + TERRAIN_PROJECTOR_TEXTURE_UNIT_OFFSET);
-        renderer.shadows.bindForward(sh, this.SLICE_SIZE + TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET);
-        renderer.cascadeShadowManager.bindForward(sh, this.SLICE_SIZE + TERRAIN_CASCADE_SHADOW_TEXTURE_UNIT_OFFSET);
+        renderer.bindLightingFeatures(
+            sh,
+            this.SLICE_SIZE + TERRAIN_PROJECTOR_TEXTURE_UNIT_OFFSET,
+            this.SLICE_SIZE + TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET,
+            this.SLICE_SIZE + TERRAIN_CASCADE_SHADOW_TEXTURE_UNIT_OFFSET
+        );
 
         return sh;
     }
@@ -1849,8 +1936,6 @@ export class Planet extends Scene {
         gl.uniform3fv(shu.ambient, renderer._lightAmbient);
         gl.uniform4fv(shu.specular, renderer._lightSpecular);
 
-        gl.uniform1f(shu.nightTextureCoefficient, this.nightTextureCoefficient);
-
         //
         // Night and specular
         //
@@ -1863,27 +1948,24 @@ export class Planet extends Scene {
         gl.uniform1i(shu.specularTexture, this.SLICE_SIZE + 1);
 
         //
-        // atmos precomputed textures
+        // atmos precomputed textures and aerial perspective volume
         //
-        gl.activeTexture(gl.TEXTURE0 + this.SLICE_SIZE + 4);
-        gl.bindTexture(gl.TEXTURE_2D, atmosphereControl._transmittanceBuffer!.textures[0]);
-        gl.uniform1i(shu.transmittanceTexture, this.SLICE_SIZE + 4);
-
-        gl.activeTexture(gl.TEXTURE0 + this.SLICE_SIZE + 5);
-        gl.bindTexture(gl.TEXTURE_2D, atmosphereControl._scatteringBuffer!.textures[0]);
-        gl.uniform1i(shu.scatteringTexture, this.SLICE_SIZE + 5);
+        atmosphereControl.bindForward(sh, this.SLICE_SIZE + 4, this.SLICE_SIZE + 5);
 
         gl.uniform2fv(shu.atmosFadeDist, this.atmosphereFadeDist);
         gl.uniform3fv(shu.atmosMaxMinOpacity, this._atmosphereCurrentMaxMinOpacity);
-        gl.uniform1f(shu.camHeight, cam.getHeight());
+        this._setSurfaceEffectFactors(gl, shu, cam.getHeight());
 
         gl.uniform3f(shu.cameraPosition, cam.eye.x, cam.eye.y, cam.eye.z);
         gl.uniform3fv(shu.cameraForward, cam.getForward().toArray());
         gl.uniform1f(shu.isOrthographic, cam.isOrthographic ? 1.0 : 0.0);
 
-        renderer.projectors.bindForward(sh, this.SLICE_SIZE + TERRAIN_PROJECTOR_TEXTURE_UNIT_OFFSET);
-        renderer.shadows.bindForward(sh, this.SLICE_SIZE + TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET);
-        renderer.cascadeShadowManager.bindForward(sh, this.SLICE_SIZE + TERRAIN_CASCADE_SHADOW_TEXTURE_UNIT_OFFSET);
+        renderer.bindLightingFeatures(
+            sh,
+            this.SLICE_SIZE + TERRAIN_PROJECTOR_TEXTURE_UNIT_OFFSET,
+            this.SLICE_SIZE + TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET,
+            this.SLICE_SIZE + TERRAIN_CASCADE_SHADOW_TEXTURE_UNIT_OFFSET
+        );
 
         return sh;
     }
@@ -2255,6 +2337,8 @@ export class Planet extends Scene {
             this.quadTreeStrategy._fadingOpaqueSegments[i].colorPickingRendering(sh, sl[0], 0);
         }
 
+        renderer.enableBlendOneSrcAlpha();
+
         gl.enable(gl.POLYGON_OFFSET_FILL);
         for (let j = 1, len = sl.length; j < len; j++) {
             i = rn.length;
@@ -2265,7 +2349,6 @@ export class Planet extends Scene {
             }
         }
 
-        gl.enable(gl.BLEND);
         gl.disable(gl.POLYGON_OFFSET_FILL);
     }
 
@@ -2361,7 +2444,7 @@ export class Planet extends Scene {
         this.terrain!.abortLoading();
         this._tileLoader.abortAll();
 
-        this.quadTreeStrategy.clear();
+        this.quadTreeStrategy.clear(!force);
         this.layerLock.free(this._memKey);
         this.terrainLock.free(this._memKey);
         this._normalMapCreator.free(this._memKey);
@@ -2415,6 +2498,97 @@ export class Planet extends Scene {
         if (distance) {
             let ray = this.renderer!.activeCamera!.getRay(ms.x, ms.y);
             return ray.origin.add(ray.direction.scaleTo(distance));
+        }
+    }
+
+    /**
+     * Returns the distance along the ray to where it first hits the terrain, as it is drawn, or Infinity when it
+     * hits no terrain. The distance is in lengths of ray.direction, so it is in metres for a normalized ray such
+     * as camera.getRay(x, y). Only the terrain segments rendered in the last frame are taken into account, and
+     * nothing but the terrain: unlike getDistanceFromPixel, it does not see 3D objects and does not use the
+     * depth buffer.
+     * @public
+     * @param {Ray} ray - Ray, cartesian coordinates.
+     * @returns {number} -
+     */
+    public getRayDistanceTerrain(ray: Ray): number {
+        const nodes = this.quadTreeStrategy._renderedNodes,
+            candidates = _rayCandidates;
+
+        let n = 0;
+
+        // The segments whose bounding sphere the ray passes, sorted by where it enters the sphere
+        for (let i = 0; i < nodes.length; i++) {
+            const seg = nodes[i].segment;
+
+            if (!seg || !seg.renderVertices) {
+                continue;
+            }
+
+            const bs = seg.bsphere;
+
+            let entry = 0;
+
+            if (bs && bs.radius > 0) {
+                entry = ray.hitSphereDistance(bs);
+                if (entry === Infinity) {
+                    continue;
+                }
+            }
+
+            let c = candidates[n];
+            if (!c) {
+                c = candidates[n] = { entry: 0, seg: null };
+            }
+
+            // insertion by entry: there are only a few candidates
+            let k = n++;
+            while (k > 0 && candidates[k - 1].entry > entry) {
+                candidates[k] = candidates[k - 1];
+                k--;
+            }
+            candidates[k] = c;
+            c.entry = entry;
+            c.seg = seg;
+        }
+
+        let best = Infinity;
+
+        for (let i = 0; i < n; i++) {
+            const c = candidates[i];
+            if (c.entry >= best) {
+                break;
+            }
+            const t = getSegmentRayDistance(c.seg!, ray, best);
+            if (t < best) {
+                best = t;
+            }
+        }
+
+        // The entries are kept for the next call, the segments are not
+        for (let i = 0; i < n; i++) {
+            candidates[i].seg = null;
+        }
+
+        return best;
+    }
+
+    /**
+     * Returns where the ray first hits the terrain, as it is drawn, or undefined when it hits no terrain.
+     * Only the terrain segments rendered in the last frame are taken into account, see getRayDistanceTerrain.
+     * @public
+     * @param {Ray} ray - Ray, cartesian coordinates.
+     * @param {Vec3} [res] - Result.
+     * @returns {Vec3 | undefined} -
+     */
+    public getRayIntersectionTerrain(ray: Ray, res: Vec3 = new Vec3()): Vec3 | undefined {
+        const t = this.getRayDistanceTerrain(ray);
+        if (t !== Infinity) {
+            return res.set(
+                ray.origin.x + ray.direction.x * t,
+                ray.origin.y + ray.direction.y * t,
+                ray.origin.z + ray.direction.z * t
+            );
         }
     }
 
@@ -2672,7 +2846,7 @@ export class Planet extends Scene {
         for (let i = nodes.length - 1; i >= 0; i--) {
             let segment = nodes[i].segment;
 
-            if (segment && segment._extentLonLat && segment._extentLonLat.isInside(lonLat)) {
+            if (segment && segment.isLonLatInside(lonLat)) {
                 if (!bestSegment || segment.tileZoom > bestSegment.tileZoom) {
                     bestSegment = segment;
                 }
@@ -2730,7 +2904,6 @@ export class Planet extends Scene {
         if (this.renderer) {
             this.renderer.events.off("draw", this.onDraw);
             this.renderer.events.off("predraw", this.onPreDraw);
-            this.renderer.cascadeShadowManager.unbindPlanet();
         }
         this.memClear(true);
         this.quadTreeStrategy.destroyBranches();
@@ -2745,6 +2918,7 @@ export class Planet extends Scene {
         this._terrainWorker.destroy();
         this._plainSegmentWorker.destroy();
         this.remove();
+        this.terrain?._unbindPlanet();
         super.destroy();
     }
 

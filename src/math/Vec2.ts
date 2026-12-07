@@ -477,7 +477,7 @@ export class Vec2 {
      */
     public projToRay(pos: Vec2, direction: Vec2): Vec2 {
         let v = Vec2.proj_b_to_a(Vec2.sub(this, pos), direction);
-        v.add(pos);
+        v.addA(pos);
         return v;
     }
 

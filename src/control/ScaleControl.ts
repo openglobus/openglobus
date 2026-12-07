@@ -4,9 +4,8 @@ import type { IControlParams } from "./Control";
 import { RADIANS } from "../math";
 import { Vec2 } from "../math/Vec2";
 import { Vec3 } from "../math/Vec3";
-import { GlobusTerrain } from "../terrain/GlobusTerrain";
-import { ProceduralTerrain } from "../terrain/ProceduralTerrain";
 import type { IMouseState } from "../renderer/RendererEvents";
+import type { EmptyTerrain } from "../terrain/EmptyTerrain";
 
 interface IScaleControlParams extends IControlParams {
     isCenter?: boolean;
@@ -35,6 +34,7 @@ export class ScaleControl extends Control {
     protected _mPx: number;
     protected currWidth: number;
     protected _metersInMinSize: number;
+    protected _terrain: EmptyTerrain | null = null;
 
     constructor(options: IScaleControlParams = {}) {
         if (!options.name || options.name === "") {
@@ -70,31 +70,43 @@ export class ScaleControl extends Control {
         this.renderer!.bottomRightContainer().appendChild(this.el);
 
         if (this._isCenter) {
-            this.planet!.camera.events.on("moveend", () => {
-                this._drawScreen(this.planet!.renderer!.handler.getCenter());
-            });
-
-            const terrain = this.planet!.terrain;
-            if (terrain instanceof GlobusTerrain || terrain instanceof ProceduralTerrain) {
-                terrain.events.on("loadend", () => {
-                    this._drawScreen(this.planet!.renderer!.handler.getCenter());
-                });
-            }
+            this.planet!.camera.events.on("moveend", this._onCenterChange);
+            this._terrain = this.planet!.terrain;
+            this._terrain?.events.on("loadend", this._onCenterChange);
         } else {
-            this.renderer!.events.on("mousemove", (e: IMouseState) => {
-                if (!e.leftButtonHold && !e.rightButtonHold) {
-                    this._drawScreen(e.pos);
-                }
-            });
-
-            this.planet!.camera.events.on("moveend", () => {
-                let ms = this.renderer!.events.mouseState;
-                if (!ms.leftButtonHold && !ms.rightButtonHold) {
-                    this._drawScreen(ms.pos);
-                }
-            });
+            this.renderer!.events.on("mousemove", this._onMouseMove);
+            this.planet!.camera.events.on("moveend", this._onMouseMoveend);
         }
     }
+
+    public override onremove() {
+        this.planet?.camera.events.off("moveend", this._onCenterChange);
+        this.planet?.camera.events.off("moveend", this._onMouseMoveend);
+        this._terrain?.events.off("loadend", this._onCenterChange);
+        this._terrain = null;
+        this.renderer?.events.off("mousemove", this._onMouseMove);
+
+        this.el?.remove();
+        this.el = null;
+        this._scaleLabelEl = null;
+    }
+
+    protected _onCenterChange = () => {
+        this._drawScreen(this.planet!.renderer!.handler.getCenter());
+    };
+
+    protected _onMouseMove = (e: IMouseState) => {
+        if (!e.leftButtonHold && !e.rightButtonHold) {
+            this._drawScreen(e.pos);
+        }
+    };
+
+    protected _onMouseMoveend = () => {
+        let ms = this.renderer!.events.mouseState;
+        if (!ms.leftButtonHold && !ms.rightButtonHold) {
+            this._drawScreen(ms.pos);
+        }
+    };
 
     protected _drawScreen(px: Vec2) {
         let cam = this.planet!.camera;

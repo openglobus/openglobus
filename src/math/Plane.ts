@@ -57,9 +57,9 @@ class Plane {
             dist = v.dot(n);
 
         if (vh) {
-            vh.copy(n.scale(dist));
+            vh.copy(n).scale(dist);
         } else {
-            vh = n.scale(dist);
+            vh = n.scaleTo(dist);
         }
         return p.sub(vh);
     }

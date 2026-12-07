@@ -145,7 +145,11 @@ export class CameraLock extends Control {
 
     private _getCenterDist(): number {
         if (this.renderer) {
-            return this.renderer.getDistanceFromPixel(this.renderer.handler.getCenter()) || 0;
+            const center = this.renderer.handler.getCenter();
+            const dist = this.planet
+                ? this.planet.getDistanceFromPixel(center)
+                : this.renderer.getDistanceFromPixel(center);
+            return dist || 0;
         }
         return 0;
     }

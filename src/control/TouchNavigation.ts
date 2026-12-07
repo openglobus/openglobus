@@ -2,7 +2,7 @@ import { Control } from "./Control";
 import type { IControlParams } from "./Control";
 import { Key } from "../Lock";
 import { LonLat } from "../LonLat";
-import { math } from "../index";
+import * as math from "../math";
 import { Quat } from "../math/Quat";
 import { Ray } from "../math/Ray";
 import { Sphere } from "../bv/Sphere";
@@ -238,15 +238,11 @@ export class TouchNavigation extends Control {
     protected _getTargetPoint(p: Vec2): Vec3 | null {
         const planet = this.planet!;
 
-        if (planet.camera.isOrthographic) {
-            return this.renderer!.getCartesianFromPixel(p) || null;
-        }
-
-        if (planet.camera.getAltitude() > 80000) {
+        if (!planet.camera.isOrthographic && planet.camera.getAltitude() > 80000) {
             return planet.getCartesianFromPixelEllipsoid(p) || null;
         }
 
-        return this.renderer!.getCartesianFromPixel(p) || planet.getCartesianFromPixelTerrain(p) || null;
+        return planet.getCartesianFromPixelTerrain(p) || null;
     }
 
     public stopRotation() {

@@ -6,9 +6,7 @@ precision highp float;
 #include "../atmos/common.glsl"
 #include "../common/lighting.glsl"
 #include "../common/normals.glsl"
-#include "../common/projectors.glsl"
-#include "../common/shadows.glsl"
-#include "../common/cascadeShadows.glsl"
+#include "../common/lightingFeatures.glsl"
 #include "../common/materialFlags.glsl"
 
 uniform vec3 lightPosition;
@@ -31,8 +29,7 @@ uniform float frameOpacity;
 uniform float uShadowMask;
 uniform mat3 normalMatrix;
 
-uniform sampler2D transmittanceTexture;
-uniform sampler2D scatteringTexture;
+uniform sampler2D atmosLutTexture;
 uniform vec2 atmosFadeDist;
 uniform vec3 atmosMaxMinOpacity;
 uniform vec3 cameraForward;
@@ -40,6 +37,7 @@ uniform float isOrthographic;
 
 #include "../atmos/lut_helpers.glsl"
 #include "../atmos/atmosGroundColor.glsl"
+#include "../atmos/aerialPerspective.glsl"
 
 in vec3 cameraPosition;
 in vec3 v_vertex;
@@ -85,21 +83,20 @@ void main(void) {
         );
     }
 
-    vec3 projectorEmission;
+    vec4 projectorDecal;
     vec3 projectorLight;
-    applyProjectors(v_rtcPos, normal, projectorEmission, projectorLight);
+    applyLightingFeatureProjectors(v_rtcPos, normal, projectorDecal, projectorLight);
     float receiveProjectors = materialReceivesProjectorsMask(materialFlags);
     float receiveShadows = materialReceivesShadowsMask(materialFlags);
-    projectorEmission *= receiveProjectors;
+    projectorDecal *= receiveProjectors;
     projectorLight *= receiveProjectors;
     float directShadowVisibility =
-        getShadowMapsDirectVisibility(v_rtcPos, normal) *
-        getCascadeShadowDirectVisibility(v_rtcPos, normal);
+        getLightingFeatureShadowVisibility(v_rtcPos, normal);
     float shadowVisibility = mix(1.0, directShadowVisibility, receiveShadows);
 
     if (shade == SHADE_UNLIT) {
         color = baseColor;
-        color.rgb += projectorEmission;
+        color.rgb = applyProjectorDecal(color.rgb, projectorDecal);
         weightedOITAccumulate(color, accumColor, accumAlpha);
         return;
     }
@@ -142,9 +139,7 @@ void main(void) {
         specularWeighting *= shadowVisibility;
 
         color = vec4(
-            baseColor.rgb * (lightWeighting.rgb + projectorLight) +
-            specularWeighting +
-            projectorEmission,
+            applyProjectorDecal(baseColor.rgb * (lightWeighting.rgb + projectorLight) + specularWeighting, projectorDecal),
             baseColor.a
         );
     } else {
@@ -154,7 +149,6 @@ void main(void) {
         vec3 rayOrigin;
         vec3 rayDirection;
         getAtmosViewRay(worldVertex, cameraPosition, cameraForward, isOrthographic, rayOrigin, rayDirection);
-        vec3 viewDir = normalize(-rayDirection);
         vec3 sunIlluminance;
         vec4 lightWeighting;
         vec3 specularWeighting;
@@ -178,22 +172,21 @@ void main(void) {
         lightWeighting.rgb = applyDirectLightVisibility(lightWeighting.rgb, lightAmbient, ao, shadowVisibility);
         specularWeighting *= shadowVisibility;
 
-        vec4 atmosColor;
-        atmosGroundColor(worldVertex, normal, rayOrigin, rayDirection, sunPos, atmosColor);
-
-        getSunIlluminance(cameraPosition, viewDir, sunIlluminance);
-        specularWeighting *= mix(vec3(1.0), sunIlluminance, atmosColor.a);
-
-        float fadingOpacity;
-        getAtmosFadingOpacity(worldVertex, cameraPosition, atmosFadeDist, atmosMaxMinOpacity, fadingOpacity);
-        fadingOpacity *= atmosColor.a;
-
         color = vec4(
-            mix(
-                baseColor.rgb * (lightWeighting.rgb + projectorLight),
-                atmosColor.rgb,
-                fadingOpacity
-            ) + specularWeighting + projectorEmission,
+            applyProjectorDecal(
+                applyAtmosphereToSurface(
+                    worldVertex,
+                    rtcPos,
+                    normal,
+                    cameraPosition,
+                    rayOrigin,
+                    rayDirection,
+                    sunPos,
+                    baseColor.rgb * (lightWeighting.rgb + projectorLight),
+                    specularWeighting
+                ),
+                projectorDecal
+            ),
             baseColor.a
         );
     }

@@ -7,7 +7,7 @@ export const RGB_ENCODING_TERRARIUM = 1;
 
 /** Segment grid sizes by zoom of the elevation terrains. */
 export const TERRAIN_GRID_SIZE_BY_ZOOM = [
-    64, 32, 16, 8, 8, 8, 16, 16, 16, 32, 32, 32, 32, 32, 32, 64, 64, 64, 32, 32, 16, 8
+    64, 32, 16, 8, 8, 8, 16, 16, 16, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 32, 16, 8
 ];
 
 /** Writes a row of pixel heights, NaN for no data pixels. */
@@ -56,7 +56,9 @@ export function getVertexGridCells(size: number): number {
 
 /**
  * Returns subdivision levels of the image tile. Native zoom levels are not finer than the image pixels,
- * finer data comes with their own tiles. Levels above the native zooms go down to the vertex grid.
+ * finer data comes with their own tiles. The maxNativeZoom tile of an image finer than the grid is not a level,
+ * it comes with its own image, and the levels above the native zooms are made of it. Levels above the native
+ * zooms go down to the vertex grid.
  * @param {number} size - Image size.
  * @param {number} gridSize - Tile grid size.
  * @param {number} tileZoom - Image tile zoom.
@@ -71,15 +73,13 @@ export function getSubdivisionLevels(
     maxZoom: number,
     maxNativeZoom: number
 ): number {
-    let pixelCells = getGridCells(size),
-        vertexCells = getVertexGridCells(size),
+    let isNative = tileZoom < maxNativeZoom,
+        cells = isNative ? getGridCells(size) : getVertexGridCells(size),
+        lastZoom = isNative ? Math.min(maxZoom, maxNativeZoom - 1) : maxZoom,
         levels = 0;
 
-    for (let k = 1; tileZoom + k <= maxZoom; k++) {
-        if ((tileZoom + k > maxNativeZoom ? vertexCells : pixelCells) >> k < gridSize) {
-            break;
-        }
-        levels = k;
+    while (tileZoom + levels < lastZoom && cells >> (levels + 1) >= gridSize) {
+        levels++;
     }
 
     return levels;
@@ -806,4 +806,46 @@ export function createHeightsLevels(
     }
 
     return out;
+}
+
+/**
+ * Returns the lower median of the first n values, partially reorders them.
+ * @param {Float64Array | Float32Array | number[]} values - Values, reordered in place.
+ * @param {number} [n] - Number of the values.
+ * @returns {number} - NaN for no values.
+ */
+export function getMedian(values: Float64Array | Float32Array | number[], n: number = values.length): number {
+    if (n <= 0) return NaN;
+
+    let k = (n - 1) >> 1,
+        lo = 0,
+        hi = n - 1;
+
+    while (lo < hi) {
+        let a = values[lo],
+            b = values[(lo + hi) >> 1],
+            c = values[hi];
+        let pivot = a < b ? (b < c ? b : a < c ? c : a) : a < c ? a : b < c ? c : b;
+
+        let i = lo,
+            j = hi;
+        while (i <= j) {
+            while ((a = values[i]) < pivot) i++;
+            while ((b = values[j]) > pivot) j--;
+            if (i <= j) {
+                values[i++] = b;
+                values[j--] = a;
+            }
+        }
+
+        if (k <= j) {
+            hi = j;
+        } else if (k >= i) {
+            lo = i;
+        } else {
+            break;
+        }
+    }
+
+    return values[k];
 }

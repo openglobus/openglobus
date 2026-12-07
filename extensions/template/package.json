@@ -1,0 +1,31 @@
+{
+    "name": "og-extension-template",
+    "version": "1.0.0",
+    "description": "Hello world extension for openglobus",
+    "type": "module",
+    "license": "Apache-2.0",
+    "keywords": [
+        "openglobus-extension"
+    ],
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        }
+    },
+    "files": [
+        "dist/"
+    ],
+    "sideEffects": false,
+    "scripts": {
+        "build": "vite build && tsc --emitDeclarationOnly"
+    },
+    "peerDependencies": {
+        "@openglobus/og": "^1.0.0-rc.48"
+    },
+    "devDependencies": {
+        "@openglobus/og": "file:../..",
+        "typescript": "^5.8.3",
+        "vite": "^8.3.5"
+    }
+}

@@ -1,3 +1,4 @@
+import { pow2i } from "../../math";
 import * as mercator from "../../mercator";
 import { Extent } from "../../Extent";
 import { Node } from "../Node";
@@ -39,7 +40,7 @@ export class EarthQuadTreeStrategy extends QuadTreeStrategy {
     }
 
     public override collectVisibleNode(node: Node) {
-        let tg = node.segment._tileGroup;
+        let tg = node.segment.tileGroup;
         if (tg === TILEGROUP_NORTH) {
             this._visibleNodesNorth[node.nodeId] = node;
         } else if (tg === TILEGROUP_SOUTH) {
@@ -63,18 +64,38 @@ export class EarthQuadTreeStrategy extends QuadTreeStrategy {
     }
 
     public override init(camera: PlanetCamera) {
-        this._quadTreeList = [
-            new Node(
-                Segment,
-                this,
-                0,
-                null,
-                0,
-                Extent.createFromArray([-20037508.34, -20037508.34, 20037508.34, 20037508.34])
-            ),
-            new Node(SegmentLonLat, this, 0, null, 0, Extent.createFromArray([-180, mercator.MAX_LAT, 180, 90])),
-            new Node(SegmentLonLat, this, 0, null, 0, Extent.createFromArray([-180, -90, 180, mercator.MIN_LAT]))
-        ];
+        const merc = new Node(
+            Segment,
+            this,
+            0,
+            null,
+            0,
+            Extent.createFromArray([-20037508.34, -20037508.34, 20037508.34, 20037508.34])
+        );
+
+        const north = new Node(
+            SegmentLonLat,
+            this,
+            0,
+            null,
+            0,
+            Extent.createFromArray([-180, mercator.MAX_LAT, 180, 90])
+        );
+
+        const south = new Node(
+            SegmentLonLat,
+            this,
+            0,
+            null,
+            0,
+            Extent.createFromArray([-180, -90, 180, mercator.MIN_LAT])
+        );
+
+        merc.rootNeighbors = [north, merc, south, merc];
+        north.rootNeighbors = [null, north, merc, north];
+        south.rootNeighbors = [merc, south, null, south];
+
+        this._quadTreeList = [merc, north, south];
 
         super.init(camera);
     }
@@ -84,7 +105,7 @@ export class EarthQuadTreeStrategy extends QuadTreeStrategy {
             z = zoom,
             x: number,
             y: number,
-            pz = 1 << z; /*Math.pow(2, z)*/
+            pz = pow2i(z);
 
         if (tileGroup === TILEGROUP_NORTH) {
             x = getTileCellIndex(lonLat.lon, 360 / pz, -180);

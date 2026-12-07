@@ -42,9 +42,9 @@ __globus__.planet.layers[1].setHeight(100000);
 
 globe.planet.addControls([
     new control.TimelineControl(),
-    new control.LayerSwitcher(),
-    new control.Lighting()
+    new control.LayerSwitcher()
 ]);
+globe.extensions.load("https://cdn.jsdelivr.net/npm/@openglobus/ext-lighting/dist/index.js");
 
 let handler = globe.renderer.handler;
 

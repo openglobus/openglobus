@@ -16,6 +16,7 @@ export interface IBaseBillboardParams {
     alignedAxis?: NumberArray3 | Vec3;
     offset?: NumberArray2 | Vec2;
     visibility?: boolean;
+    scale?: number | null;
 }
 
 /**
@@ -28,6 +29,7 @@ export interface IBaseBillboardParams {
  * @param {Vec3|Array.<number>} [options.alignedAxis] - Billboard aligned vector.
  * @param {Vec2|Array.<number>} [options.offset] - Billboard center screen offset.
  * @param {boolean} [options.visibility] - Visibility.
+ * @param {number} [options.scale] - Screen scale. Doesn't affect the offset.
  */
 class BaseBillboard {
     static __counter__: number = 0;
@@ -71,6 +73,13 @@ class BaseBillboard {
      * @type {Vec2}
      */
     public _offset: Vec2;
+
+    /**
+     * Screen scale.
+     * @protected
+     * @type {number}
+     */
+    protected _scale: number;
 
     /**
      * Billboard visibility.
@@ -128,6 +137,8 @@ class BaseBillboard {
 
         this._offset = utils.createVec2(options.offset);
 
+        this._scale = options.scale ?? 1.0;
+
         this._visibility = options.visibility != undefined ? options.visibility : true;
 
         this._entity = null;
@@ -155,7 +166,7 @@ class BaseBillboard {
         this._position.x = x;
         this._position.y = y;
         this._position.z = z;
-        Vec3.doubleToTwoFloats(this._position, this._positionHigh, this._positionLow);
+        this._setRTCPosition();
         if (this._isReady && this._handler) {
             this._handler.setPositionArr(this._handlerIndex, this._positionHigh, this._positionLow);
         } else if (this._lockId !== LOCK_FREE) {
@@ -175,11 +186,34 @@ class BaseBillboard {
         this._position.x = position.x;
         this._position.y = position.y;
         this._position.z = position.z;
-        Vec3.doubleToTwoFloats(position, this._positionHigh, this._positionLow);
+        this._setRTCPosition();
         if (this._isReady && this._handler) {
             this._handler.setPositionArr(this._handlerIndex, this._positionHigh, this._positionLow);
         } else if (this._lockId !== LOCK_FREE) {
             this._lockId = LOCK_UPDATE;
+        }
+    }
+
+    /**
+     * Splits the position relative to the handler center into the high and low parts.
+     * @public
+     */
+    public _setRTCPosition() {
+        if (this._handler) {
+            this._handler.getRTCPosition(this._position, this._positionHigh, this._positionLow);
+        } else {
+            Vec3.doubleToTwoFloats(this._position, this._positionHigh, this._positionLow);
+        }
+    }
+
+    /**
+     * Updates the position relative to the handler center, when the center is changed.
+     * @public
+     */
+    public updateRTCPosition() {
+        this._setRTCPosition();
+        if (this._isReady && this._handler) {
+            this._handler.setPositionArr(this._handlerIndex, this._positionHigh, this._positionLow);
         }
     }
 
@@ -265,6 +299,15 @@ class BaseBillboard {
                 this._lockId = LOCK_UPDATE;
             }
         }
+    }
+
+    /**
+     * Returns billboard opacity, the color alpha value.
+     * @public
+     * @returns {number}
+     */
+    public getOpacity(): number {
+        return this._color.w;
     }
 
     /**
@@ -398,6 +441,27 @@ class BaseBillboard {
             this._lockId = LOCK_UPDATE;
         }
     }
+
+    /**
+     * Sets screen scale. Size getters and the offset stay the same.
+     * @public
+     * @param {number} scale - Scale.
+     */
+    public setScale(scale: number) {
+        this._scale = scale;
+        this._updateSize();
+    }
+
+    /**
+     * Returns screen scale.
+     * @public
+     * @returns {number}
+     */
+    public getScale(): number {
+        return this._scale;
+    }
+
+    protected _updateSize() {}
 
     public serializeWorkerData(workerId: number): Float32Array | null {
         if (this._handler) {

@@ -1,9 +1,10 @@
 import * as mercator from "../../mercator";
-import * as quadTree from "../../quadTree/quadTree";
+import { RADIANS } from "../../math";
+import { isCubeProj } from "../../proj/cube";
 import { Extent } from "../../Extent";
 import { Handler } from "../../webgl/Handler";
 import type { WebGLBufferExt } from "../../webgl/Handler";
-import { doubleToTwoFloatsV2 } from "../../math/coder";
+import { doubleToTwoFloatsV2 } from "../../math/doubleToTwoFloats";
 import { Vector } from "../../layer/Vector";
 import { Vec2 } from "../../math/Vec2";
 import type { NumberArray2 } from "../../math/Vec2";
@@ -21,7 +22,27 @@ import type {
 
 import { GeometryTypeEnum } from "./Geometry";
 
-import { earcut, flatten } from "../../utils/earcut";
+import earcut, { flatten } from "earcut";
+import { concatArrays } from "../../utils/shared";
+import { triangulateOnGrid } from "./triangulateOnGrid";
+
+type GeometryOffsetKey =
+    | "_polyVerticesHandlerIndex"
+    | "_polyIndexesHandlerIndex"
+    | "_lineVerticesHandlerIndex"
+    | "_lineOrdersHandlerIndex"
+    | "_lineColorsHandlerIndex"
+    | "_lineThicknessHandlerIndex"
+    | "_lineIndexesHandlerIndex";
+
+type GeometryLengthKey =
+    | "_polyVerticesLength"
+    | "_polyIndexesLength"
+    | "_lineVerticesLength"
+    | "_lineOrdersLength"
+    | "_lineColorsLength"
+    | "_lineThicknessLength"
+    | "_lineIndexesLength";
 
 const POLYVERTICES_BUFFER = 0;
 const POLYINDEXES_BUFFER = 1;
@@ -65,6 +86,111 @@ let tempHigh = new Vec2(),
     tempLow = new Vec2(),
     tempHighLow = new Vec2();
 
+// A direction is a unit vector, its high floats are the values and the low ones are what is left of them
+function pushDirection(x: number, y: number, z: number, copies: number, outHigh: number[], outLow: number[]) {
+    const hx = Math.fround(x),
+        hy = Math.fround(y),
+        hz = Math.fround(z),
+        lx = Math.fround(x - hx),
+        ly = Math.fround(y - hy),
+        lz = Math.fround(z - hz);
+
+    for (let i = 0; i < copies; i++) {
+        outHigh.push(hx, hy, hz);
+        outLow.push(lx, ly, lz);
+    }
+}
+
+// The surface normal of the ellipsoid at the geodetic point
+function toDirection(p: CoordinatesType, out: number[]) {
+    const lon = p[0] * RADIANS,
+        lat = p[1] * RADIANS,
+        c = Math.cos(lat);
+    out[0] = c * Math.cos(lon);
+    out[1] = c * Math.sin(lon);
+    out[2] = Math.sin(lat);
+    return out;
+}
+
+const _d0 = [0, 0, 0],
+    _d1 = [0, 0, 0];
+
+/**
+ * Longest segment of a line or a polygon edge on the cube, in degrees.
+ */
+export const DENSIFY_STEP = 1.0;
+
+/**
+ * Returns the path with points between the ones further apart than the step in longitude or latitude, the closed path
+ * gets them on the edge from its last point to the first one too.
+ * @param {Array.<CoordinatesType>} path - Geodetic points.
+ * @param {boolean} isClosed - The last point goes back to the first one.
+ * @param {number} [step] - Longest segment in degrees.
+ * @returns {Array.<CoordinatesType>} -
+ */
+export function densifyPath(
+    path: CoordinatesType[],
+    isClosed: boolean,
+    step: number = DENSIFY_STEP
+): CoordinatesType[] {
+    const out: CoordinatesType[] = [];
+    const n = path.length;
+
+    for (let i = 0; i < n; i++) {
+        const a = path[i];
+        out.push(a);
+
+        const b = i < n - 1 ? path[i + 1] : isClosed && n > 2 ? path[0] : null;
+        if (!b) continue;
+
+        const k = Math.ceil(Math.max(Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1])) / step);
+
+        for (let j = 1; j < k; j++) {
+            const t = j / k,
+                lon = a[0] + (b[0] - a[0]) * t,
+                lat = a[1] + (b[1] - a[1]) * t;
+
+            out.push(a.length > 2 && b.length > 2 ? [lon, lat, a[2]! + (b[2]! - a[2]!) * t] : [lon, lat]);
+        }
+    }
+
+    return out;
+}
+
+/**
+ * Returns the path without the points equal to the point before them, a closed path also without its last points
+ * equal to the first one, as a GeoJSON ring has it. A segment of no length has no direction, so a line can't join
+ * the segments around it.
+ * @param {Array.<CoordinatesType>} path - Geodetic points.
+ * @param {boolean} isClosed - The last point goes back to the first one.
+ * @returns {Array.<CoordinatesType>} -
+ */
+export function removeRepeatedPoints(path: CoordinatesType[], isClosed: boolean): CoordinatesType[] {
+    const out: CoordinatesType[] = [];
+
+    for (const p of path) {
+        const q = out[out.length - 1];
+        if (!q || p[0] !== q[0] || p[1] !== q[1]) {
+            out.push(p);
+        }
+    }
+
+    if (isClosed) {
+        while (out.length > 1 && out[out.length - 1][0] === out[0][0] && out[out.length - 1][1] === out[0][1]) {
+            out.pop();
+        }
+    }
+
+    return out;
+}
+
+// Appends the Web Mercator coordinates of the points from the index
+function pushMercator(points: CoordinatesType[], from: number, out: number[]) {
+    for (let i = from; i < points.length; i++) {
+        out.push(mercator.forward_lon(points[i][0]), mercator.forward_lat(points[i][1]));
+    }
+}
+
 class GeometryHandler {
     static __counter__: number = 0;
 
@@ -85,6 +211,8 @@ class GeometryHandler {
     // Polygon arrays
     protected _polyVerticesHighMerc: number[];
     protected _polyVerticesLowMerc: number[];
+    protected _polyDirectionsHigh: number[];
+    protected _polyDirectionsLow: number[];
     protected _polyColors: number[];
     protected _polyPickingColors: number[];
     protected _polyIndexes: number[];
@@ -92,6 +220,8 @@ class GeometryHandler {
     // Line arrays
     protected _lineVerticesHighMerc: number[];
     protected _lineVerticesLowMerc: number[];
+    protected _lineDirectionsHigh: number[];
+    protected _lineDirectionsLow: number[];
     protected _lineOrders: number[];
     protected _lineIndexes: number[];
     protected _lineColors: number[];
@@ -103,12 +233,16 @@ class GeometryHandler {
     // Buffers
     public _polyVerticesHighBufferMerc: WebGLBufferExt | null;
     public _polyVerticesLowBufferMerc: WebGLBufferExt | null;
+    public _polyDirectionsHighBuffer: WebGLBufferExt | null;
+    public _polyDirectionsLowBuffer: WebGLBufferExt | null;
     public _polyColorsBuffer: WebGLBufferExt | null;
     public _polyPickingColorsBuffer: WebGLBufferExt | null;
     public _polyIndexesBuffer: WebGLBufferExt | null;
 
     public _lineVerticesHighBufferMerc: WebGLBufferExt | null;
     public _lineVerticesLowBufferMerc: WebGLBufferExt | null;
+    public _lineDirectionsHighBuffer: WebGLBufferExt | null;
+    public _lineDirectionsLowBuffer: WebGLBufferExt | null;
     public _lineColorsBuffer: WebGLBufferExt | null;
     public _linePickingColorsBuffer: WebGLBufferExt | null;
     public _lineThicknessBuffer: WebGLBufferExt | null;
@@ -120,6 +254,11 @@ class GeometryHandler {
     protected _buffersUpdateCallbacks: Function[];
 
     protected _changedBuffers: boolean[];
+
+    /**
+     * The planet is a cube
+     */
+    public _isCube: boolean;
 
     constructor(layer: Vector) {
         this.__id = GeometryHandler.__counter__++;
@@ -139,6 +278,8 @@ class GeometryHandler {
         // Polygon arrays
         this._polyVerticesHighMerc = [];
         this._polyVerticesLowMerc = [];
+        this._polyDirectionsHigh = [];
+        this._polyDirectionsLow = [];
         this._polyColors = [];
         this._polyPickingColors = [];
         this._polyIndexes = [];
@@ -146,6 +287,8 @@ class GeometryHandler {
         // Line arrays
         this._lineVerticesHighMerc = [];
         this._lineVerticesLowMerc = [];
+        this._lineDirectionsHigh = [];
+        this._lineDirectionsLow = [];
         this._lineOrders = [];
         this._lineIndexes = [];
         this._lineColors = [];
@@ -157,12 +300,16 @@ class GeometryHandler {
         // Buffers
         this._polyVerticesHighBufferMerc = null;
         this._polyVerticesLowBufferMerc = null;
+        this._polyDirectionsHighBuffer = null;
+        this._polyDirectionsLowBuffer = null;
         this._polyColorsBuffer = null;
         this._polyPickingColorsBuffer = null;
         this._polyIndexesBuffer = null;
 
         this._lineVerticesHighBufferMerc = null;
         this._lineVerticesLowBufferMerc = null;
+        this._lineDirectionsHighBuffer = null;
+        this._lineDirectionsLowBuffer = null;
         this._lineColorsBuffer = null;
         this._linePickingColorsBuffer = null;
         this._lineThicknessBuffer = null;
@@ -186,6 +333,69 @@ class GeometryHandler {
         this._buffersUpdateCallbacks[LINEPICKINGCOLORS_BUFFER] = this.createLinePickingColorsBuffer;
 
         this._changedBuffers = new Array(this._buffersUpdateCallbacks.length);
+
+        this._isCube = false;
+    }
+
+    /**
+     * Appends the directions of the line vertices in the order of appendLineData: each point of a path four times,
+     * after the point before the first one and before the point after the last one.
+     */
+    static appendLineDirections(
+        pathArr: CoordinatesType[][],
+        isClosed: boolean,
+        outHigh: number[],
+        outLow: number[],
+        outHigh2: number[],
+        outLow2: number[]
+    ) {
+        const push = (x: number, y: number, z: number) => {
+            pushDirection(x, y, z, 4, outHigh, outLow);
+            pushDirection(x, y, z, 4, outHigh2, outLow2);
+        };
+
+        for (let j = 0; j < pathArr.length; j++) {
+            const path = pathArr[j];
+
+            if (path.length === 0) {
+                continue;
+            }
+
+            const n = path.length;
+
+            if (isClosed) {
+                toDirection(path[n - 1], _d0);
+                push(_d0[0], _d0[1], _d0[2]);
+            } else {
+                toDirection(path[0], _d0);
+                toDirection(path[1] || path[0], _d1);
+                push(2 * _d0[0] - _d1[0], 2 * _d0[1] - _d1[1], 2 * _d0[2] - _d1[2]);
+            }
+
+            for (let i = 0; i < n; i++) {
+                toDirection(path[i], _d0);
+                push(_d0[0], _d0[1], _d0[2]);
+            }
+
+            if (isClosed) {
+                toDirection(path[0], _d0);
+                push(_d0[0], _d0[1], _d0[2]);
+            } else {
+                toDirection(path[n - 1], _d0);
+                toDirection(path[n - 2] || path[n - 1], _d1);
+                push(2 * _d0[0] - _d1[0], 2 * _d0[1] - _d1[1], 2 * _d0[2] - _d1[2]);
+            }
+        }
+    }
+
+    // The directions of the polygon vertices, the rings one after another as flatten() puts them
+    static appendPolygonDirections(rings: CoordinatesType[][], outHigh: number[], outLow: number[]) {
+        for (let j = 0; j < rings.length; j++) {
+            for (let k = 0; k < rings[j].length; k++) {
+                toDirection(rings[j][k], _d0);
+                pushDirection(_d0[0], _d0[1], _d0[2], 1, outHigh, outLow);
+            }
+        }
     }
 
     static appendLineData(
@@ -208,14 +418,10 @@ class GeometryHandler {
         outVerticesHigh2: number[],
         outVerticesLow2: number[]
     ) {
-        var index = 0;
-
-        if (outIndexes.length > 0) {
-            index = outIndexes[outIndexes.length - 5] + 9;
-            outIndexes.push(index, index);
-        } else {
-            outIndexes.push(0, 0);
-        }
+        // Index of the first vertex appended below. After bringToFront() the last
+        // index entries belong to another geometry, so they can't be used for this.
+        var index = outVerticesHigh.length * 0.5;
+        outIndexes.push(index, index);
 
         var t = thickness,
             c = [color.x, color.y, color.z, color.w],
@@ -564,6 +770,7 @@ class GeometryHandler {
 
     public assignHandler(handler: Handler) {
         this._handler = handler;
+        this._isCube = isCubeProj(this._layer._planet!.quadTreeStrategy.projection);
         this.refresh();
         if (handler.isInitialized()) {
             this.update();
@@ -589,10 +796,21 @@ class GeometryHandler {
             geometry._polyVerticesLowMerc = [];
             geometry._lineVerticesHighMerc = [];
             geometry._lineVerticesLowMerc = [];
+            geometry._polyDirectionsHigh = [];
+            geometry._polyDirectionsLow = [];
+            geometry._lineDirectionsHigh = [];
+            geometry._lineDirectionsLow = [];
+
+            const isCube = this._isCube;
 
             if ((geometry._coordinates as IPolygonCoordinates)[0].length) {
                 if (geometry.type === GeometryTypeEnum.POLYGON) {
-                    let coordinates = geometry._coordinates as IPolygonCoordinates;
+                    let coordinates = (geometry._coordinates as IPolygonCoordinates).map((ring) =>
+                        removeRepeatedPoints(ring, true)
+                    );
+                    if (isCube) {
+                        coordinates = coordinates.map((ring) => densifyPath(ring, true));
+                    }
                     let ci: IPolygonCoordinates = [];
                     for (let j = 0; j < coordinates.length; j++) {
                         ci[j] = [];
@@ -605,7 +823,15 @@ class GeometryHandler {
                     }
 
                     let data = flatten(ci);
-                    let indexes: number[] = earcut(data.vertices, data.holes, 2);
+                    let indexes: number[];
+                    let points: CoordinatesType[] = [];
+
+                    if (isCube) {
+                        ({ points, indexes } = triangulateOnGrid(coordinates, DENSIFY_STEP));
+                        pushMercator(points, data.vertices.length * 0.5, data.vertices);
+                    } else {
+                        indexes = earcut(data.vertices, data.holes, 2);
+                    }
 
                     geometry._polyVerticesHandlerIndex = this._polyVerticesHighMerc.length;
                     geometry._polyIndexesHandlerIndex = this._polyIndexes.length;
@@ -633,8 +859,18 @@ class GeometryHandler {
                     geometry._polyVerticesHighMerc = verticesHigh;
                     geometry._polyVerticesLowMerc = verticesLow;
 
-                    this._polyVerticesHighMerc.push.apply(this._polyVerticesHighMerc, verticesHigh);
-                    this._polyVerticesLowMerc.push.apply(this._polyVerticesLowMerc, verticesLow);
+                    concatArrays(this._polyVerticesHighMerc, verticesHigh);
+                    concatArrays(this._polyVerticesLowMerc, verticesLow);
+
+                    if (isCube) {
+                        GeometryHandler.appendPolygonDirections(
+                            [points],
+                            geometry._polyDirectionsHigh,
+                            geometry._polyDirectionsLow
+                        );
+                        concatArrays(this._polyDirectionsHigh, geometry._polyDirectionsHigh);
+                        concatArrays(this._polyDirectionsLow, geometry._polyDirectionsLow);
+                    }
 
                     geometry._polyVerticesLength = data.vertices.length;
                     geometry._polyIndexesLength = indexes.length;
@@ -645,6 +881,17 @@ class GeometryHandler {
                     geometry._lineIndexesHandlerIndex = this._lineIndexes.length;
                     geometry._lineColorsHandlerIndex = this._lineColors.length;
                     geometry._lineThicknessHandlerIndex = this._lineThickness.length;
+
+                    if (isCube) {
+                        GeometryHandler.appendLineDirections(
+                            coordinates,
+                            true,
+                            this._lineDirectionsHigh,
+                            this._lineDirectionsLow,
+                            geometry._lineDirectionsHigh,
+                            geometry._lineDirectionsLow
+                        );
+                    }
 
                     GeometryHandler.appendLineData(
                         ci,
@@ -674,7 +921,12 @@ class GeometryHandler {
                     geometry._lineColorsLength = this._lineColors.length - geometry._lineColorsHandlerIndex;
                     geometry._lineThicknessLength = this._lineThickness.length - geometry._lineThicknessHandlerIndex;
                 } else if (geometry.type === GeometryTypeEnum.MULTIPOLYGON) {
-                    let coordinates = geometry._coordinates as IMultiPolygonCoordinates;
+                    let coordinates = (geometry._coordinates as IMultiPolygonCoordinates).map((polygon) =>
+                        polygon.map((ring) => removeRepeatedPoints(ring, true))
+                    );
+                    if (isCube) {
+                        coordinates = coordinates.map((polygon) => polygon.map((ring) => densifyPath(ring, true)));
+                    }
                     let vertices: number[] = [],
                         indexes: number[] = [];
 
@@ -695,13 +947,40 @@ class GeometryHandler {
                             }
                         }
                         let data = flatten(ci);
-                        let dataIndexes: number[] = earcut(data.vertices, data.holes, 2);
+                        let dataIndexes: number[];
+                        let points: CoordinatesType[] = [];
+
+                        if (isCube) {
+                            ({ points, indexes: dataIndexes } = triangulateOnGrid(cci, DENSIFY_STEP));
+                            pushMercator(points, data.vertices.length * 0.5, data.vertices);
+                        } else {
+                            dataIndexes = earcut(data.vertices, data.holes, 2);
+                        }
 
                         for (let j = 0; j < dataIndexes.length; j++) {
                             indexes.push(dataIndexes[j] + vertices.length * 0.5);
                         }
 
-                        vertices.push.apply(vertices, data.vertices);
+                        concatArrays(vertices, data.vertices);
+
+                        if (isCube) {
+                            GeometryHandler.appendLineDirections(
+                                cci,
+                                true,
+                                this._lineDirectionsHigh,
+                                this._lineDirectionsLow,
+                                geometry._lineDirectionsHigh,
+                                geometry._lineDirectionsLow
+                            );
+                        }
+
+                        if (isCube) {
+                            GeometryHandler.appendPolygonDirections(
+                                [points],
+                                geometry._polyDirectionsHigh,
+                                geometry._polyDirectionsLow
+                            );
+                        }
 
                         GeometryHandler.appendLineData(
                             ci,
@@ -751,8 +1030,13 @@ class GeometryHandler {
                     geometry._polyVerticesHighMerc = verticesHigh;
                     geometry._polyVerticesLowMerc = verticesLow;
 
-                    this._polyVerticesHighMerc.push.apply(this._polyVerticesHighMerc, verticesHigh);
-                    this._polyVerticesLowMerc.push.apply(this._polyVerticesLowMerc, verticesLow);
+                    concatArrays(this._polyVerticesHighMerc, verticesHigh);
+                    concatArrays(this._polyVerticesLowMerc, verticesLow);
+
+                    if (isCube) {
+                        concatArrays(this._polyDirectionsHigh, geometry._polyDirectionsHigh);
+                        concatArrays(this._polyDirectionsLow, geometry._polyDirectionsLow);
+                    }
 
                     geometry._polyVerticesLength = vertices.length;
                     geometry._polyIndexesLength = indexes.length;
@@ -764,7 +1048,10 @@ class GeometryHandler {
                     geometry._lineColorsLength = this._lineColors.length - geometry._lineColorsHandlerIndex;
                     geometry._lineThicknessLength = this._lineThickness.length - geometry._lineThicknessHandlerIndex;
                 } else if (geometry.type === GeometryTypeEnum.LINESTRING) {
-                    let coordinates: ILineStringCoordinates = geometry._coordinates as ILineStringCoordinates;
+                    let coordinates = removeRepeatedPoints(geometry._coordinates as ILineStringCoordinates, false);
+                    if (isCube) {
+                        coordinates = densifyPath(coordinates, false);
+                    }
                     let ci = new Array(coordinates.length);
                     for (let j = 0; j < coordinates.length; j++) {
                         ci[j] = [mercator.forward_lon(coordinates[j][0]), mercator.forward_lat(coordinates[j][1])];
@@ -776,6 +1063,17 @@ class GeometryHandler {
                     geometry._lineIndexesHandlerIndex = this._lineIndexes.length;
                     geometry._lineColorsHandlerIndex = this._lineColors.length;
                     geometry._lineThicknessHandlerIndex = this._lineThickness.length;
+
+                    if (isCube) {
+                        GeometryHandler.appendLineDirections(
+                            [coordinates],
+                            false,
+                            this._lineDirectionsHigh,
+                            this._lineDirectionsLow,
+                            geometry._lineDirectionsHigh,
+                            geometry._lineDirectionsLow
+                        );
+                    }
 
                     GeometryHandler.appendLineData(
                         [ci],
@@ -805,7 +1103,12 @@ class GeometryHandler {
                     geometry._lineColorsLength = this._lineColors.length - geometry._lineColorsHandlerIndex;
                     geometry._lineThicknessLength = this._lineThickness.length - geometry._lineThicknessHandlerIndex;
                 } else if (geometry.type === GeometryTypeEnum.MULTILINESTRING) {
-                    let coordinates = geometry._coordinates as IMultiLineStringCoordinates;
+                    let coordinates = (geometry._coordinates as IMultiLineStringCoordinates).map((line) =>
+                        removeRepeatedPoints(line, false)
+                    );
+                    if (isCube) {
+                        coordinates = coordinates.map((line) => densifyPath(line, false));
+                    }
                     let ci: IMultiLineStringCoordinates = [];
                     for (let j = 0; j < coordinates.length; j++) {
                         ci[j] = [];
@@ -823,6 +1126,17 @@ class GeometryHandler {
                     geometry._lineIndexesHandlerIndex = this._lineIndexes.length;
                     geometry._lineColorsHandlerIndex = this._lineColors.length;
                     geometry._lineThicknessHandlerIndex = this._lineThickness.length;
+
+                    if (isCube) {
+                        GeometryHandler.appendLineDirections(
+                            coordinates,
+                            false,
+                            this._lineDirectionsHigh,
+                            this._lineDirectionsLow,
+                            geometry._lineDirectionsHigh,
+                            geometry._lineDirectionsLow
+                        );
+                    }
 
                     GeometryHandler.appendLineData(
                         ci,
@@ -863,91 +1177,318 @@ class GeometryHandler {
         }
     }
 
+    /**
+     * Removes one geometry. Works in any array order, including after bringToFront(): every range
+     * after the removed one in an array moves down, and every index past its vertices goes down
+     * by its vertex count. Nothing moves when its ranges are at the ends of the arrays.
+     * @public
+     * @param {Geometry} geometry - Geometry to remove; ignored if it belongs to another handler.
+     */
     public remove(geometry: Geometry) {
         const index = geometry._handlerIndex;
-        if (index !== -1) {
-            this._geometries.splice(index, 1);
-
-            // polygon
-            // this._polyVerticesLonLat.splice(geometry._polyVerticesHandlerIndex, geometry._polyVerticesLength);
-
-            this._polyVerticesHighMerc.splice(geometry._polyVerticesHandlerIndex, geometry._polyVerticesLength);
-            this._polyVerticesLowMerc.splice(geometry._polyVerticesHandlerIndex, geometry._polyVerticesLength);
-
-            this._polyColors.splice(geometry._polyVerticesHandlerIndex * 2, geometry._polyVerticesLength * 2);
-            this._polyPickingColors.splice(geometry._polyVerticesHandlerIndex * 2, geometry._polyVerticesLength * 2);
-            this._polyIndexes.splice(geometry._polyIndexesHandlerIndex, geometry._polyIndexesLength);
-
-            let di = geometry._polyVerticesLength * 0.5;
-            for (let i = geometry._polyIndexesHandlerIndex; i < this._polyIndexes.length; i++) {
-                this._polyIndexes[i] -= di;
-            }
-
-            // line
-            // this._lineVerticesLonLat.splice(geometry._lineVerticesHandlerIndex, geometry._lineVerticesLength);
-
-            this._lineVerticesHighMerc.splice(geometry._lineVerticesHandlerIndex, geometry._lineVerticesLength);
-            this._lineVerticesLowMerc.splice(geometry._lineVerticesHandlerIndex, geometry._lineVerticesLength);
-
-            this._lineOrders.splice(geometry._lineOrdersHandlerIndex, geometry._lineOrdersLength);
-            this._lineColors.splice(geometry._lineColorsHandlerIndex, geometry._lineColorsLength);
-            this._linePickingColors.splice(geometry._lineColorsHandlerIndex, geometry._lineColorsLength);
-            this._lineStrokeColors.splice(geometry._lineColorsHandlerIndex, geometry._lineColorsLength);
-            this._lineThickness.splice(geometry._lineThicknessHandlerIndex, geometry._lineThicknessLength);
-            this._lineStrokes.splice(geometry._lineThicknessHandlerIndex, geometry._lineThicknessLength);
-            this._lineIndexes.splice(geometry._lineIndexesHandlerIndex, geometry._lineIndexesLength);
-
-            di = geometry._lineVerticesLength * 0.5;
-            for (let i = geometry._lineIndexesHandlerIndex; i < this._lineIndexes.length; i++) {
-                this._lineIndexes[i] -= di;
-            }
-
-            // reindex
-            let g = this._geometries;
-            for (let i = index; i < g.length; i++) {
-                let gi = g[i];
-
-                gi._handlerIndex = i;
-                gi._polyVerticesHandlerIndex -= geometry._polyVerticesLength;
-                gi._polyIndexesHandlerIndex -= geometry._polyIndexesLength;
-
-                gi._lineVerticesHandlerIndex -= geometry._lineVerticesLength;
-                gi._lineOrdersHandlerIndex -= geometry._lineOrdersLength;
-                gi._lineColorsHandlerIndex -= geometry._lineColorsLength;
-                gi._lineThicknessHandlerIndex -= geometry._lineThicknessLength;
-                gi._lineIndexesHandlerIndex -= geometry._lineIndexesLength;
-            }
-
-            geometry._pickingReady = false;
-
-            geometry._handler = null;
-            geometry._handlerIndex = -1;
-
-            geometry._polyVerticesHighMerc = [];
-            geometry._polyVerticesLowMerc = [];
-            geometry._polyVerticesLength = -1;
-            geometry._polyIndexesLength = -1;
-            geometry._polyVerticesHandlerIndex = -1;
-            geometry._polyIndexesHandlerIndex = -1;
-
-            geometry._lineVerticesHighMerc = [];
-            geometry._lineVerticesLowMerc = [];
-            geometry._lineVerticesLength = -1;
-            geometry._lineOrdersLength = -1;
-            geometry._lineIndexesLength = -1;
-            geometry._lineColorsLength = -1;
-            geometry._lineThicknessLength = -1;
-            geometry._lineVerticesHandlerIndex = -1;
-            geometry._lineOrdersHandlerIndex = -1;
-            geometry._lineIndexesHandlerIndex = -1;
-            geometry._lineThicknessHandlerIndex = -1;
-            geometry._lineColorsHandlerIndex = -1;
-
-            !this._removeGeometryExtents[geometry.__id] && this._removeGeometryExtentArr.push(geometry.getExtent());
-            this._removeGeometryExtents[geometry.__id] = true;
-
-            this.refresh();
+        if (geometry._handler !== this || index === -1) {
+            return;
         }
+
+        const all = this._geometries;
+        all.splice(index, 1);
+        for (let i = index; i < all.length; i++) {
+            all[i]._handlerIndex = i;
+        }
+
+        // A length of -1 means the geometry has no data of that kind, e.g. a line string has no polygon.
+        const pv = geometry._polyVerticesHandlerIndex,
+            pvl = geometry._polyVerticesLength,
+            pi = geometry._polyIndexesHandlerIndex,
+            pil = geometry._polyIndexesLength,
+            lv = geometry._lineVerticesHandlerIndex,
+            lvl = geometry._lineVerticesLength,
+            lo = geometry._lineOrdersHandlerIndex,
+            lol = geometry._lineOrdersLength,
+            lc = geometry._lineColorsHandlerIndex,
+            lcl = geometry._lineColorsLength,
+            lt = geometry._lineThicknessHandlerIndex,
+            ltl = geometry._lineThicknessLength,
+            li = geometry._lineIndexesHandlerIndex,
+            lil = geometry._lineIndexesLength;
+
+        // Whether anything follows the removed range in its arrays
+        let shift = false;
+
+        if (pil > 0) {
+            shift ||= pi + pil < this._polyIndexes.length;
+            this._polyIndexes.splice(pi, pil);
+        }
+        if (pvl > 0) {
+            if (pv + pvl < this._polyVerticesHighMerc.length) {
+                shift = true;
+                const first = pv * 0.5,
+                    n = pvl * 0.5,
+                    a = this._polyIndexes;
+                for (let i = 0; i < a.length; i++) {
+                    if (a[i] >= first) a[i] -= n;
+                }
+            }
+            this._polyVerticesHighMerc.splice(pv, pvl);
+            this._polyVerticesLowMerc.splice(pv, pvl);
+            if (this._isCube) {
+                this._polyDirectionsHigh.splice(pv * 1.5, pvl * 1.5);
+                this._polyDirectionsLow.splice(pv * 1.5, pvl * 1.5);
+            }
+            this._polyColors.splice(pv * 2, pvl * 2);
+            this._polyPickingColors.splice(pv * 2, pvl * 2);
+        }
+
+        if (lil > 0) {
+            shift ||= li + lil < this._lineIndexes.length;
+            this._lineIndexes.splice(li, lil);
+        }
+        if (lvl > 0) {
+            if (lv + lvl < this._lineVerticesHighMerc.length) {
+                shift = true;
+                const first = lv * 0.5,
+                    n = lvl * 0.5,
+                    a = this._lineIndexes;
+                for (let i = 0; i < a.length; i++) {
+                    if (a[i] >= first) a[i] -= n;
+                }
+            }
+            this._lineVerticesHighMerc.splice(lv, lvl);
+            this._lineVerticesLowMerc.splice(lv, lvl);
+            if (this._isCube) {
+                this._lineDirectionsHigh.splice(lv * 1.5, lvl * 1.5);
+                this._lineDirectionsLow.splice(lv * 1.5, lvl * 1.5);
+            }
+        }
+        if (lol > 0) {
+            shift ||= lo + lol < this._lineOrders.length;
+            this._lineOrders.splice(lo, lol);
+        }
+        if (lcl > 0) {
+            shift ||= lc + lcl < this._lineColors.length;
+            this._lineColors.splice(lc, lcl);
+            this._linePickingColors.splice(lc, lcl);
+            this._lineStrokeColors.splice(lc, lcl);
+        }
+        if (ltl > 0) {
+            shift ||= lt + ltl < this._lineThickness.length;
+            this._lineThickness.splice(lt, ltl);
+            this._lineStrokes.splice(lt, ltl);
+        }
+
+        if (shift) {
+            // Offsets of -1 (no data of that kind) are never above a real offset.
+            for (let i = 0; i < all.length; i++) {
+                const g = all[i];
+                if (pvl > 0 && g._polyVerticesHandlerIndex > pv) g._polyVerticesHandlerIndex -= pvl;
+                if (pil > 0 && g._polyIndexesHandlerIndex > pi) g._polyIndexesHandlerIndex -= pil;
+                if (lvl > 0 && g._lineVerticesHandlerIndex > lv) g._lineVerticesHandlerIndex -= lvl;
+                if (lol > 0 && g._lineOrdersHandlerIndex > lo) g._lineOrdersHandlerIndex -= lol;
+                if (lcl > 0 && g._lineColorsHandlerIndex > lc) g._lineColorsHandlerIndex -= lcl;
+                if (ltl > 0 && g._lineThicknessHandlerIndex > lt) g._lineThicknessHandlerIndex -= ltl;
+                if (lil > 0 && g._lineIndexesHandlerIndex > li) g._lineIndexesHandlerIndex -= lil;
+            }
+        }
+
+        this._detachGeometry(geometry);
+
+        this.refresh();
+    }
+
+    /**
+     * Removes geometries with one compaction pass over the shared arrays.
+     * Works in any array order, including after bringToFront().
+     * @public
+     * @param {Geometry[]} geometries - Geometries to remove; others are ignored.
+     */
+    public removeGeometries(geometries: Geometry[]) {
+        const removed = new Set<Geometry>();
+        for (let i = 0; i < geometries.length; i++) {
+            const g = geometries[i];
+            if (g._handler === this && g._handlerIndex !== -1) {
+                removed.add(g);
+            }
+        }
+        if (!removed.size) return;
+
+        const all = this._geometries;
+
+        // Moves each kept geometry's range down to the write position. Ranges are visited in
+        // array order, which differs from the geometry list after bringToFront(). Arrays in one
+        // group share the geometry's offset field; scale is the number of values per offset unit.
+        // Index arrays also subtract how far their geometry's vertices moved.
+        // Returns how far each moved range went.
+        const compact = (
+            arrays: [number[], number][],
+            offsetKey: GeometryOffsetKey,
+            lengthKey: GeometryLengthKey,
+            verticesMoved?: Map<Geometry, number>
+        ) => {
+            const moved = new Map<Geometry, number>();
+
+            const ranges: Geometry[] = [];
+            let sorted = true;
+            for (let k = 0; k < all.length; k++) {
+                const g = all[k];
+
+                // The geometry has no data of this kind
+                if (g[lengthKey] < 0) {
+                    continue;
+                }
+
+                if (ranges.length && g[offsetKey] < ranges[ranges.length - 1][offsetKey]) {
+                    sorted = false;
+                }
+
+                ranges.push(g);
+            }
+
+            if (!ranges.length) {
+                return moved;
+            }
+
+            if (!sorted) {
+                ranges.sort((a, b) => a[offsetKey] - b[offsetKey]);
+            }
+
+            let write = ranges[0][offsetKey];
+            for (let k = 0; k < ranges.length; k++) {
+                const g = ranges[k];
+
+                if (removed.has(g)) continue;
+
+                const offset = g[offsetKey],
+                    length = g[lengthKey],
+                    shift = verticesMoved ? (verticesMoved.get(g) || 0) * 0.5 : 0;
+
+                if (offset !== write || shift) {
+                    for (const [a, scale] of arrays) {
+                        const from = offset * scale,
+                            to = write * scale,
+                            n = length * scale;
+
+                        for (let i = 0; i < n; i++) {
+                            a[to + i] = a[from + i] - shift;
+                        }
+                    }
+                    offset !== write && moved.set(g, offset - write);
+                }
+                g[offsetKey] = write;
+                write += length;
+            }
+
+            for (const [a, scale] of arrays) {
+                a.length = write * scale;
+            }
+
+            return moved;
+        };
+
+        const directions = (high: number[], low: number[]): [number[], number][] =>
+            this._isCube
+                ? [
+                      [high, 1.5],
+                      [low, 1.5]
+                  ]
+                : [];
+
+        const polyVerticesMoved = compact(
+            [
+                [this._polyVerticesHighMerc, 1],
+                [this._polyVerticesLowMerc, 1],
+                ...directions(this._polyDirectionsHigh, this._polyDirectionsLow),
+                [this._polyColors, 2],
+                [this._polyPickingColors, 2]
+            ],
+            "_polyVerticesHandlerIndex",
+            "_polyVerticesLength"
+        );
+        compact([[this._polyIndexes, 1]], "_polyIndexesHandlerIndex", "_polyIndexesLength", polyVerticesMoved);
+        const lineVerticesMoved = compact(
+            [
+                [this._lineVerticesHighMerc, 1],
+                [this._lineVerticesLowMerc, 1],
+                ...directions(this._lineDirectionsHigh, this._lineDirectionsLow)
+            ],
+            "_lineVerticesHandlerIndex",
+            "_lineVerticesLength"
+        );
+        compact([[this._lineOrders, 1]], "_lineOrdersHandlerIndex", "_lineOrdersLength");
+        compact(
+            [
+                [this._lineColors, 1],
+                [this._linePickingColors, 1],
+                [this._lineStrokeColors, 1]
+            ],
+            "_lineColorsHandlerIndex",
+            "_lineColorsLength"
+        );
+        compact(
+            [
+                [this._lineThickness, 1],
+                [this._lineStrokes, 1]
+            ],
+            "_lineThicknessHandlerIndex",
+            "_lineThicknessLength"
+        );
+        compact([[this._lineIndexes, 1]], "_lineIndexesHandlerIndex", "_lineIndexesLength", lineVerticesMoved);
+
+        // Nothing before the first removed geometry moves in the list.
+        let start = all.length;
+        for (const g of removed) {
+            start = Math.min(start, g._handlerIndex);
+        }
+
+        let j = start;
+        for (let k = start; k < all.length; k++) {
+            const g = all[k];
+            if (!removed.has(g)) {
+                g._handlerIndex = j;
+                all[j++] = g;
+            }
+        }
+
+        all.length = j;
+
+        for (const g of removed) {
+            this._detachGeometry(g);
+        }
+
+        this.refresh();
+    }
+
+    protected _detachGeometry(geometry: Geometry) {
+        geometry._pickingReady = false;
+
+        geometry._handler = null;
+        geometry._handlerIndex = -1;
+
+        geometry._polyVerticesHighMerc = [];
+        geometry._polyVerticesLowMerc = [];
+        geometry._polyDirectionsHigh = [];
+        geometry._polyDirectionsLow = [];
+        geometry._polyVerticesLength = -1;
+        geometry._polyIndexesLength = -1;
+        geometry._polyVerticesHandlerIndex = -1;
+        geometry._polyIndexesHandlerIndex = -1;
+
+        geometry._lineVerticesHighMerc = [];
+        geometry._lineVerticesLowMerc = [];
+        geometry._lineDirectionsHigh = [];
+        geometry._lineDirectionsLow = [];
+        geometry._lineVerticesLength = -1;
+        geometry._lineOrdersLength = -1;
+        geometry._lineIndexesLength = -1;
+        geometry._lineColorsLength = -1;
+        geometry._lineThicknessLength = -1;
+        geometry._lineVerticesHandlerIndex = -1;
+        geometry._lineOrdersHandlerIndex = -1;
+        geometry._lineIndexesHandlerIndex = -1;
+        geometry._lineThicknessHandlerIndex = -1;
+        geometry._lineColorsHandlerIndex = -1;
+
+        !this._removeGeometryExtents[geometry.__id] && this._removeGeometryExtentArr.push(geometry.getExtent());
+        this._removeGeometryExtents[geometry.__id] = true;
     }
 
     protected _refreshRecursevely(geometry: Geometry, treeNode: Node) {
@@ -959,7 +1500,7 @@ class GeometryHandler {
                     this._refreshRecursevely(geometry, ni);
                     let m = ni.segment.materials[lid];
                     if (m && m.isReady) {
-                        if (m.segment.node.getState() !== quadTree.RENDERING) {
+                        if (!m.segment.node.isRenderedOrFading()) {
                             m.layer.clearMaterial(m);
                         } else {
                             m.pickingReady = m.pickingReady && geometry._pickingReady;
@@ -984,11 +1525,14 @@ class GeometryHandler {
                     this._refreshRecursevelyExt(extent, ni);
                     let m = ni.segment.materials[lid];
                     if (m && m.isReady) {
-                        m.layer.clearMaterial(m);
-                        // m.pickingReady = false;
-                        // m.isReady = false;
-                        // m._updateTexture = m.texture;
-                        // m._updatePickingMask = m.pickingMask;
+                        if (!m.textureExists || !m.segment.node.isRenderedOrFading()) {
+                            m.layer.clearMaterial(m);
+                        } else {
+                            m.pickingReady = false;
+                            m.isReady = false;
+                            m._updateTexture = m.texture;
+                            m._updatePickingMask = m.pickingMask;
+                        }
                     }
                 }
             }
@@ -1079,6 +1623,18 @@ class GeometryHandler {
             b[ind + i] = geometry._lineVerticesLowMerc[i] * v;
         }
 
+        if (this._isCube) {
+            const hide = (to: number[], from: number[], index: number) => {
+                for (let i = 0; i < from.length; i++) {
+                    to[index + i] = from[i] * v;
+                }
+            };
+            hide(this._polyDirectionsHigh, geometry._polyDirectionsHigh, geometry._polyVerticesHandlerIndex * 1.5);
+            hide(this._polyDirectionsLow, geometry._polyDirectionsLow, geometry._polyVerticesHandlerIndex * 1.5);
+            hide(this._lineDirectionsHigh, geometry._lineDirectionsHigh, geometry._lineVerticesHandlerIndex * 1.5);
+            hide(this._lineDirectionsLow, geometry._lineDirectionsLow, geometry._lineVerticesHandlerIndex * 1.5);
+        }
+
         this._setChangedBuffer(POLYVERTICES_BUFFER);
         this._setChangedBuffer(LINEVERTICES_BUFFER);
 
@@ -1156,27 +1712,46 @@ class GeometryHandler {
     }
 
     public bringToFront(geometry: Geometry) {
-        let polyIndexes = this._polyIndexes.splice(geometry._polyIndexesHandlerIndex, geometry._polyIndexesLength);
-        let lineIndexes = this._lineIndexes.splice(geometry._lineIndexesHandlerIndex, geometry._lineIndexesLength);
+        // A length of -1 means the geometry has no data of that kind, e.g. a line string has no polygon.
+        const polyLength = geometry._polyIndexesLength,
+            lineLength = geometry._lineIndexesLength;
+
+        let polyIndexes =
+            polyLength >= 0 ? this._polyIndexes.splice(geometry._polyIndexesHandlerIndex, polyLength) : [];
+
+        let lineIndexes =
+            lineLength >= 0 ? this._lineIndexes.splice(geometry._lineIndexesHandlerIndex, lineLength) : [];
 
         this._geometries.splice(geometry._handlerIndex, 1);
 
         let g = this._geometries;
         for (let i = geometry._handlerIndex; i < g.length; i++) {
             let gi = g[i];
+
             gi._handlerIndex = i;
-            gi._polyIndexesHandlerIndex -= geometry._polyIndexesLength;
-            gi._lineIndexesHandlerIndex -= geometry._lineIndexesLength;
+
+            if (polyLength > 0 && gi._polyIndexesLength >= 0) {
+                gi._polyIndexesHandlerIndex -= polyLength;
+            }
+
+            if (lineLength > 0 && gi._lineIndexesLength >= 0) {
+                gi._lineIndexesHandlerIndex -= lineLength;
+            }
         }
 
-        geometry._polyIndexesHandlerIndex = this._polyIndexes.length;
-        geometry._lineIndexesHandlerIndex = this._lineIndexes.length;
+        if (polyLength >= 0) {
+            geometry._polyIndexesHandlerIndex = this._polyIndexes.length;
+        }
+
+        if (lineLength >= 0) {
+            geometry._lineIndexesHandlerIndex = this._lineIndexes.length;
+        }
 
         geometry._handlerIndex = this._geometries.length;
         this._geometries.push(geometry);
 
-        this._polyIndexes.push.apply(this._polyIndexes, polyIndexes);
-        this._lineIndexes.push.apply(this._lineIndexes, lineIndexes);
+        concatArrays(this._polyIndexes, polyIndexes);
+        concatArrays(this._lineIndexes, lineIndexes);
 
         this._setChangedBuffer(POLYINDEXES_BUFFER);
         this._setChangedBuffer(LINEINDEXES_BUFFER);
@@ -1200,6 +1775,21 @@ class GeometryHandler {
             2,
             this._polyVerticesLowMerc.length / 2
         );
+
+        if (this._isCube) {
+            h.gl!.deleteBuffer(this._polyDirectionsHighBuffer!);
+            h.gl!.deleteBuffer(this._polyDirectionsLowBuffer!);
+            this._polyDirectionsHighBuffer = h.createArrayBuffer(
+                new Float32Array(this._polyDirectionsHigh),
+                3,
+                this._polyDirectionsHigh.length / 3
+            );
+            this._polyDirectionsLowBuffer = h.createArrayBuffer(
+                new Float32Array(this._polyDirectionsLow),
+                3,
+                this._polyDirectionsLow.length / 3
+            );
+        }
     }
 
     public createPolyIndexesBuffer() {
@@ -1247,6 +1837,21 @@ class GeometryHandler {
             2,
             this._lineVerticesLowMerc.length / 2
         );
+
+        if (this._isCube) {
+            h.gl!.deleteBuffer(this._lineDirectionsHighBuffer!);
+            h.gl!.deleteBuffer(this._lineDirectionsLowBuffer!);
+            this._lineDirectionsHighBuffer = h.createArrayBuffer(
+                new Float32Array(this._lineDirectionsHigh),
+                3,
+                this._lineDirectionsHigh.length / 3
+            );
+            this._lineDirectionsLowBuffer = h.createArrayBuffer(
+                new Float32Array(this._lineDirectionsLow),
+                3,
+                this._lineDirectionsLow.length / 3
+            );
+        }
     }
 
     public createLineIndexesBuffer() {
@@ -1319,12 +1924,16 @@ class GeometryHandler {
         this._geometries = [];
         this._polyVerticesHighMerc = [];
         this._polyVerticesLowMerc = [];
+        this._polyDirectionsHigh = [];
+        this._polyDirectionsLow = [];
         this._polyIndexes = [];
         this._polyColors = [];
         this._polyPickingColors = [];
 
         this._lineVerticesHighMerc = [];
         this._lineVerticesLowMerc = [];
+        this._lineDirectionsHigh = [];
+        this._lineDirectionsLow = [];
         this._lineOrders = [];
         this._lineIndexes = [];
         this._lineColors = [];
@@ -1337,12 +1946,16 @@ class GeometryHandler {
 
         this._polyVerticesHighBufferMerc = null;
         this._polyVerticesLowBufferMerc = null;
+        this._polyDirectionsHighBuffer = null;
+        this._polyDirectionsLowBuffer = null;
         this._polyIndexesBuffer = null;
         this._polyColorsBuffer = null;
         this._polyPickingColorsBuffer = null;
 
         this._lineVerticesHighBufferMerc = null;
         this._lineVerticesLowBufferMerc = null;
+        this._lineDirectionsHighBuffer = null;
+        this._lineDirectionsLowBuffer = null;
         this._lineIndexesBuffer = null;
         this._lineOrdersBuffer = null;
         this._lineColorsBuffer = null;
@@ -1368,12 +1981,16 @@ class GeometryHandler {
             if (gl) {
                 gl.deleteBuffer(this._polyVerticesHighBufferMerc!);
                 gl.deleteBuffer(this._polyVerticesLowBufferMerc!);
+                gl.deleteBuffer(this._polyDirectionsHighBuffer!);
+                gl.deleteBuffer(this._polyDirectionsLowBuffer!);
                 gl.deleteBuffer(this._polyIndexesBuffer!);
                 gl.deleteBuffer(this._polyColorsBuffer!);
                 gl.deleteBuffer(this._polyPickingColorsBuffer!);
 
                 gl.deleteBuffer(this._lineVerticesHighBufferMerc);
                 gl.deleteBuffer(this._lineVerticesLowBufferMerc);
+                gl.deleteBuffer(this._lineDirectionsHighBuffer);
+                gl.deleteBuffer(this._lineDirectionsLowBuffer);
                 gl.deleteBuffer(this._lineIndexesBuffer);
                 gl.deleteBuffer(this._lineOrdersBuffer);
                 gl.deleteBuffer(this._lineColorsBuffer);

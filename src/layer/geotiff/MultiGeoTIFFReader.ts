@@ -1,6 +1,4 @@
 import { Extent } from "../../Extent";
-import { EPSG3857 } from "../../proj/EPSG3857";
-import type { Proj } from "../../proj/Proj";
 import type { Pool } from "geotiff";
 import { GeoTIFFReader } from "./GeoTIFFReader";
 import { parseNoDataValue } from "./ColorScale";
@@ -14,6 +12,7 @@ import type {
     IGeoTIFFRenderOptions,
     IGeoTIFFSourceItem
 } from "./types";
+import type { Segment } from "../../segment/Segment";
 
 /**
  * Maps a global band of the stacked layer onto a band of one source.
@@ -118,8 +117,10 @@ export class MultiGeoTIFFReader implements IGeoTIFFReader {
 
         // `metadata.bbox` is expressed in `metadata.crsCode`, the same contract GeoTIFFReader follows.
         // Sources that share a CRS keep their native bounds, a mixed CRS set falls back to WGS84.
+        // If the crs is a definition, there is no code, the definitions are compared
+        const crsKey = (reader: GeoTIFFReader) => reader.crsCode || reader.options.crs;
         const firstCrs = this.childReaders[0]?.crsCode ?? 4326;
-        const isSharedCrs = this.childReaders.every((reader) => reader.crsCode === firstCrs);
+        const isSharedCrs = this.childReaders.every((reader) => crsKey(reader) === crsKey(this.childReaders[0]));
 
         this.crsCode = isSharedCrs ? firstCrs : 4326;
         this.crsResolved = metas.every((meta) => meta.crsResolved);
@@ -166,7 +167,8 @@ export class MultiGeoTIFFReader implements IGeoTIFFReader {
                 noData: metas[0].noData,
                 isTiled: metas.every((m) => m.isTiled),
                 overviewCount: Math.max(...metas.map((m) => m.overviewCount)),
-                bands: bandsMeta
+                bands: bandsMeta,
+                isImagery: metas.every((m) => m.isImagery)
             };
         } else {
             // Multi-band mode (default): stack selected bands sequentially across sources
@@ -204,7 +206,8 @@ export class MultiGeoTIFFReader implements IGeoTIFFReader {
                 noData: metas[0].noData,
                 isTiled: metas.every((m) => m.isTiled),
                 overviewCount: Math.max(...metas.map((m) => m.overviewCount)),
-                bands: bandsMeta
+                bands: bandsMeta,
+                isImagery: metas.every((m) => m.isImagery)
             };
         }
 
@@ -252,21 +255,29 @@ export class MultiGeoTIFFReader implements IGeoTIFFReader {
         }
     }
 
+    public getNativeZoom(rootTileWidth: number, tileSize: number): number {
+        let zoom = 0;
+
+        for (const reader of this.childReaders) {
+            zoom = Math.max(zoom, reader.getNativeZoom(rootTileWidth, tileSize));
+        }
+
+        return zoom;
+    }
+
     /**
      * Reads rasters for a tile from the underlying GeoTIFF sources.
      */
     public async readTileRasters(
-        tileExtentLonLat: Extent,
-        zoomLevel: number,
+        segment: Segment,
         tileSize: number = 256,
-        readSamples?: number[],
-        segmentProj: Proj = EPSG3857
+        readSamples?: number[]
     ): Promise<DecodedTileData | null> {
         if (this._destroyed || !this.isReady || this.childReaders.length === 0) {
             return null;
         }
 
-        if (!this.extentWgs84.overlaps(tileExtentLonLat)) {
+        if (!this.extentWgs84.overlaps(segment.getExtentLonLat())) {
             return null;
         }
 
@@ -274,8 +285,8 @@ export class MultiGeoTIFFReader implements IGeoTIFFReader {
 
         try {
             return this.options.mosaic
-                ? await this._readMosaicTileRasters(tileExtentLonLat, zoomLevel, tileSize, readSamples, segmentProj)
-                : await this._readMultiBandTileRasters(tileExtentLonLat, zoomLevel, tileSize, readSamples, segmentProj);
+                ? await this._readMosaicTileRasters(segment, tileSize, readSamples)
+                : await this._readMultiBandTileRasters(segment, tileSize, readSamples);
         } finally {
             this._activeReads--;
             if (this._destroyed && this._activeReads === 0) {
@@ -285,11 +296,9 @@ export class MultiGeoTIFFReader implements IGeoTIFFReader {
     }
 
     private async _readMultiBandTileRasters(
-        tileExtentLonLat: Extent,
-        zoomLevel: number,
+        segment: Segment,
         tileSize: number,
-        readSamples?: number[],
-        segmentProj: Proj = EPSG3857
+        readSamples?: number[]
     ): Promise<DecodedTileData | null> {
         const samplesToRead =
             readSamples && readSamples.length > 0 ? readSamples : this._bandMappings.map((_, idx) => idx);
@@ -317,14 +326,14 @@ export class MultiGeoTIFFReader implements IGeoTIFFReader {
         const readPromises: Promise<void>[] = [];
         for (const [sourceIndex, localSamples] of sourceSamplesMap.entries()) {
             const reader = this.childReaders[sourceIndex];
-            if (!reader.extentWgs84.overlaps(tileExtentLonLat)) {
+            if (!reader.extentWgs84.overlaps(segment.getExtentLonLat())) {
                 sourceResults.set(sourceIndex, { localSamples, tileData: null });
                 continue;
             }
 
             readPromises.push(
                 reader
-                    .readTileRasters(tileExtentLonLat, zoomLevel, tileSize, localSamples, segmentProj)
+                    .readTileRasters(segment, tileSize, localSamples)
                     .then((tileData) => {
                         sourceResults.set(sourceIndex, { localSamples, tileData });
                     })
@@ -389,15 +398,13 @@ export class MultiGeoTIFFReader implements IGeoTIFFReader {
     }
 
     private async _readMosaicTileRasters(
-        tileExtentLonLat: Extent,
-        zoomLevel: number,
+        segment: Segment,
         tileSize: number,
-        readSamples?: number[],
-        segmentProj: Proj = EPSG3857
+        readSamples?: number[]
     ): Promise<DecodedTileData | null> {
         const overlappingIndices: number[] = [];
         for (let i = 0; i < this.childReaders.length; i++) {
-            if (this.childReaders[i].extentWgs84.overlaps(tileExtentLonLat)) {
+            if (this.childReaders[i].extentWgs84.overlaps(segment.getExtentLonLat())) {
                 overlappingIndices.push(i);
             }
         }
@@ -408,9 +415,7 @@ export class MultiGeoTIFFReader implements IGeoTIFFReader {
 
         const results = await Promise.all(
             overlappingIndices.map((idx) =>
-                this.childReaders[idx]
-                    .readTileRasters(tileExtentLonLat, zoomLevel, tileSize, readSamples, segmentProj)
-                    .catch(() => null)
+                this.childReaders[idx].readTileRasters(segment, tileSize, readSamples).catch(() => null)
             )
         );
 
