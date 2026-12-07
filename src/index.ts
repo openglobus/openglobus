@@ -17,6 +17,13 @@ export * from "./entity/index";
 export * from "./layer/index";
 export * from "./Globe";
 export { proj4 } from "./proj/proj4";
+export { EPSG3857 } from "./proj/EPSG3857";
+export { EPSG4326 } from "./proj/EPSG4326";
+export { BaseWorker } from "./utils/BaseWorker";
+export type { Segment } from "./segment/Segment";
+export type { Node as QuadTreeNode } from "./quadTree/Node";
+export type { FontAtlas } from "./utils/FontAtlas";
+export type { FetchCache } from "./utils/Loader";
 
 export type { IControlParams } from "./control/Control";
 export type { IMouseState, ITouchState } from "./renderer/RendererEvents";
