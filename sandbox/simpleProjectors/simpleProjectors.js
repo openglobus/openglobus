@@ -15,7 +15,7 @@ const FAR = 30;
 
 const renderer = new Renderer("frame", {
     msaa: 8,
-    controls: [new control.SimpleNavigation({ speed: 0.01 }), new control.EntityEditor()],
+    controls: [new control.SimpleNavigation({ speed: 0.01 }), new control.EntityGizmo({ tools: "full" })],
     autoActivate: true
 });
 

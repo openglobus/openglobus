@@ -63,6 +63,9 @@ void main(void) {
     if (samplerCount > 2) blend(diffuseColor, samplerArr[2], tileOffsetArr[2], layerOpacityArr[2]);
     if (samplerCount > 3) blend(diffuseColor, samplerArr[3], tileOffsetArr[3], layerOpacityArr[3]);
 
+    float alpha = diffuseColor.a;
+    vec3 albedo = diffuseColor.rgb / max(alpha, 1e-4);
+
     vec3 texNormal = texture(uNormalMap, vTextureCoord.zw).rgb;
     vec3 normal = normalize((texNormal - 0.5) * 2.0);
     vec4 projectorDecal;
@@ -71,7 +74,7 @@ void main(void) {
     float shadowVisibility = getLightingFeatureShadowVisibility(v_rtcPos, normal);
 
     if (shadeMode == SHADE_UNLIT) {
-        diffuseColor.rgb = applyProjectorDecal(diffuseColor.rgb, projectorDecal);
+        diffuseColor.rgb = applyProjectorDecal(albedo, projectorDecal) * alpha;
         applyPremultipliedSurfaceOpacity(diffuseColor, transitionOpacity, frameOpacity);
         return;
     }
@@ -102,56 +105,56 @@ void main(void) {
     if (shadeMode < SHADE_PBR) {
         // PHONG mode in atmosphere forward pass: keep atmosphere contribution.
         getPhongLighting(
-        v_worldVertex,
-        normal,
-        cameraPosition,
-        lightPosition,
-        ambient,
-        diffuse,
-        specular,
-        specularMask,
-        sunIlluminance,
-        1.0,
-        specularWeighting,
-        lightWeighting
+            v_worldVertex,
+            normal,
+            cameraPosition,
+            lightPosition,
+            ambient,
+            diffuse,
+            specular,
+            specularMask,
+            sunIlluminance,
+            1.0,
+            specularWeighting,
+            lightWeighting
         );
     } else {
         // TODO: Real terrain PBR is not implemented yet. Keep Phong + atmosphere for PBR mode.
         getPhongLighting(
-        v_worldVertex,
-        normal,
-        cameraPosition,
-        lightPosition,
-        ambient,
-        diffuse,
-        specular,
-        specularMask,
-        sunIlluminance,
-        1.0,
-        specularWeighting,
-        lightWeighting
+            v_worldVertex,
+            normal,
+            cameraPosition,
+            lightPosition,
+            ambient,
+            diffuse,
+            specular,
+            specularMask,
+            sunIlluminance,
+            1.0,
+            specularWeighting,
+            lightWeighting
         );
     }
     lightWeighting.rgb = applyDirectLightVisibility(lightWeighting.rgb, ambient, 1.0, shadowVisibility);
     specularWeighting *= shadowVisibility;
 
     diffuseColor = vec4(
-    applyProjectorDecal(
-        applyAtmosphereToSurface(
-            v_worldVertex,
-            v_rtcPos,
-            normal,
-            cameraPosition,
-            rayOrigin,
-            rayDirection,
-            lightPosition,
-            diffuseColor.rgb * lightWeighting.rgb + emission,
-            specularWeighting
-        ) +
-        diffuseColor.rgb * projectorLight,
-        projectorDecal
-    ),
-    diffuseColor.a
+        applyProjectorDecal(
+            applyAtmosphereToSurface(
+                v_worldVertex,
+                v_rtcPos,
+                normal,
+                cameraPosition,
+                rayOrigin,
+                rayDirection,
+                lightPosition,
+                albedo * lightWeighting.rgb + emission,
+                specularWeighting
+            ) +
+            albedo * projectorLight,
+            projectorDecal
+        ) * alpha,
+        alpha
     );
 
     applyPremultipliedSurfaceOpacity(diffuseColor, transitionOpacity, frameOpacity);

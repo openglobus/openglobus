@@ -231,24 +231,25 @@ export class EarthCoordinates extends Control {
         if (this._centerMode) {
             this.renderer!.getInnerContainer().appendChild(this._createCenterEl());
             this.planet!.camera.events.on("moveend", this._grabCoordinates, this);
-            this.planet!.camera.events.on(
-                "moveend",
-                throttle(() => this._showHeight(), 400, true),
-                this
-            );
+            this.planet!.camera.events.on("moveend", this._showHeightThrottled);
         } else {
             this.renderer!.events.on("mousemove", this._grabCoordinates, this);
-            this.renderer!.events.on(
-                "mousestop",
-                throttle(() => this._showHeight(), 400, true),
-                this
-            );
+            this.renderer!.events.on("mousestop", this._showHeightThrottled);
         }
 
         this._refreshCoordinates();
 
         this._updateUnits();
     }
+
+    public override onremove() {
+        this.planet?.camera.events.off("moveend", this._grabCoordinates);
+        this.planet?.camera.events.off("moveend", this._showHeightThrottled);
+        this.renderer?.events.off("mousemove", this._grabCoordinates);
+        this.renderer?.events.off("mousestop", this._showHeightThrottled);
+    }
+
+    protected _showHeightThrottled = throttle(() => this._showHeight(), 400, true);
 
     protected _grabCoordinates(e: IMouseState) {
         let px = e.pos;

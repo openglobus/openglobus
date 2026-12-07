@@ -81,22 +81,24 @@ class BaseBillboardHandler {
 
     protected _configureDepthPass(depthWrite: boolean) {
         const gl = this._renderer!.handler.gl!;
-        const disableDepthTest = this._renderer!.activeCamera.slope > 0.5;
+        const cam = this._renderer!.activeCamera;
 
-        if (disableDepthTest) {
-            gl.disable(gl.DEPTH_TEST);
+        if (cam.slope > 0.5) {
+            gl.depthFunc(gl.ALWAYS);
+            if (depthWrite) {
+                const nearest = cam.reverseDepthActive ? 1 : 0;
+                gl.depthRange(nearest, nearest);
+            }
+        } else {
+            gl.depthFunc(cam.reverseDepthActive ? gl.GEQUAL : gl.LEQUAL);
         }
 
-        if (!disableDepthTest) {
-            gl.depthFunc(this._renderer!.activeCamera.reverseDepthActive ? gl.GEQUAL : gl.LEQUAL);
-        }
-
-        gl.depthMask(!disableDepthTest && depthWrite);
+        gl.depthMask(depthWrite);
     }
 
     protected _restoreDepthPass(depthWrite: boolean) {
         const gl = this._renderer!.handler.gl!;
-        gl.enable(gl.DEPTH_TEST);
+        gl.depthRange(0, 1);
         gl.depthFunc(this._renderer!.activeCamera.reverseDepthActive ? gl.GREATER : gl.LESS);
         gl.depthMask(depthWrite);
     }

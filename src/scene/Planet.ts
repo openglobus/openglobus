@@ -1356,7 +1356,8 @@ export class Planet extends Scene {
             let img = new Image();
             img.crossOrigin = "Anonymous";
             img.onload = () => {
-                this._nightTexture = this.renderer!.handler.createTextureDefault(img, srgbInternalFormat)!;
+                if (!this.renderer?.handler.gl) return;
+                this._nightTexture = this.renderer.handler.createTextureDefault(img, srgbInternalFormat)!;
                 this._nightTexture.default = true;
             };
             img.src = this._nightTextureSrc;
@@ -1371,7 +1372,8 @@ export class Planet extends Scene {
             let img = new Image();
             img.crossOrigin = "Anonymous";
             img.onload = () => {
-                this._specularTexture = this.renderer!.handler.createTextureDefault(img)!;
+                if (!this.renderer?.handler.gl) return;
+                this._specularTexture = this.renderer.handler.createTextureDefault(img)!;
                 this._specularTexture.default = true;
             };
             img.src = this._specularTextureSrc;
@@ -2335,6 +2337,8 @@ export class Planet extends Scene {
             this.quadTreeStrategy._fadingOpaqueSegments[i].colorPickingRendering(sh, sl[0], 0);
         }
 
+        renderer.enableBlendOneSrcAlpha();
+
         gl.enable(gl.POLYGON_OFFSET_FILL);
         for (let j = 1, len = sl.length; j < len; j++) {
             i = rn.length;
@@ -2345,7 +2349,6 @@ export class Planet extends Scene {
             }
         }
 
-        gl.enable(gl.BLEND);
         gl.disable(gl.POLYGON_OFFSET_FILL);
     }
 
@@ -2915,6 +2918,7 @@ export class Planet extends Scene {
         this._terrainWorker.destroy();
         this._plainSegmentWorker.destroy();
         this.remove();
+        this.terrain?._unbindPlanet();
         super.destroy();
     }
 

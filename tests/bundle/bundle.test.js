@@ -22,7 +22,7 @@ const MARKERS = {
     GeoZarr: "[GeoZarrReader]",
     Globe: "globus_planet_",
     TimelineControl: "og-timeline",
-    EntityEditor: "og-editor-panel"
+    EntityGizmo: "transformcancel"
 };
 
 // Initial load gzip budgets in KB, with some room above the current sizes.
@@ -39,7 +39,7 @@ const APPS = [
     {
         app: "control",
         maxKB: 330,
-        absent: ["MapterhornTerrain", "geotiff", "GeoZarr", "TimelineControl", "EntityEditor"]
+        absent: ["MapterhornTerrain", "geotiff", "GeoZarr", "TimelineControl", "EntityGizmo"]
     }
 ];
 

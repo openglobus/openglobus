@@ -53,7 +53,7 @@
             globe.planet.addControl(new control.ToggleWireframe());
             globe.planet.addControl(new control.DebugInfo());
             globe.planet.addControl(new control.TimelineControl());
-            globe.planet.addControl(new control.AtmosphereConfig());
+            globe.extensions.load("https://cdn.jsdelivr.net/npm/@openglobus/ext-atmosphere-config/dist/index.js");
         </script>
     </body>
 </html>

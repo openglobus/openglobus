@@ -2329,21 +2329,6 @@ class Segment {
         return bestShift;
     }
 
-    // protected _getLayerExtentOffset(layer: Layer): [number, number, number, number] {
-    //     const v0s = layer._extentMerc;
-    //     const v0t = this._extent;
-    //     const lonShift = this._getCyclicLonShift(v0s, v0t, mercator.POLE2);
-    //     const sourceSwLon = v0s.southWest.lon + lonShift;
-    //     const sourceNeLon = v0s.northEast.lon + lonShift;
-    //     const sSize_x = sourceNeLon - sourceSwLon;
-    //     const sSize_y = v0s.northEast.lat - v0s.southWest.lat;
-    //     const dV0s_x = (v0t.southWest.lon - sourceSwLon) / sSize_x;
-    //     const dV0s_y = (v0s.northEast.lat - v0t.northEast.lat) / sSize_y;
-    //     const dSize_x = (v0t.northEast.lon - v0t.southWest.lon) / sSize_x;
-    //     const dSize_y = (v0t.northEast.lat - v0t.southWest.lat) / sSize_y;
-    //     return [dV0s_x, dV0s_y, dSize_x, dSize_y];
-    // }
-
     public initSlice(sliceIndex: number): Slice {
         let slice = this._slices[sliceIndex];
 
@@ -2447,11 +2432,7 @@ class Segment {
             gl.uniform1f(shu.height, currHeight);
             gl.uniform1iv(shu.samplerArr, p._samplerArr);
 
-            //slice.uniform(gl, shu);
-
-            gl.uniform4fv(shu.tileOffsetArr, slice.tileOffsetArr);
-            gl.uniform1fv(shu.layerOpacityArr, slice.layerOpacityArr);
-            //gl.uniform4fv(shu.visibleExtentOffsetArr, slice.visibleExtentOffsetArr);
+            slice.uniforms(gl, shu);
 
             gl.activeTexture(gl.TEXTURE0 + p.SLICE_SIZE + 3);
             gl.bindTexture(gl.TEXTURE_2D, (this.normalMapTexture || p.transparentTexture)!);
@@ -2597,11 +2578,7 @@ class Segment {
             gl.uniform1iv(shu.pickingMaskArr, p._pickingMaskArr);
             gl.uniform4fv(shu.pickingColorArr, p._pickingColorArr);
 
-            //slice.uniform(gl, shu);
-
-            gl.uniform4fv(shu.tileOffsetArr, slice.tileOffsetArr);
-            gl.uniform1fv(shu.layerOpacityArr, slice.layerOpacityArr);
-            //gl.uniform4fv(shu.visibleExtentOffsetArr, slice.visibleExtentOffsetArr);
+            slice.uniforms(gl, shu);
 
             gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexPositionBufferHigh!);
             gl.vertexAttribPointer(
