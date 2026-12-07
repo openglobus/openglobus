@@ -1,5 +1,6 @@
 import { LonLat } from "../../src/LonLat";
 import { Vec3 } from "../../src/math/Vec3";
+import { Ellipsoid } from "../../src/ellipsoid/Ellipsoid";
 import { wgs84 } from "../../src/ellipsoid/wgs84";
 
 test('Testing Ellipsoid Vincenty direct to inverse formulas', () => {
@@ -142,4 +143,11 @@ test('Testing lon, lat to EPSG4978', () => {
     res = wgs84.geodeticToCartesian(0, 90);
     res.x = Math.round(res.x) || 0;
     expect(res).toEqual(test_10_90);
+});
+
+test('Ellipsoid.hitRay finds the exit point of an inward ray starting on the surface', () => {
+    const ellipsoid = new Ellipsoid(2, 1);
+    const intersection = ellipsoid.hitRay(new Vec3(2, 0, 0), new Vec3(-2, 0, 1));
+
+    expect(intersection).toEqual(new Vec3(0, 0, 1));
 });
