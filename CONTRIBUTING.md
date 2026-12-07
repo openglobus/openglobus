@@ -55,6 +55,18 @@ Local validation checklist:
 - [ ] `npm run format`
 - [ ] `npm run build`
 
+## Extensions
+
+The `extensions/` folder of this repository holds only examples of the extension mechanism. Pull requests that add new extensions here are not accepted.
+
+To make your own extension:
+
+1. Create a repository from [openglobus/extension-template](https://github.com/openglobus/extension-template).
+2. Publish it to npm with the `openglobus-extension` keyword and `@openglobus/og` in `peerDependencies`.
+3. Add it to [openglobus/extensions-catalog](https://github.com/openglobus/extensions-catalog), then it appears on the extensions page.
+
+The extension stays in your repository, you maintain and release it. Official extensions are maintained by the OpenGlobus team, the maintainers decide which extensions are official.
+
 ## Reporting Bugs
 
 Use GitHub Issues and include:

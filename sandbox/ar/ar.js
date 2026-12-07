@@ -110,18 +110,15 @@ opacityInput.addEventListener("input", () => {
 });
 
 const controlsList = [
-    new control.EntityEditor(),
     new control.LayerSwitcher(),
     new control.ToggleWireframe(),
     new control.TimelineControl(),
     new control.OrthoSwitcher(),
-    new control.RulerSwitcher(),
-    new control.ElevationProfileControl(),
-    new control.DebugInfo(),
-    new control.Lighting()
+    new control.DebugInfo()
 ];
 
 globe.planet.addControls(controlsList);
+globe.extensions.load("https://cdn.jsdelivr.net/npm/@openglobus/ext-lighting/dist/index.js");
 
 let draggableObject = null;
 let dragStartClick = new Vec2();

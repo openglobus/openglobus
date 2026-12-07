@@ -283,20 +283,31 @@ export class Framebuffer extends BaseFramebuffer {
         const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)!;
         gl.flush();
 
-        clientWaitAsync(gl, sync, 0).then(() => {
-            this._skipFrame = false;
-            gl.deleteSync(sync);
-            for (let i = 0; i < pb.length; i++) {
-                let pbi = pb[i];
-                if (pbi.data) {
-                    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbi.buffer);
-                    gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pbi.data!);
+        clientWaitAsync(gl, sync, 0).then(
+            () => {
+                this._skipFrame = false;
+                gl.deleteSync(sync);
+                for (let i = 0; i < pb.length; i++) {
+                    let pbi = pb[i];
+                    if (pbi.data) {
+                        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbi.buffer);
+                        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pbi.data!);
+                    }
                 }
+                gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+                callback && callback(this);
+            },
+            () => {
+                this._skipFrame = false;
+                gl.deleteSync(sync);
+                callback && callback(this);
             }
-            gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-            callback && callback(this);
-        });
+        );
     };
+
+    public get isReadingPixelBuffers(): boolean {
+        return this._skipFrame;
+    }
 
     /**
      * Synchronously reads all configured async pixel buffers for the current framebuffer state.

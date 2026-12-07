@@ -38,12 +38,17 @@ class Slice {
         this.tileOffsetArr[n4 + 1] = arr[1];
         this.tileOffsetArr[n4 + 2] = arr[2];
         this.tileOffsetArr[n4 + 3] = arr[3];
+    }
 
-        //arr = this.segment._getLayerExtentOffset(layer);
-        //slice.visibleExtentOffsetArr[n4] = arr[0];
-        //slice.visibleExtentOffsetArr[n4 + 1] = arr[1];
-        //slice.visibleExtentOffsetArr[n4 + 2] = arr[2];
-        //slice.visibleExtentOffsetArr[n4 + 3] = arr[3];
+    /**
+     * Sets the uniforms of the slice layers before the segment is drawn, in the screen and the picking passes.
+     * An extension can wrap it together with append to give the segment shader more data per layer.
+     * @param {WebGL2RenderingContext} gl - WebGL context.
+     * @param {Object} shu - Uniform locations of the segment program.
+     */
+    public uniforms(gl: WebGL2RenderingContext, shu: { [id: string]: WebGLUniformLocation }) {
+        gl.uniform4fv(shu.tileOffsetArr, this.tileOffsetArr);
+        gl.uniform1fv(shu.layerOpacityArr, this.layerOpacityArr);
     }
 }
 

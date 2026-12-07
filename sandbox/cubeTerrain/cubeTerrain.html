@@ -14,7 +14,6 @@
 
         #panel {
             position: absolute;
-            /* Down, the profile and ruler buttons are on the top */
             left: 10px;
             bottom: 30px;
             z-index: 10;
@@ -217,9 +216,6 @@
 
     const planet = globe.planet;
 
-    // The distances and the heights over the cubes
-    planet.addControl(new control.RulerSwitcher({ ignoreTerrain: false }));
-    planet.addControl(new control.ElevationProfileControl());
     planet.addControl(new control.LayerSwitcher());
     planet.addControl(new control.DebugInfo());
 

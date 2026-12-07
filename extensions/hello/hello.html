@@ -1,0 +1,29 @@
+<html>
+    <head>
+        <title>Hello extension</title>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <script src="./hello.js" type="module"></script>
+        <link rel="stylesheet" href="../../css/og.css" type="text/css" />
+        <style>
+            body {
+                padding: 0;
+                margin: 0;
+            }
+            #panel {
+                position: absolute;
+                top: 10px;
+                left: 10px;
+                z-index: 1;
+            }
+        </style>
+    </head>
+
+    <body>
+        <div id="earth" style="position: absolute; width: 100%; height: 100%"></div>
+        <div id="panel">
+            <button id="add">Add extension</button>
+            <button id="remove">Remove extension</button>
+        </div>
+    </body>
+</html>

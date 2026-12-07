@@ -469,17 +469,8 @@ export class Navigation extends Control {
 
     protected _getTargetPoint(p: Vec2): Vec3 | null {
         if (this.planet) {
-            if (this.planet.camera.isOrthographic) {
-                return this.renderer!.getCartesianFromPixel(p) || null;
-            }
-
-            if (this.planet.camera.getAltitude() > 80000) {
+            if (!this.planet.camera.isOrthographic && this.planet.camera.getAltitude() > 80000) {
                 return this.planet.getCartesianFromPixelEllipsoid(p) || null;
-            }
-
-            const depthPoint = this.renderer!.getCartesianFromPixel(p);
-            if (depthPoint) {
-                return depthPoint;
             }
 
             return this.planet.getCartesianFromPixelTerrain(p) || null;
@@ -565,7 +556,7 @@ export class Navigation extends Control {
         this._targetDragPoint = this._grabbedPoint;
 
         if (this.planet.camera.isOrthographic) {
-            this._grabbedDist = this.renderer!.getDistanceFromPixel(e.pos)!;
+            this._grabbedDist = this.planet.getDistanceFromPixel(e.pos);
         } else {
             this._grabbedDist = this.renderer!.activeCamera.eye.distance(this._grabbedPoint);
         }

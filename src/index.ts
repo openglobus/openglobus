@@ -67,9 +67,15 @@ export { ShadowCameraFit } from "./utils/shadowCameraFit";
 export type { ITimeZoneData, ITimeZoneFeature, ITimeZoneProviderParams } from "./utils/tz";
 export { TimeZoneProvider, tzOffsetMinutes } from "./utils/tz";
 
-declare const __OG_VERSION__: string;
-export const version = __OG_VERSION__;
-((globalThis as any).og ??= {}).version = __OG_VERSION__;
+export * from "./extensions/index";
+
+import { version } from "./version";
+export { version };
+((globalThis as any).og ??= {}).version = version;
+
+import { setOgUrl } from "./extensions/load";
+//@ts-ignore the package builds as ES module
+setOgUrl(import.meta.url);
 
 import { Geoid } from "./terrain/Geoid";
 
@@ -89,6 +95,7 @@ import { Extent } from "./Extent";
 import { LonLat } from "./LonLat";
 import { Scene } from "./scene/Scene";
 import { Planet } from "./scene/Planet";
+import { Slice } from "./segment/Slice";
 import { Popup } from "./Popup";
 import { Loader, type IResponse } from "./utils/Loader";
 
@@ -165,6 +172,7 @@ export {
     Planet,
     PlanetCamera,
     ShaderProgram,
+    Slice,
     Handler,
     Multisample,
     Renderer,
