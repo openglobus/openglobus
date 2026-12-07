@@ -43,8 +43,7 @@ class Plane {
     }
 
     public distance(p: Vec3): number {
-        let pp = this.getProjection(p);
-        return p.distance(pp);
+        return Math.abs(p.sub(this.p).dot(this.n)) / this.n.length();
     }
 
     public getProjection(v: Vec3, def?: Vec3): Vec3 {
