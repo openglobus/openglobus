@@ -1,11 +1,10 @@
 import { Extent } from "../Extent";
-import { getTileExtent } from "../mercator";
 import type { IGlobusTerrainParams } from "./GlobusTerrain";
 import { GlobusTerrain } from "./GlobusTerrain";
-import { isPowerOfTwo } from "../math";
+import { isPowerOfTwo, pow2i } from "../math";
 import { Layer } from "../layer/Layer";
 import { LonLat } from "../LonLat";
-import { Segment } from "../segment/Segment";
+import { getTileCellExtent, Segment } from "../segment/Segment";
 import type { TypedArray } from "../utils/shared";
 import { binarySearchFast } from "../utils/shared";
 import type { IResponse } from "../utils/Loader";
@@ -109,6 +108,8 @@ class RgbTerrain extends GlobusTerrain {
 
     protected _encoding: number;
 
+    protected _parentLevelsWaiting: Map<string, Segment[]> = new Map();
+
     constructor(name: string | null, options: IRgbTerrainParams = {}) {
         super(name || "RgbTerrain", {
             equalizeVertices: options.equalizeVertices != undefined ? options.equalizeVertices : true,
@@ -197,11 +198,7 @@ class RgbTerrain extends GlobusTerrain {
         );
     }
 
-    protected _getHeightsParams(
-        segment: Segment | null,
-        tileZoom: number,
-        preventChildren: boolean
-    ): IRgbHeightsParams {
+    protected _getHeightsParams(segment: Segment | null, levels: number): IRgbHeightsParams {
         const size = this._imageSize,
             gridSize = this.plainGridSize;
 
@@ -218,10 +215,7 @@ class RgbTerrain extends GlobusTerrain {
             skipPositiveHeights: false
         };
 
-        //
-        // Getting parent segment terrain data, for zero and nodata values for the current segment
-        //
-        if (segment && segment.tileZoom > this.maxNativeZoom) {
+        if (segment) {
             let pn = segment.node;
             while (pn && !pn.segment.terrainExists) {
                 pn = pn.parentNode!;
@@ -246,10 +240,7 @@ class RgbTerrain extends GlobusTerrain {
             decode: decode,
             size: size,
             gridSize: gridSize,
-            levels: preventChildren
-                ? 0
-                : getSubdivisionLevels(size, gridSize, tileZoom, this.maxZoom, this.maxNativeZoom),
-            // Vertices with no data around them get the first no data value, the terrain worker recognizes it
+            levels: levels,
             noDataHeight: this.noDataValues.length ? this.noDataValues[0] : 0
         };
     }
@@ -305,17 +296,11 @@ class RgbTerrain extends GlobusTerrain {
                 for (let j = 0; j < d; j++, offset += tileLength) {
                     let x = tileX * d + j,
                         y = tileY * d + i,
-                        z = tileZoom + k;
-                    let tileIndex = Layer.getTileIndex(x, y, z, tileGroup);
-                    let cache = this.getElevationCache(tileIndex);
-                    // Don't replace data the child tile got from its own image
-                    if (!cache || !cache.heights) {
+                        tileIndex = Layer.getTileIndex(x, y, tileZoom + k, tileGroup);
+                    if (this._isNearestLoadedParent(x, y, tileZoom + k, tileZoom, tileGroup)) {
                         this.setElevationCache(tileIndex, {
                             heights: heights.subarray(offset, offset + tileLength),
-                            //
-                            // @todo: must work for any grids
-                            //
-                            extent: getTileExtent(x, y, z)
+                            extent: getTileCellExtent(j, i, k, extent)
                         });
                     }
                 }
@@ -333,13 +318,23 @@ class RgbTerrain extends GlobusTerrain {
         return outCurrenElevations;
     }
 
+    protected _isNearestLoadedParent(x: number, y: number, z: number, parentZoom: number, tileGroup: number): boolean {
+        for (let k = 0; z - k > parentZoom; k++) {
+            if (this._tileStatus.peek(Layer.getTileIndex(x >> k, y >> k, z - k, tileGroup)) === true) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     protected override _onTerrainLoaded(segment: Segment, data: HTMLImageElement | ImageBitmap) {
         if (!this._isWorkerDecoding(data)) {
             super._onTerrainLoaded(segment, data);
             return;
         }
 
-        let p = this._getHeightsParams(segment, segment.tileZoom, segment.tileZoom === this.maxZoom);
+        let p = this._getHeightsParams(segment, this._getTileLevels(segment.tileZoom)),
+            extent = segment.getExtent();
 
         getRgbTerrainWorker().make({
             segment: segment,
@@ -359,13 +354,153 @@ class RgbTerrain extends GlobusTerrain {
                           segment.tileX,
                           segment.tileY,
                           segment.tileZoom,
-                          segment.getExtent()
+                          extent
                       )
                     : null;
 
                 if (segment.plainReady && segment.terrainIsLoading) {
                     this._applyElevationsData(segment, elevations);
                 }
+            }
+        });
+    }
+
+    protected override _applyParentHeights(segment: Segment) {
+        if (!segment.node || !segment.terrainIsLoading || this.getElevationCache(segment.tileIndex)) {
+            super._applyParentHeights(segment);
+            return;
+        }
+
+        let pn = segment.node.parentNode;
+        while (pn && this._tileStatus.peek(pn.segment.tileIndex) === false) {
+            pn = pn.parentNode;
+        }
+
+        let parent = pn && pn.segment;
+
+        if (!parent || segment.tileZoom - parent.tileZoom > this._getTileLevels(parent.tileZoom, 0)) {
+            super._applyParentHeights(segment);
+            return;
+        }
+
+        let waiting = this._parentLevelsWaiting.get(parent.tileIndex);
+        if (waiting) {
+            waiting.push(segment);
+            return;
+        }
+
+        let parentSegment = parent,
+            parentExtent = parent.getExtent(),
+            segments = [segment];
+
+        this._parentLevelsWaiting.set(parentSegment.tileIndex, segments);
+
+        const isWaiting = () => segments.some((s) => s.plainReady && s.terrainIsLoading);
+
+        const done = () => {
+            this._parentLevelsWaiting.delete(parentSegment.tileIndex);
+            for (let s of segments) {
+                super._applyParentHeights(s);
+            }
+        };
+
+        this._loader.load(
+            {
+                sender: this,
+                src: this._getHTTPRequestString(parentSegment),
+                segment: parentSegment,
+                type: this._dataType,
+                options: {
+                    cache: this._cache
+                },
+                filter: isWaiting
+            },
+            (response: IResponse) => {
+                if (response.status === "ready") {
+                    this._cacheParentLevels(parentSegment, parentExtent, response.data, isWaiting, done);
+                } else if (response.status === "error") {
+                    let s = response.statusCode;
+                    if (s != undefined && s >= 400 && s < 500) {
+                        // The parent tile is missing too, the next loaded parent stands for the segments
+                        this._tileStatus.set(parentSegment.tileIndex, false);
+                        this._parentLevelsWaiting.delete(parentSegment.tileIndex);
+                        for (let seg of segments) {
+                            this._applyParentHeights(seg);
+                        }
+                    } else {
+                        done();
+                    }
+                } else {
+                    // The segments load again
+                    this._parentLevelsWaiting.delete(parentSegment.tileIndex);
+                    for (let s of segments) {
+                        s.terrainIsLoading = false;
+                    }
+                }
+            }
+        );
+    }
+
+    /**
+     * Levels of the tile of the zoom, they go down to the vertex grid, to maxZoom. When not every zoom is loaded the
+     * native tiles make one level of their pixels, it stands for the tile under them, every other native zoom is loaded.
+     * The tile that stands for the missing ones under it goes down to the vertex grid, nativeZoom is 0 there.
+     * @protected
+     */
+    protected _getTileLevels(
+        tileZoom: number,
+        nativeZoom: number = this.loadEveryZoom ? 0 : this.maxNativeZoom
+    ): number {
+        return tileZoom === this.maxZoom
+            ? 0
+            : getSubdivisionLevels(this._imageSize, this.plainGridSize, tileZoom, this.maxZoom, nativeZoom);
+    }
+
+    protected _cacheParentLevels(
+        parent: Segment,
+        extent: Extent,
+        data: HTMLImageElement | ImageBitmap,
+        isWaiting: () => boolean,
+        callback: () => void
+    ) {
+        let levels = this._getTileLevels(parent.tileZoom, 0);
+
+        if (!this._isWorkerDecoding(data)) {
+            this._createHeightsLevels(
+                data,
+                parent,
+                parent.tileGroup,
+                parent.tileX,
+                parent.tileY,
+                parent.tileZoom,
+                extent,
+                levels
+            );
+            callback();
+            return;
+        }
+
+        let p = this._getHeightsParams(parent, levels);
+
+        getRgbTerrainWorker().make({
+            segment: parent,
+            bitmap: data as ImageBitmap,
+            params: p,
+            isActual: isWaiting,
+            callback: (heights: Float32Array | null) => {
+                if (!this._planet) return;
+                if (heights) {
+                    this._cacheHeightsLevels(
+                        heights,
+                        p,
+                        parent.tileGroup,
+                        parent.tileX,
+                        parent.tileY,
+                        parent.tileZoom,
+                        extent
+                    );
+                }
+                callback();
             }
         });
     }
@@ -379,6 +514,28 @@ class RgbTerrain extends GlobusTerrain {
         tileZoom: number,
         extent: Extent,
         preventChildren: boolean
+    ): TypedArray | number[] {
+        return this._createHeightsLevels(
+            data,
+            segment,
+            tileGroup,
+            tileX,
+            tileY,
+            tileZoom,
+            extent,
+            preventChildren ? 0 : this._getTileLevels(tileZoom)
+        );
+    }
+
+    protected _createHeightsLevels(
+        data: HTMLImageElement | ImageBitmap,
+        segment: Segment | null,
+        tileGroup: number,
+        tileX: number,
+        tileY: number,
+        tileZoom: number,
+        extent: Extent,
+        levels: number
     ): TypedArray | number[] {
         this._ctx.clearRect(0, 0, this._imageSize, this._imageSize);
         this._ctx.drawImage(data, 0, 0);
@@ -395,7 +552,7 @@ class RgbTerrain extends GlobusTerrain {
             return outCurrenElevations;
         }
 
-        let p = this._getHeightsParams(segment, tileZoom, preventChildren);
+        let p = this._getHeightsParams(segment, levels);
 
         let heights = createHeightsLevels(
             p.size,
@@ -409,6 +566,11 @@ class RgbTerrain extends GlobusTerrain {
     }
 
     public override getHeightAsync(lonLat: LonLat, callback: (h: number) => void, zoom?: number): boolean {
+        if (!this._planet) {
+            callback(0);
+            return true;
+        }
+
         zoom = zoom != undefined ? zoom : this.maxZoom;
 
         if (zoom === 0) {
@@ -450,6 +612,12 @@ class RgbTerrain extends GlobusTerrain {
         }
 
         def!.then((response: IResponse) => {
+            // Terrain has been changed
+            if (!this._planet) {
+                callback(0);
+                return;
+            }
+
             if (response.status === "ready") {
                 delete this._fetchCache[tileIndex];
 
@@ -532,7 +700,7 @@ function getTileOffset(
     parentTileY: number,
     parentTileZoom: number
 ): [number, number, number] {
-    let dz2 = 2 << (currentTileZoom - parentTileZoom - 1);
+    let dz2 = pow2i(currentTileZoom - parentTileZoom);
     return [currentTileX - dz2 * parentTileX, currentTileY - dz2 * parentTileY, 1.0 / dz2];
 }
 

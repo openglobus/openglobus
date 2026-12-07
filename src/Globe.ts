@@ -31,7 +31,9 @@ import { ScaleControl } from "./control/ScaleControl";
 import { Sun } from "./control/Sun";
 import { TouchNavigation } from "./control/TouchNavigation";
 import { Renderer } from "./renderer/Renderer";
-import type { HTMLDivElementExt } from "./renderer/Renderer";
+import type { HdrFormat, HTMLDivElementExt } from "./renderer/Renderer";
+import type { ExtensionHost } from "./extensions/ExtensionHost";
+import type { IExtension } from "./extensions/types";
 import { Scene } from "./scene/Scene";
 import { Extent } from "./Extent";
 import type { IAtmosphereParams } from "./control/atmosphere/Atmosphere";
@@ -45,6 +47,7 @@ export interface IGlobeParams {
     skybox?: Scene;
     pixelRatio?: number;
     msaa?: number;
+    hdrFormat?: HdrFormat;
     deferredDisabled?: boolean;
     name?: string;
     frustums?: NumberArray2[];
@@ -62,6 +65,7 @@ export interface IGlobeParams {
     quadTreeStrategyPrototype?: typeof QuadTreeStrategy;
     maxLoadingRequests?: number;
     atmosphereEnabled?: boolean;
+    aerialPerspectiveEnabled?: boolean;
     transitionOpacityEnabled?: boolean;
     terrain?: EmptyTerrain | EmptyTerrain[];
     controls?: Control[];
@@ -106,6 +110,8 @@ export interface IGlobeParams {
     shadeMode?: ShadeModeInput;
     reverseDepth?: boolean;
     idleMode?: boolean;
+    extensions?: IExtension[];
+    excludeExtensions?: string[] | boolean;
 }
 
 const DEFAULT_NIGHT_SRC = `/night.png`;
@@ -171,9 +177,14 @@ const PLANET_NAME_PREFIX = "globus_planet_";
  * @param {number} [options.loadingBatchSize=12] -
  * @param {number} [options.quadTreeStrategyPrototype] - Prototype of quadTree. QuadTreeStrategy for Earth is default.
  * @param {number} [options.msaa=0] - MSAA antialiasing parameter: 2,4,8,16. Default is 0.
+ * @param {string} [options.hdrFormat="RGBA16F"] - Format of the forward and HDR render targets: "RGBA16F",
+ * "SRGB8_ALPHA8" or "RGBA8". The 8-bit ones halve their memory traffic but clip colors above 1.0, so they
+ * suit scenes without the atmosphere.
  * @param {boolean} [options.deferredDisabled=false] - Disables deferred and WOIT pipelines and renders objects with forward shaders.
  * @param {number} [options.pixelRatio] - Device pixel ratio. Default is current screen DPI.
  * @param {boolean} [options.atmosphereEnabled] - Enables atmosphere effect.
+ * @param {boolean} [options.aerialPerspectiveEnabled=true] - Enables the atmosphere aerial perspective on the surface
+ * when the camera is low.
  * @param {boolean} [options.transtitionOpacityEnabled] - Enables terrain smooth opacity transition effect.
  * @param {IAtmosphereParams} [options.atmosphereParameters] - Atmosphere model parameters.
  * @param {number} [options.gamma] - Gamma
@@ -181,6 +192,9 @@ const PLANET_NAME_PREFIX = "globus_planet_";
  * @param {boolean} [options.transparentBackground=false] - Enables a transparent WebGL canvas background so HTML behind the globe container remains visible.
  * @param {number} [options.frameOpacity=1.0] - Frame opacity applied by renderer transparency flags.
  * @param {boolean} [options.reverseDepth=true] - Enables reverse-Z depth for the planet camera perspective mode.
+ * @param {Array.<IExtension>} [options.extensions] - Extensions, they are activated when the globe starts.
+ * @param {Array.<string>|boolean} [options.excludeExtensions] - Ids of the useExtension extensions not used
+ * by this globe, true for all of them.
  */
 
 class Globe {
@@ -281,14 +295,19 @@ class Globe {
                 autoActivate: false,
                 idleMode: options.idleMode,
                 msaa: options.msaa,
+                hdrFormat: options.hdrFormat,
                 deferredDisabled: options.deferredDisabled,
                 fontsSrc: options.fontsSrc,
                 gamma: options.gamma,
                 exposure: options.exposure,
                 frameOpacity: options.frameOpacity,
+                extensions: options.extensions,
+                excludeExtensions: options.excludeExtensions,
                 ...(options.transparentBackground && { clearColor: [0, 0, 0, 0] })
             }
         );
+
+        this.renderer.extensions.globe = this;
 
         this.renderer.div = this.$inner;
         this.renderer.uiContainer = options.uiContainer || null;
@@ -324,6 +343,7 @@ class Globe {
             quadTreeStrategyPrototype: options.quadTreeStrategyPrototype,
             maxLoadingRequests: options.maxLoadingRequests,
             atmosphereEnabled: options.atmosphereEnabled != undefined ? options.atmosphereEnabled : true,
+            aerialPerspectiveEnabled: options.aerialPerspectiveEnabled,
             transitionOpacityEnabled: options.transitionOpacityEnabled,
             atmosphereParameters: options.atmosphereParameters,
             minDistanceBeforeMemClear: options.minDistanceBeforeMemClear,
@@ -479,6 +499,15 @@ class Globe {
         }
     }
 
+    /**
+     * Globe extensions, the renderer extensions host.
+     * @public
+     * @type {ExtensionHost}
+     */
+    public get extensions(): ExtensionHost {
+        return this.renderer.extensions;
+    }
+
     public start() {
         this.renderer.start();
         this.fadeIn();
@@ -532,6 +561,7 @@ class Globe {
     }
 
     public destroy() {
+        this.renderer.extensions.destroy();
         this.detach();
         this.planet.layers.forEach((l) => l.remove());
         this.planet.destroy();

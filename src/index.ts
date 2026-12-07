@@ -5,7 +5,7 @@ import * as math from "./math";
 import * as mercator from "./mercator";
 import * as utils from "./utils/shared";
 import * as bv from "./bv/index";
-import * as control from "./control/index";
+import * as control from "./control";
 import * as scene from "./scene/index";
 import * as terrain from "./terrain/index";
 import * as layer from "./layer/index";
@@ -17,6 +17,13 @@ export * from "./entity/index";
 export * from "./layer/index";
 export * from "./Globe";
 export { proj4 } from "./proj/proj4";
+export { EPSG3857 } from "./proj/EPSG3857";
+export { EPSG4326 } from "./proj/EPSG4326";
+export { BaseWorker } from "./utils/BaseWorker";
+export type { Segment } from "./segment/Segment";
+export type { Node as QuadTreeNode } from "./quadTree/Node";
+export type { FontAtlas } from "./utils/FontAtlas";
+export type { FetchCache } from "./utils/Loader";
 
 export type { IControlParams } from "./control/Control";
 export type { IMouseState, ITouchState } from "./renderer/RendererEvents";
@@ -67,9 +74,15 @@ export { ShadowCameraFit } from "./utils/shadowCameraFit";
 export type { ITimeZoneData, ITimeZoneFeature, ITimeZoneProviderParams } from "./utils/tz";
 export { TimeZoneProvider, tzOffsetMinutes } from "./utils/tz";
 
-declare const __OG_VERSION__: string;
-export const version = __OG_VERSION__;
-((globalThis as any).og ??= {}).version = __OG_VERSION__;
+export * from "./extensions/index";
+
+import { version } from "./version";
+export { version };
+((globalThis as any).og ??= {}).version = version;
+
+import { setOgUrl } from "./extensions/load";
+//@ts-ignore the package builds as ES module
+setOgUrl(import.meta.url);
 
 import { Geoid } from "./terrain/Geoid";
 
@@ -89,6 +102,7 @@ import { Extent } from "./Extent";
 import { LonLat } from "./LonLat";
 import { Scene } from "./scene/Scene";
 import { Planet } from "./scene/Planet";
+import { Slice } from "./segment/Slice";
 import { Popup } from "./Popup";
 import { Loader, type IResponse } from "./utils/Loader";
 
@@ -110,6 +124,7 @@ import {
     EmptyTerrain,
     GlobusTerrain,
     RgbTerrain,
+    CubeRgbTerrain,
     BilTerrain,
     GlobusRgbTerrain,
     MapterhornTerrain,
@@ -149,6 +164,7 @@ export {
     EmptyTerrain,
     GlobusTerrain,
     RgbTerrain,
+    CubeRgbTerrain,
     GlobusRgbTerrain,
     MapterhornTerrain,
     ProceduralTerrain,
@@ -163,6 +179,7 @@ export {
     Planet,
     PlanetCamera,
     ShaderProgram,
+    Slice,
     Handler,
     Multisample,
     Renderer,
@@ -198,3 +215,5 @@ export {
     Loader,
     IResponse
 };
+
+export * from "./control";

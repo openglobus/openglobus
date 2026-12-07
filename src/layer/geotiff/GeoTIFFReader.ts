@@ -6,7 +6,7 @@ import * as mercator from "../../mercator";
 import { getFastNoDataChecker, getRasterMinMax, parseNoDataValue } from "./ColorScale";
 import { warpRasters } from "./warp";
 import type { IWarpParams } from "./warp";
-import { getProjectionHelper, type IProjectionHelper } from "./utm";
+import { getDefinitionProjectionHelper, getProjectionHelper, type IProjectionHelper } from "./utm";
 import { acquireWorkerPool, type IWorkerPoolHandle } from "./workerPool";
 import type { Segment } from "../../segment/Segment";
 import { defineProjection } from "../../proj/epsgIo";
@@ -19,6 +19,7 @@ import type {
     IGeoTIFFReader,
     IGeoTIFFReaderParams,
     IGeoTIFFRenderOptions,
+    IGeoTIFFRequestOptions,
     IGeoTIFFSourceItem,
     ProjFunc
 } from "./types";
@@ -58,6 +59,43 @@ const BLOCK_SIZE = 65536 * 4;
  */
 const BLOCK_CACHE_BYTES = 64 * Math.pow(1024, 2);
 
+/**
+ * Finds why a url failed to open, geotiff tells only "Request failed".
+ */
+async function getUrlFailureReason(url: string, requestOptions: IGeoTIFFRequestOptions = {}): Promise<string | null> {
+    if (typeof fetch !== "function") {
+        return null;
+    }
+
+    const controller = new AbortController();
+
+    try {
+        const response = await fetch(url, {
+            headers: { ...requestOptions.headers, Range: "bytes=0-0" },
+            credentials: requestOptions.credentials as RequestCredentials | undefined,
+            signal: controller.signal
+        });
+
+        if (!response.ok) {
+            return `HTTP ${response.status} ${response.statusText}`.trim();
+        }
+
+        if (response.headers.get("content-type")?.includes("text/html")) {
+            return "the server returned an HTML page, not a GeoTIFF";
+        }
+
+        if (response.status !== 206 && !requestOptions.allowFullFile) {
+            return "the server ignores HTTP Range requests, set requestOptions.allowFullFile to read the whole file";
+        }
+
+        return null;
+    } catch (err: any) {
+        return `no response (${err?.message}), a network or CORS failure`;
+    } finally {
+        controller.abort();
+    }
+}
+
 const OVERVIEW_RESOLUTION_TOLERANCE = 1.4;
 
 // The most source pixels a tile reads, in tiles, a coarser overview is taken for a larger window
@@ -95,14 +133,20 @@ const CONVERTED_PHOTOMETRICS = [5, 6, 8];
 
 const PALETTE_PHOTOMETRIC = 3;
 
+const EPSG_CODE = /^(?:urn:ogc:def:crs:)?(?:EPSG:(?:[\d.]*:)?)?(\d+)$/i;
+
+/**
+ * Returns the EPSG code of the crs option: a number, "2193", "EPSG:2193" or "urn:ogc:def:crs:EPSG::2193".
+ * Another string is a proj4 or WKT definition, it has no code.
+ */
 export function parseCrsCode(crs?: number | string): number | undefined {
-    if (!crs) return;
-    if (typeof crs === "number") return crs;
-    if (typeof crs === "string") {
-        const match = crs.match(/\d+/);
-        return match ? parseInt(match[0], 10) : undefined;
+    if (typeof crs === "number") {
+        return crs || undefined;
     }
-    return;
+
+    const match = typeof crs === "string" ? crs.trim().match(EPSG_CODE) : null;
+
+    return match ? parseInt(match[1], 10) : undefined;
 }
 
 export class GeoTIFFReader implements IGeoTIFFReader {
@@ -141,14 +185,21 @@ export class GeoTIFFReader implements IGeoTIFFReader {
         let source: GeoTIFF;
 
         if (typeof src === "string") {
-            source = await fromUrl(src, {
-                blockSize: BLOCK_SIZE,
-                cacheSize: Math.max(
-                    1,
-                    Math.round(BLOCK_CACHE_BYTES / (this.options.requestOptions?.blockSize || BLOCK_SIZE))
-                ),
-                ...this.options.requestOptions
-            });
+            try {
+                source = await fromUrl(src, {
+                    blockSize: BLOCK_SIZE,
+                    cacheSize: Math.max(
+                        1,
+                        Math.round(BLOCK_CACHE_BYTES / (this.options.requestOptions?.blockSize || BLOCK_SIZE))
+                    ),
+                    ...this.options.requestOptions
+                });
+            } catch (err: any) {
+                const reason = await getUrlFailureReason(src, this.options.requestOptions);
+                throw Object.assign(new Error(`[GeoTIFFReader] Failed to open ${src}: ${reason || err?.message}`), {
+                    cause: err
+                });
+            }
         } else if (
             src instanceof ArrayBuffer ||
             (typeof ArrayBuffer !== "undefined" && Object.prototype.toString.call(src) === "[object ArrayBuffer]")
@@ -222,9 +273,22 @@ export class GeoTIFFReader implements IGeoTIFFReader {
         const geoKeys = baseImage.getGeoKeys() || {};
         let crsCode = +(geoKeys.ProjectedCSTypeGeoKey || geoKeys.GeographicTypeGeoKey || 0);
 
-        const forcedCrs = parseCrsCode(this.options.crs);
+        const crs = this.options.crs;
+        const forcedCrs = parseCrsCode(crs);
+        const definition = !forcedCrs && typeof crs === "string" ? crs.trim() : "";
+        const definitionHelper = definition ? getDefinitionProjectionHelper(definition) : null;
+
+        if (definition && !definitionHelper) {
+            console.warn(
+                `[GeoTIFFReader] crs "${definition}" is neither an EPSG code nor a proj4 or WKT definition, ` +
+                    `the GeoTIFF CRS is taken.`
+            );
+        }
+
         if (forcedCrs) {
             crsCode = forcedCrs;
+        } else if (definitionHelper) {
+            crsCode = 0;
         } else if (crsCode === 32767 || crsCode === 65535 || !crsCode) {
             if (minX >= -180.5 && maxX <= 180.5 && minY >= -90.5 && maxY <= 90.5) {
                 crsCode = 4326;
@@ -233,7 +297,7 @@ export class GeoTIFFReader implements IGeoTIFFReader {
             }
         }
         this.crsCode = crsCode;
-        this._projHelper = await this._resolveProjection(crsCode);
+        this._projHelper = definitionHelper || (await this._resolveProjection(crsCode));
         this.crsResolved = true;
 
         // Calculate WGS84 Extent

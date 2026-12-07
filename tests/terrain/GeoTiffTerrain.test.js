@@ -1,3 +1,4 @@
+import { EmptyTerrain } from "../../src/terrain/EmptyTerrain";
 import { GeoTiffTerrain } from "../../src/terrain/GeoTiffTerrain";
 import { GeoTIFFReader } from "../../src/layer/geotiff/GeoTIFFReader";
 import { MultiGeoTIFFReader } from "../../src/layer/geotiff/MultiGeoTIFFReader";
@@ -5,6 +6,7 @@ import { CubeQuadTreeStrategy, EquiangularCubeQuadTreeStrategy } from "../../src
 import { STRATEGIES, createStrategy } from "../quadTree/quadTreeScene";
 import { Extent } from "../../src/Extent";
 import { LonLat } from "../../src/LonLat";
+import { Planet } from "../../src/scene/Planet";
 
 // The reader opens a GeoTIFF of the width pixels over the lon degrees
 function stubSource(width, lon) {
@@ -68,7 +70,7 @@ test("GeoTiffTerrain without the source has no heights", async () => {
     vi.spyOn(GeoTIFFReader.prototype, "init").mockRejectedValue(new Error("not a GeoTIFF"));
 
     const terrain = new GeoTiffTerrain(null, { src: "broken.tif" });
-    await terrain.whenReady();
+    await expect(terrain.whenReady()).rejects.toThrow("not a GeoTIFF");
 
     expect(terrain._sourceReady).toBe(true);
     expect(error).toHaveBeenCalled();
@@ -98,7 +100,7 @@ test("GeoTiffTerrain flies over the highest point of its band", async () => {
 
     const terrain = new GeoTiffTerrain(null, { src: "dem.tif", band: 2 });
     const flyExtent = vi.fn();
-    terrain._planet = { flyExtent };
+    terrain._planet = { flyExtent, quadTreeStrategy: { rootTileWidth: 360 } };
 
     terrain.flyExtent();
     await terrain.whenReady();
@@ -113,7 +115,7 @@ test("GeoTiffTerrain without band statistics leaves the height to the camera", a
 
     const terrain = new GeoTiffTerrain(null, { src: "dem.tif" });
     const flyExtent = vi.fn();
-    terrain._planet = { flyExtent };
+    terrain._planet = { flyExtent, quadTreeStrategy: { rootTileWidth: 360 } };
 
     terrain.flyExtent();
     await terrain.whenReady();
@@ -137,7 +139,7 @@ test("GeoTiffTerrain flies once the source is read", async () => {
 
     const terrain = new GeoTiffTerrain(null, { src: "dem.tif" });
     const flyExtent = vi.fn();
-    terrain._planet = { flyExtent };
+    terrain._planet = { flyExtent, quadTreeStrategy: { rootTileWidth: 360 } };
 
     terrain.flyExtent();
     await Promise.resolve();
@@ -156,10 +158,10 @@ test("GeoTiffTerrain without the source does not fly", async () => {
 
     const terrain = new GeoTiffTerrain(null, { src: "broken.tif" });
     const flyExtent = vi.fn();
-    terrain._planet = { flyExtent };
+    terrain._planet = { flyExtent, quadTreeStrategy: { rootTileWidth: 360 } };
 
     terrain.flyExtent();
-    await terrain.whenReady();
+    await expect(terrain.whenReady()).rejects.toThrow("not a GeoTIFF");
     await Promise.resolve();
 
     expect(flyExtent).not.toHaveBeenCalled();
@@ -294,5 +296,165 @@ describe("GeoTiffTerrain mosaic", () => {
 
         expect(await terrain._readHeights(segment)).toBe(pixels);
         expect(read).toHaveBeenCalledWith(segment, 64, [0]);
+    });
+});
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("GeoTiffTerrain reader while another terrain is active", () => {
+    const planet = { quadTreeStrategy: { rootTileWidth: 360 } };
+
+    test("is closed and opened again with the terrain", async () => {
+        const init = stubSource(163840, 3.515625);
+        const destroy = vi.spyOn(GeoTIFFReader.prototype, "destroy");
+        const terrain = new GeoTiffTerrain(null, { src: "dem.tif" });
+
+        terrain._bindPlanet(planet);
+        await terrain.whenReady();
+
+        terrain._unbindPlanet();
+        await flush();
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(terrain.reader.isReady).toBe(false);
+
+        terrain._bindPlanet(planet);
+        expect(terrain._sourceReady).toBe(false);
+        await terrain.whenReady();
+
+        expect(init).toHaveBeenCalledTimes(2);
+        expect(terrain._sourceReady).toBe(true);
+        expect(terrain.reader.isReady).toBe(true);
+    });
+
+    test("stays open when the terrain is active again at once", async () => {
+        const init = stubSource(163840, 3.515625);
+        const destroy = vi.spyOn(GeoTIFFReader.prototype, "destroy");
+        const terrain = new GeoTiffTerrain(null, { src: "dem.tif" });
+
+        terrain._bindPlanet(planet);
+        await terrain.whenReady();
+
+        terrain._unbindPlanet();
+        terrain._bindPlanet(planet);
+        await flush();
+
+        expect(destroy).not.toHaveBeenCalled();
+        expect(init).toHaveBeenCalledTimes(1);
+    });
+
+    test("is closed after its open, not during it", async () => {
+        let openSource;
+        const init = vi.spyOn(GeoTIFFReader.prototype, "init").mockImplementation(function () {
+            return new Promise((resolve) => {
+                openSource = () => {
+                    this.extentWgs84 = new Extent(new LonLat(10, 40), new LonLat(11, 41));
+                    this.isReady = true;
+                    resolve({ crsResolved: true, width: 256 });
+                };
+            });
+        });
+        const destroy = vi.spyOn(GeoTIFFReader.prototype, "destroy");
+        const terrain = new GeoTiffTerrain(null, { src: "dem.tif" });
+
+        terrain._bindPlanet(planet);
+        terrain._unbindPlanet();
+        await flush();
+        expect(destroy).not.toHaveBeenCalled();
+
+        openSource();
+        await terrain.whenReady();
+        await flush();
+        expect(destroy).toHaveBeenCalledTimes(1);
+
+        // Two opens of one reader never overlap
+        terrain._bindPlanet(planet);
+        terrain._unbindPlanet();
+        terrain._bindPlanet(planet);
+        openSource();
+        await terrain.whenReady();
+        await flush();
+
+        expect(init).toHaveBeenCalledTimes(2);
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(terrain.reader.isReady).toBe(true);
+    });
+
+    test("is closed with the planet destroyed", async () => {
+        stubSource(163840, 3.515625);
+        const destroy = vi.spyOn(GeoTIFFReader.prototype, "destroy");
+        const terrain = new GeoTiffTerrain(null, { src: "dem.tif" });
+        const planet = new Planet();
+        // The test Worker has no terminate
+        vi.spyOn(planet._terrainWorker, "destroy").mockImplementation(() => {});
+        vi.spyOn(planet._plainSegmentWorker, "destroy").mockImplementation(() => {});
+
+        planet.terrain = terrain;
+        terrain._bindPlanet(planet);
+        await terrain.whenReady();
+
+        planet.destroy();
+        await flush();
+
+        expect(terrain._planet).toBe(null);
+        expect(destroy).toHaveBeenCalledTimes(1);
+    });
+
+    test("answers a deferred height request after the terrain is replaced", async () => {
+        let openSource;
+        const opening = new Promise((resolve) => {
+            openSource = resolve;
+        });
+        const init = stubSource(163840, 3.515625);
+        const initSource = init.getMockImplementation();
+        init.mockImplementation(function () {
+            return opening.then(() => initSource.call(this));
+        });
+
+        const terrain = new GeoTiffTerrain(null, { src: "dem.tif", geoidSrc: null });
+        const planet = new Planet();
+        const callback = vi.fn();
+
+        // The test workers echo geoid messages as if they were segment results.
+        vi.spyOn(planet._plainSegmentWorker, "setGeoid").mockImplementation(() => {});
+        vi.spyOn(planet._terrainWorker, "setGeoid").mockImplementation(() => {});
+
+        planet.setTerrain(terrain);
+        expect(terrain.getHeightAsync(new LonLat(1, 41), callback, 10)).toBe(false);
+        expect(callback).not.toHaveBeenCalled();
+
+        planet.setTerrain(new EmptyTerrain());
+        expect(terrain._planet).toBe(null);
+
+        const unhandledRejection = vi.fn();
+        process.on("unhandledRejection", unhandledRejection);
+        try {
+            openSource();
+            await terrain.whenReady();
+            await flush();
+        } finally {
+            process.off("unhandledRejection", unhandledRejection);
+        }
+
+        expect.soft(unhandledRejection).not.toHaveBeenCalled();
+        expect(callback.mock.calls).toEqual([[0]]);
+    });
+
+    test("of a failed source is opened again with the terrain", async () => {
+        vi.spyOn(console, "error").mockImplementation(() => {});
+        const init = vi.spyOn(GeoTIFFReader.prototype, "init").mockRejectedValueOnce(new Error("offline"));
+        const terrain = new GeoTiffTerrain(null, { src: "dem.tif" });
+
+        terrain._bindPlanet(planet);
+        await expect(terrain.whenReady()).rejects.toThrow("offline");
+
+        terrain._unbindPlanet();
+        await flush();
+
+        stubSource(163840, 3.515625);
+        terrain._bindPlanet(planet);
+        await terrain.whenReady();
+
+        expect(terrain.reader.isReady).toBe(true);
+        expect(init).toHaveBeenCalled();
     });
 });

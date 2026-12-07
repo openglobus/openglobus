@@ -52,7 +52,14 @@ export type GeoidModel = {
     rawfile: Uint8Array;
 };
 
+let __geoidCounter__ = 0;
+
 class Geoid {
+    /**
+     * Geoid identifier, the workers return it with the data they have made.
+     */
+    public readonly id: number;
+
     public model: GeoidModel | null;
     public src: string | null;
 
@@ -65,11 +72,13 @@ class Geoid {
     protected _t: number;
 
     constructor(options: IGeoidParams = {}) {
+        this.id = __geoidCounter__++;
         this.model = options.model || null;
         this.src = options.src || null;
 
-        this._cached_ix = 0;
-        this._cached_iy = 0;
+        // No raster cell is cached yet: the first query must read the model.
+        this._cached_ix = -1;
+        this._cached_iy = -1;
         this._v00 = 0;
         this._v01 = 0;
         this._v10 = 0;
@@ -198,6 +207,8 @@ class Geoid {
 
     setModel(model: GeoidModel | null) {
         this.model = model;
+        this._cached_ix = -1;
+        this._cached_iy = -1;
     }
 
     protected _rawval(ix: number, iy: number): number {
@@ -238,12 +249,12 @@ class Geoid {
         let iy = Math.floor(fy);
         let ix = Math.floor(fx);
 
-        fx -= ix;
-        fy -= iy;
-
         if (iy === model.height - 1) {
             iy--;
         }
+
+        fx -= ix;
+        fy -= iy;
 
         if (this._cached_ix !== ix || this._cached_iy !== iy) {
             this._cached_ix = ix;

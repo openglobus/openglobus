@@ -6,6 +6,7 @@ vi.mock("../src/webgl/Handler", () => ({ Handler: class {} }));
 vi.mock("../src/renderer/Renderer", () => ({
     Renderer: class {
         controls = {};
+        extensions = {};
         addScene(scene) { scene.renderer = this; }
     }
 }));

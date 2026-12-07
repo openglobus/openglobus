@@ -33,7 +33,6 @@ const globus = new Globe({
 globus.planet.addControl(new control.TimelineControl());
 globus.planet.addControl(new control.DebugInfo());
 globus.planet.addControl(new control.LayerSwitcher());
-globus.planet.addControl(new control.EntityEditor());
 
 const skyCubeEntity = new Entity({
     name: "sky-cube",

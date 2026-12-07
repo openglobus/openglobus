@@ -10,3 +10,5 @@ lib
 **/.DS_Store
 examples
 *.tsbuildinfo
+/bench-tmp
+_sandbox/

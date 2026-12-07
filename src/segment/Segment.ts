@@ -1,3 +1,4 @@
+import { pow2i } from "../math";
 import * as mercator from "../mercator";
 import * as segmentHelper from "../segment/segmentHelper";
 import { Box } from "../bv/Box";
@@ -5,8 +6,8 @@ import { Extent } from "../Extent";
 import { Entity } from "../entity/Entity";
 import { EPSG3857 } from "../proj/EPSG3857";
 import { CORNERSIDE, E, N, NOPSORD, NW, OPSIDE, S, SE, SIDEFLIP, W } from "../quadTree/quadTree";
-import { getMatrixSubArray64 } from "../utils/shared";
 import type { TypedArray } from "../utils/shared";
+import { NormalsArray } from "../utils/normalsArray";
 import { Handler } from "../webgl/Handler";
 import type { WebGLBufferExt, WebGLTextureExt } from "../webgl/Handler";
 import type { ITerrainWorkerData } from "../utils/TerrainWorker";
@@ -33,7 +34,7 @@ export function getTileCellIndex(coordinate: number, tileSize: number, worldEdge
 }
 
 export function getTileCellExtent(x: number, y: number, z: number, worldExtent: Extent): Extent {
-    let pz = 1.0 / (1 << z);
+    let pz = 1.0 / pow2i(z);
 
     let worldWidth = worldExtent.getWidth(),
         worldHeight = worldExtent.getHeight();
@@ -133,9 +134,10 @@ let __normalMapEdgeVersion__ = 0;
 
 const _normal = new Float32Array(3);
 
-const NORMAL_EPSILON = 1e-5;
+// More than the rounding of a Float16 normal, see NormalsArray
+const NORMAL_EPSILON = 1e-3;
 
-function isSameNormal(arr: Float32Array, i: number, x: number, y: number, z: number): boolean {
+function isSameNormal(arr: NormalsArray, i: number, x: number, y: number, z: number): boolean {
     return (
         Math.abs(arr[i] - x) < NORMAL_EPSILON &&
         Math.abs(arr[i + 1] - y) < NORMAL_EPSILON &&
@@ -146,7 +148,7 @@ function isSameNormal(arr: Float32Array, i: number, x: number, y: number, z: num
 /**
  * Bilinear normal at a fractional row and column of a normal grid, normalized.
  */
-function sampleNormal(src: Float32Array, gs: number, row: number, col: number, dst: Float32Array) {
+function sampleNormal(src: NormalsArray, gs: number, row: number, col: number, dst: Float32Array) {
     row = Math.min(Math.max(row, 0), gs);
     col = Math.min(Math.max(col, 0), gs);
 
@@ -370,7 +372,7 @@ class Segment {
     public plainVerticesHigh: Float32Array | null;
     public plainVerticesLow: Float32Array | null;
 
-    public plainNormals: Float32Array | null;
+    public plainNormals: NormalsArray | null;
 
     public terrainVertices: Float64Array | null;
     public terrainVerticesHigh: Float32Array | null;
@@ -383,7 +385,7 @@ class Segment {
     public normalMapTexture: WebGLTextureExt | null;
     public normalMapTextureBias: Float32Array;
     public normalMapVertices: Float64Array | null;
-    public normalMapNormals: Float32Array | null;
+    public normalMapNormals: NormalsArray | null;
 
     public vertexNormalBuffer: WebGLBufferExt | null;
     public vertexPositionBuffer: WebGLBufferExt | null;
@@ -405,7 +407,7 @@ class Segment {
     public _appliedNeighborsInside: [boolean, boolean, boolean, boolean];
     public _normalMapSideVersion: [number, number, number, number];
     public _normalMapArraysVersion: number;
-    public _normalMapDrawnNormals: Float32Array | null;
+    public _normalMapDrawnNormals: NormalsArray | null;
 
     public _slices: Slice[];
 
@@ -416,6 +418,9 @@ class Segment {
     public plainProcessing: boolean;
 
     public normalMapTexturePtr: WebGLTextureExt | null;
+
+    /** Size of normalMapTexturePtr, see NormalMapCreator.setGridSize. */
+    public _normalMapTextureSize: number;
 
     public _transitionOpacity: number;
 
@@ -474,7 +479,7 @@ class Segment {
 
         this.tileZoom = tileZoom;
 
-        this.powTileZoom = 1 << tileZoom; //Math.pow(2, tileZoom);
+        this.powTileZoom = pow2i(tileZoom);
 
         this.tileX = 0;
 
@@ -565,6 +570,7 @@ class Segment {
         this.plainProcessing = false;
 
         this.normalMapTexturePtr = null;
+        this._normalMapTextureSize = 0;
 
         this._transitionOpacity = 1.0;
 
@@ -878,13 +884,16 @@ class Segment {
     }
 
     /**
-     * Keep plain elevation segment for rendering
-     *
-     * 'this.tileZoom <= this.planet.terrain.maxZoom' it means, that the segment is plain
-     *
+     * Segment with no elevations keeps the mesh of the parent with elevations, whileTerrainLoading has applied it.
+     * With no such parent the segment is plain.
      */
     public elevationsNotExists() {
-        if (this.planet && this.tileZoom <= this.planet.terrain!.maxNativeZoom) {
+        let pn = this.node && this.node.parentNode;
+        while (pn && !pn.segment.terrainExists) {
+            pn = pn.parentNode;
+        }
+
+        if (this.planet && !pn) {
             if (this.plainReady && this.terrainIsLoading) {
                 this.terrainIsLoading = false;
 
@@ -912,6 +921,16 @@ class Segment {
             this.renderVerticesHigh = this.terrainVerticesHigh;
             this.renderVerticesLow = this.terrainVerticesLow;
 
+            // Normals for the normal map in the elevation grid, as the neighbors with elevations have them.
+            // A grid finer than the mesh comes from the plain segment worker.
+            if (!this.normalMapNormals && this.plainNormals) {
+                if (this.planet.terrain!.plainGridSize > Math.sqrt(this.plainNormals.length / 3) - 1) {
+                    this.planet._plainSegmentWorker.make(this);
+                } else {
+                    this.normalMapNormals = this.plainNormals;
+                }
+            }
+
             this._deleteSkirtBuffers();
 
             this.lodCenter.copy(this._plainCenter);
@@ -938,6 +957,20 @@ class Segment {
 
                 this.terrainExists = false;
             }
+        }
+    }
+
+    /**
+     * Normals of the plain surface in the elevation grid, made by the plain segment worker for a segment with
+     * no elevations.
+     */
+    public _plainNormalsWorkerCallback(normals: NormalsArray) {
+        if (this.initialized && this.terrainReady && !this.terrainExists && !this.normalMapNormals) {
+            this.normalMapNormals = normals;
+            if (!this._inTheQueue) {
+                this.planet._normalMapCreator.queue(this);
+            }
+            this.planet.renderer!.requestRedraw();
         }
     }
 
@@ -989,7 +1022,7 @@ class Segment {
                 dyRtc = ns._relativeCenter.y - this._relativeCenter.y,
                 dzRtc = ns._relativeCenter.z - this._relativeCenter.z;
 
-            let dz = 1 / (1 << (this.tileZoom - n.segment.tileZoom));
+            let dz = 1 / pow2i(this.tileZoom - n.segment.tileZoom);
 
             const opcs = this.opside[side];
 
@@ -1134,7 +1167,7 @@ class Segment {
         }
 
         const opcs = this.opside[side],
-            pos = ((side & 1 ? this.tileY : this.tileX) + NOPSORD[side][corner]) / (1 << (this.tileZoom - ns.tileZoom)),
+            pos = ((side & 1 ? this.tileY : this.tileX) + NOPSORD[side][corner]) / pow2i(this.tileZoom - ns.tileZoom),
             n_gs = ns.gridSize,
             n_gsOne = n_gs + 1,
             u = ((SIDEFLIP[side][opcs] ? ns.powTileZoom - pos : pos) - (opcs & 1 ? ns.tileY : ns.tileX)) * n_gs,
@@ -1279,7 +1312,15 @@ class Segment {
             this.renderVerticesLow = null;
 
             this.normalMapNormals = data.normalMapNormals;
+
+            // Only a tile with a mesh too coarse to cut its children from gets the file grid vertices
             this.normalMapVertices = data.normalMapVertices;
+            if (data.normalMapVertices) {
+                this.fileGridSize = Math.sqrt(data.normalMapVertices.length / 3) - 1;
+            }
+
+            this.plainVertices = null;
+            this.plainNormals = null;
 
             this.terrainVertices = data.terrainVertices;
             this.terrainVerticesHigh = data.terrainVerticesHigh;
@@ -1310,8 +1351,7 @@ class Segment {
             this.terrainExists = true;
 
             if (!this.normalMapTexturePtr) {
-                const nmc = this.planet._normalMapCreator;
-                this.normalMapTexturePtr = this.planet.renderer!.handler.createEmptyTexture_l(nmc.width, nmc.height);
+                this._createNormalMapTexture();
             }
 
             this.planet._normalMapCreator.queue(this);
@@ -1504,7 +1544,7 @@ class Segment {
             b = t.normalMapNormals!,
             gs = Math.sqrt(a.length / 3) - 1,
             tgs = Math.sqrt(b.length / 3) - 1,
-            size = tgs / (1 << (this.tileZoom - t.tileZoom)),
+            size = tgs / pow2i(this.tileZoom - t.tileZoom),
             x0 = this.node.getOffsetOppositeNeighbourSide(t.node, N) * tgs,
             y0 = this.node.getOffsetOppositeNeighbourSide(t.node, W) * tgs;
 
@@ -1808,109 +1848,115 @@ class Segment {
             pn = pn.parentNode;
         }
 
-        let dZ2 = 1 << (this.tileZoom - pn.segment.tileZoom);
-
-        let offsetX = this.tileX - pn.segment.tileX * dZ2,
-            offsetY = this.tileY - pn.segment.tileY * dZ2;
-
-        const pseg = pn.segment;
+        const pseg = pn.segment,
+            dZ2 = pow2i(this.tileZoom - pseg.tileZoom),
+            gridSize = pseg.gridSize / dZ2;
 
         this.minTerrainRadius = pseg.minTerrainRadius;
         this.maxTerrainRadius = pseg.maxTerrainRadius;
 
-        const rtc_x = pseg._relativeCenter.x,
-            rtc_y = pseg._relativeCenter.y,
-            rtc_z = pseg._relativeCenter.z;
+        if (pseg.terrainReady && pseg.tileZoom >= this.planet.terrain!.minZoom && gridSize >= 1.0) {
+            // The corners are the parent grid vertices
+            const i0 = gridSize * (this.tileY - pseg.tileY * dZ2),
+                j0 = gridSize * (this.tileX - pseg.tileX * dZ2),
+                pnGsOne = pseg.gridSize + 1,
+                pVerts = pseg.renderVertices!,
+                rtc = pseg._relativeCenter;
 
-        if (pseg.terrainReady && pseg.tileZoom >= this.planet.terrain!.minZoom) {
-            let gridSize = pseg.gridSize / dZ2;
+            const setCorner = (out: Vec3, i: number, j: number) => {
+                const k = 3 * (i * pnGsOne + j);
+                out.set(pVerts[k] + rtc.x, pVerts[k + 1] + rtc.y, pVerts[k + 2] + rtc.z);
+            };
 
-            if (gridSize >= 1.0) {
-                //
-                // (*) Get parent whole bounding volume
-                //
-                this.bsphere.center.x = pseg.bsphere.center.x;
-                this.bsphere.center.y = pseg.bsphere.center.y;
-                this.bsphere.center.z = pseg.bsphere.center.z;
-                this.bsphere.radius = pseg.bsphere.radius;
+            setCorner(this._sw, i0 + gridSize, j0);
+            setCorner(this._nw, i0, j0);
+            setCorner(this._ne, i0, j0 + gridSize);
+            setCorner(this._se, i0 + gridSize, j0 + gridSize);
 
-                let i0 = gridSize * offsetY;
-                let j0 = gridSize * offsetX;
-
-                let pnGsOne = pseg.gridSize + 1;
-
-                let ind_sw = 3 * ((i0 + gridSize) * pnGsOne + j0),
-                    ind_nw = 3 * (i0 * pnGsOne + j0),
-                    ind_ne = 3 * (i0 * pnGsOne + j0 + gridSize),
-                    ind_se = 3 * ((i0 + gridSize) * pnGsOne + j0 + gridSize);
-
-                let pVerts = pseg.renderVertices!;
-
-                let v_sw = new Vec3(pVerts[ind_sw] + rtc_x, pVerts[ind_sw + 1] + rtc_y, pVerts[ind_sw + 2] + rtc_z),
-                    v_ne = new Vec3(pVerts[ind_ne] + rtc_x, pVerts[ind_ne + 1] + rtc_y, pVerts[ind_ne + 2] + rtc_z);
-
-                // check for segment zoom
-                let v_nw = new Vec3(pVerts[ind_nw] + rtc_x, pVerts[ind_nw + 1] + rtc_y, pVerts[ind_nw + 2] + rtc_z),
-                    v_se = new Vec3(pVerts[ind_se] + rtc_x, pVerts[ind_se + 1] + rtc_y, pVerts[ind_se + 2] + rtc_z);
-
-                this._sw.copy(v_sw);
-                this._nw.copy(v_nw);
-                this._ne.copy(v_ne);
-                this._se.copy(v_se);
-            } else {
-                let i0 = Math.floor(gridSize * offsetY),
-                    j0 = Math.floor(gridSize * offsetX);
-
-                let insideSize = 1.0 / gridSize;
-
-                let t_i0 = offsetY - insideSize * i0,
-                    t_j0 = offsetX - insideSize * j0;
-
-                let bigOne;
-                if (pseg.gridSize === 1) {
-                    bigOne = pseg.renderVertices!;
-                } else {
-                    bigOne = getMatrixSubArray64(pseg.renderVertices!, pseg.gridSize, i0, j0, 1);
-                }
-
-                let v_lt = new Vec3(bigOne[0] + rtc_x, bigOne[1] + rtc_y, bigOne[2] + rtc_z),
-                    v_rb = new Vec3(bigOne[9] + rtc_x, bigOne[10] + rtc_y, bigOne[11] + rtc_z);
-
-                let vn = new Vec3(bigOne[3] - bigOne[0], bigOne[4] - bigOne[1], bigOne[5] - bigOne[2]),
-                    vw = new Vec3(bigOne[6] - bigOne[0], bigOne[7] - bigOne[1], bigOne[8] - bigOne[2]),
-                    ve = new Vec3(bigOne[3] - bigOne[9], bigOne[4] - bigOne[10], bigOne[5] - bigOne[11]),
-                    vs = new Vec3(bigOne[6] - bigOne[9], bigOne[7] - bigOne[10], bigOne[8] - bigOne[11]);
-
-                let vi_y = t_i0,
-                    vi_x = t_j0;
-
-                let coords_lt, coords_rb;
-
-                if (vi_y + vi_x < insideSize) {
-                    coords_lt = Vec3.add(vn.scaleTo(vi_x / insideSize), vw.scaleTo(vi_y / insideSize)).addA(v_lt);
-                } else {
-                    coords_lt = Vec3.add(vs.scaleTo(1 - vi_x / insideSize), ve.scaleTo(1 - vi_y / insideSize)).addA(
-                        v_rb
-                    );
-                }
-
-                vi_y = t_i0 + 1;
-                vi_x = t_j0 + 1;
-
-                if (vi_y + vi_x < insideSize) {
-                    coords_rb = Vec3.add(vn.scaleTo(vi_x / insideSize), vw.scaleTo(vi_y / insideSize)).addA(v_lt);
-                } else {
-                    coords_rb = Vec3.add(vs.scaleTo(1 - vi_x / insideSize), ve.scaleTo(1 - vi_y / insideSize)).addA(
-                        v_rb
-                    );
-                }
-
-                this._createExtentNormals();
-                this.setBoundingVolume3v(coords_lt, coords_rb);
-            }
+            // The parent volume holds the segment
+            this.bsphere.center.copy(pseg.bsphere.center);
+            this.bsphere.radius = pseg.bsphere.radius;
         } else {
-            this.createBoundsByExtent();
+            // Inside one cell of a far parent, a plane through its vertices is off the curved surface
+            this._createExtentNormals();
+            this.setBoundsByRadii(this.minTerrainRadius, this.maxTerrainRadius);
         }
+    }
+
+    protected _getBoundsPoints(): Vec3[] {
+        const e = this._extentLonLat,
+            el = this.planet.ellipsoid,
+            west = e.southWest.lon,
+            east = e.northEast.lon,
+            south = e.southWest.lat,
+            north = e.northEast.lat,
+            lons = [west, east],
+            lats = [south, north],
+            points: Vec3[] = [];
+
+        if (west < -90 && east > -90) lons.push(-90);
+        if (west < 0 && east > 0) lons.push(0);
+        if (west < 90 && east > 90) lons.push(90);
+        if (south < 0 && north > 0) lats.push(0);
+
+        for (let i = 0; i < lats.length; i++) {
+            for (let j = 0; j < lons.length; j++) {
+                points.push(el.geodeticToCartesian(lons[j], lats[i]));
+            }
+        }
+
+        return points;
+    }
+
+    /**
+     * Sets the tile bounding volume between the terrain radii.
+     * @param {number} minRadius - Least terrain radius.
+     * @param {number} maxRadius - Greatest terrain radius.
+     */
+    public setBoundsByRadii(minRadius: number, maxRadius: number) {
+        const points = this._getBoundsPoints(),
+            ir2 = this.planet.ellipsoid._invRadii2,
+            hasRange = minRadius > 0 && minRadius <= maxRadius;
+
+        let xmin = Infinity,
+            ymin = Infinity,
+            zmin = Infinity,
+            xmax = -Infinity,
+            ymax = -Infinity,
+            zmax = -Infinity;
+
+        for (let i = 0; i < points.length; i++) {
+            const p = points[i],
+                mx = p.x * ir2.x,
+                my = p.y * ir2.y,
+                mz = p.z * ir2.z;
+
+            let k0 = 0.0,
+                k1 = 0.0;
+
+            if (hasRange) {
+                const r = p.length(),
+                    s = r / (mx * p.x + my * p.y + mz * p.z);
+                k0 = (minRadius - r) * s;
+                k1 = (maxRadius - r) * s;
+            }
+
+            const x0 = p.x + mx * k0,
+                x1 = p.x + mx * k1,
+                y0 = p.y + my * k0,
+                y1 = p.y + my * k1,
+                z0 = p.z + mz * k0,
+                z1 = p.z + mz * k1;
+
+            xmin = Math.min(xmin, x0, x1);
+            xmax = Math.max(xmax, x0, x1);
+            ymin = Math.min(ymin, y0, y1);
+            ymax = Math.max(ymax, y0, y1);
+            zmin = Math.min(zmin, z0, z1);
+            zmax = Math.max(zmax, z0, z1);
+        }
+
+        this.setBoundingVolume(xmin, ymin, zmin, xmax, ymax, zmax);
     }
 
     public setBoundingSphere(x: number, y: number, z: number, v: Vec3) {
@@ -2061,12 +2107,11 @@ class Segment {
         const extent = this._extent;
         const pole = mercator.POLE;
 
-        // this.tileX = Math.round(Math.abs(-pole - extent.southWest.lon) / (extent.northEast.lon - extent.southWest.lon));
-        // this.tileY = Math.round(Math.abs(pole - extent.northEast.lat) / (extent.northEast.lat - extent.southWest.lat));
-        this.tileX = getTileCellIndex(extent.getCenter().lon, extent.getWidth(), -pole);
-        this.tileY = getTileCellIndex(extent.getCenter().lat, extent.getHeight(), pole);
+        const p2 = this.powTileZoom;
+        const size = mercator.POLE2 / p2;
 
-        const p2 = this.powTileZoom; //Math.pow(2, tileZoom);
+        this.tileX = getTileCellIndex(extent.getCenter().lon, size, -pole);
+        this.tileY = getTileCellIndex(extent.getCenter().lat, size, pole);
 
         this.tileXE = (this.tileX + 1) % p2;
         this.tileXW = (p2 + this.tileX - 1) % p2;
@@ -2075,6 +2120,19 @@ class Segment {
         this.tileYS = this.tileY + 1;
 
         this.tileIndex = Layer.getTileIndex(this.tileX, this.tileY, tileZoom, this.tileGroup);
+    }
+
+    /**
+     * Makes the normal map texture of the NormalMapCreator size, the previous one is deleted.
+     */
+    public _createNormalMapTexture() {
+        const nmc = this.planet._normalMapCreator,
+            h = this.planet.renderer!.handler;
+        if (this.normalMapTexturePtr) {
+            h.gl!.deleteTexture(this.normalMapTexturePtr);
+        }
+        this.normalMapTexturePtr = h.createEmptyTexture_l(nmc.width, nmc.height);
+        this._normalMapTextureSize = nmc.width;
     }
 
     public initialize() {
@@ -2086,8 +2144,7 @@ class Segment {
         n.sideSizeLog2[0] = n.sideSizeLog2[1] = n.sideSizeLog2[2] = n.sideSizeLog2[3] = Math.log2(this.gridSize);
 
         if (this.tileZoom <= p.terrain!.maxZoom) {
-            const nmc = this.planet._normalMapCreator;
-            this.normalMapTexturePtr = p.renderer!.handler.createEmptyTexture_l(nmc.width, nmc.height);
+            this._createNormalMapTexture();
         }
 
         this.normalMapTexture = this.planet.transparentTexture;
@@ -2128,10 +2185,8 @@ class Segment {
             this.plainVerticesLow = data.plainVerticesLow;
             this.plainNormals = data.plainNormals;
 
-            this.normalMapNormals = data.normalMapNormals;
-            this.normalMapVertices = data.normalMapVertices;
-
-            this.fileGridSize = Math.sqrt(data.normalMapVertices!.length / 3) - 1;
+            const t = this.planet.terrain!;
+            this.fileGridSize = Math.max(t.plainGridSize, t.gridSizeByZoom[this.tileZoom]);
         }
     }
 
@@ -2154,8 +2209,7 @@ class Segment {
 
     protected _createPlainVertices() {
         const gridSize = this.planet.terrain!.gridSizeByZoom[this.tileZoom];
-        const fgs = this.planet.terrain!.plainGridSize;
-        const currGridSize = Math.max(fgs, gridSize);
+        const currGridSize = gridSize;
         const e = this._extent;
         const lonSize = e.getWidth();
         const latSize = e.getHeight();
@@ -2163,7 +2217,6 @@ class Segment {
         const ltStep = latSize / currGridSize;
         const esw_lon = e.southWest.lon;
         const ene_lat = e.northEast.lat;
-        const dg = Math.max(fgs / gridSize, 1);
         const gs = currGridSize + 1;
         const r2 = this.planet.ellipsoid._invRadii2;
         const gsgs = gs * gs;
@@ -2172,23 +2225,17 @@ class Segment {
         const rcy = this._relativeCenter.y;
         const rcz = this._relativeCenter.z;
 
-        let ind = 0,
-            nmInd = 0;
+        let ind = 0;
 
-        this.plainNormals = new Float32Array(gridSize3);
+        this.plainNormals = new NormalsArray(gridSize3);
         this.plainVertices = new Float64Array(gridSize3);
         this.plainVerticesHigh = new Float32Array(gridSize3);
         this.plainVerticesLow = new Float32Array(gridSize3);
 
-        this.normalMapNormals = new Float32Array(gsgs * 3);
-        this.normalMapVertices = new Float64Array(gsgs * 3);
-
         let verts = this.plainVertices,
             vertsHigh = this.plainVerticesHigh,
             vertsLow = this.plainVerticesLow,
-            norms = this.plainNormals,
-            nmVerts = this.normalMapVertices,
-            nmNorms = this.normalMapNormals;
+            norms = this.plainNormals;
 
         for (let k = 0; k < gsgs; k++) {
             let j = k % gs,
@@ -2208,33 +2255,22 @@ class Segment {
 
             _vrtRtc.set(v.x - rcx, v.y - rcy, v.z - rcz);
 
-            nmVerts[nmInd] = _vrtRtc.x;
-            nmNorms[nmInd++] = nxl;
+            Vec3.doubleToTwoFloats(_vrtRtc, _tempHigh, _tempLow);
 
-            nmVerts[nmInd] = _vrtRtc.y;
-            nmNorms[nmInd++] = nyl;
+            verts[ind] = _vrtRtc.x;
+            vertsHigh[ind] = _tempHigh.x;
+            vertsLow[ind] = _tempLow.x;
+            norms[ind++] = nxl;
 
-            nmVerts[nmInd] = _vrtRtc.z;
-            nmNorms[nmInd++] = nzl;
+            verts[ind] = _vrtRtc.y;
+            vertsHigh[ind] = _tempHigh.y;
+            vertsLow[ind] = _tempLow.y;
+            norms[ind++] = nyl;
 
-            if (i % dg === 0 && j % dg === 0) {
-                Vec3.doubleToTwoFloats(_vrtRtc, _tempHigh, _tempLow);
-
-                verts[ind] = _vrtRtc.x;
-                vertsHigh[ind] = _tempHigh.x;
-                vertsLow[ind] = _tempLow.x;
-                norms[ind++] = nxl;
-
-                verts[ind] = _vrtRtc.y;
-                vertsHigh[ind] = _tempHigh.y;
-                vertsLow[ind] = _tempLow.y;
-                norms[ind++] = nyl;
-
-                verts[ind] = _vrtRtc.z;
-                vertsHigh[ind] = _tempHigh.z;
-                vertsLow[ind] = _tempLow.z;
-                norms[ind++] = nzl;
-            }
+            verts[ind] = _vrtRtc.z;
+            vertsHigh[ind] = _tempHigh.z;
+            vertsLow[ind] = _tempLow.z;
+            norms[ind++] = nzl;
         }
 
         this.terrainVertices = verts;
@@ -2292,21 +2328,6 @@ class Segment {
 
         return bestShift;
     }
-
-    // protected _getLayerExtentOffset(layer: Layer): [number, number, number, number] {
-    //     const v0s = layer._extentMerc;
-    //     const v0t = this._extent;
-    //     const lonShift = this._getCyclicLonShift(v0s, v0t, mercator.POLE2);
-    //     const sourceSwLon = v0s.southWest.lon + lonShift;
-    //     const sourceNeLon = v0s.northEast.lon + lonShift;
-    //     const sSize_x = sourceNeLon - sourceSwLon;
-    //     const sSize_y = v0s.northEast.lat - v0s.southWest.lat;
-    //     const dV0s_x = (v0t.southWest.lon - sourceSwLon) / sSize_x;
-    //     const dV0s_y = (v0s.northEast.lat - v0t.northEast.lat) / sSize_y;
-    //     const dSize_x = (v0t.northEast.lon - v0t.southWest.lon) / sSize_x;
-    //     const dSize_y = (v0t.northEast.lat - v0t.southWest.lat) / sSize_y;
-    //     return [dV0s_x, dV0s_y, dSize_x, dSize_y];
-    // }
 
     public initSlice(sliceIndex: number): Slice {
         let slice = this._slices[sliceIndex];
@@ -2411,11 +2432,7 @@ class Segment {
             gl.uniform1f(shu.height, currHeight);
             gl.uniform1iv(shu.samplerArr, p._samplerArr);
 
-            //slice.uniform(gl, shu);
-
-            gl.uniform4fv(shu.tileOffsetArr, slice.tileOffsetArr);
-            gl.uniform1fv(shu.layerOpacityArr, slice.layerOpacityArr);
-            //gl.uniform4fv(shu.visibleExtentOffsetArr, slice.visibleExtentOffsetArr);
+            slice.uniforms(gl, shu);
 
             gl.activeTexture(gl.TEXTURE0 + p.SLICE_SIZE + 3);
             gl.bindTexture(gl.TEXTURE_2D, (this.normalMapTexture || p.transparentTexture)!);
@@ -2449,7 +2466,7 @@ class Segment {
             gl.vertexAttribPointer(sha.aTextureCoord, 2, gl.UNSIGNED_SHORT, true, 0, 0);
 
             gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this._indexBuffer);
-            gl.drawElements(p.drawMode, this._indexBuffer!.numItems, gl.UNSIGNED_INT, 0);
+            gl.drawElements(p.drawMode, this._indexBuffer!.numItems, this._indexBuffer!.type!, 0);
         }
     }
 
@@ -2561,11 +2578,7 @@ class Segment {
             gl.uniform1iv(shu.pickingMaskArr, p._pickingMaskArr);
             gl.uniform4fv(shu.pickingColorArr, p._pickingColorArr);
 
-            //slice.uniform(gl, shu);
-
-            gl.uniform4fv(shu.tileOffsetArr, slice.tileOffsetArr);
-            gl.uniform1fv(shu.layerOpacityArr, slice.layerOpacityArr);
-            //gl.uniform4fv(shu.visibleExtentOffsetArr, slice.visibleExtentOffsetArr);
+            slice.uniforms(gl, shu);
 
             gl.bindBuffer(gl.ARRAY_BUFFER, this.vertexPositionBufferHigh!);
             gl.vertexAttribPointer(
@@ -2590,7 +2603,7 @@ class Segment {
             gl.vertexAttribPointer(sha.aTextureCoord, 2, gl.UNSIGNED_SHORT, true, 0, 0);
 
             gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this._indexBuffer!);
-            gl.drawElements(gl.TRIANGLE_STRIP, this._indexBuffer!.numItems, gl.UNSIGNED_INT, 0);
+            gl.drawElements(gl.TRIANGLE_STRIP, this._indexBuffer!.numItems, this._indexBuffer!.type!, 0);
         }
     }
 
@@ -2659,7 +2672,7 @@ class Segment {
         const vertices = this.renderVertices;
         const verticesHigh = new Float32Array(vertexCount * 3);
         const verticesLow = new Float32Array(vertexCount * 3);
-        const indexes = new Uint32Array(indexCount);
+        const indexes = segmentHelper.createIndexesArray(indexCount, vertexCount);
 
         let out = 0;
 
@@ -2725,7 +2738,7 @@ class Segment {
         );
 
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.skirtIndexBuffer!);
-        gl.drawElements(gl.TRIANGLE_STRIP, this.skirtIndexBuffer!.numItems, gl.UNSIGNED_INT, 0);
+        gl.drawElements(gl.TRIANGLE_STRIP, this.skirtIndexBuffer!.numItems, this.skirtIndexBuffer!.type!, 0);
     }
 
     public depthRendering(sh: ShaderProgram, layerSlice?: Layer[], renderSkirts: boolean = false) {
@@ -2754,7 +2767,7 @@ class Segment {
         gl.vertexAttribPointer(sha.aVertexPositionLow, this.vertexPositionBufferLow!.itemSize, gl.FLOAT, false, 0, 0);
 
         gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this._indexBuffer!);
-        gl.drawElements(gl.TRIANGLE_STRIP, this._indexBuffer!.numItems, gl.UNSIGNED_INT, 0);
+        gl.drawElements(gl.TRIANGLE_STRIP, this._indexBuffer!.numItems, this._indexBuffer!.type!, 0);
     }
 
     public ensureIndexBuffer() {
