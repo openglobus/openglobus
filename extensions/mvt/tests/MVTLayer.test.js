@@ -477,7 +477,7 @@ describe("MVTLayer labels", () => {
         expect(riga.v).toBe(0.5);
         expect(riga.zoom).toBe(10);
         expect(riga.properties).toEqual({ name: "Riga", class: "city", rank: 1 });
-        expect(riga.style.face).toBe("Roboto-Regular-LGC");
+        expect(riga.style.face).toBe("GoogleSans-Regular-LGC");
 
         // On the ellipsoid, at the place of the tile point
         const ll = wgs84.cartesianToLonLat(new Vec3(riga.x, riga.y, riga.z));

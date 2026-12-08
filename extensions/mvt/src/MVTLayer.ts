@@ -77,7 +77,7 @@ export interface IMVTLayerParams extends IVectorParams {
      */
     maxCenterDistance?: number;
     /**
-     * Font face of the labels without a face of their own. Default is "Roboto-Regular-LGC",
+     * Font face of the labels without a face of their own. Default is "GoogleSans-Regular-LGC",
      * the font of the extension with Latin, Greek and Cyrillic letters.
      */
     font?: string;
@@ -289,7 +289,7 @@ const _res = new Vec3();
  * @param {number} [options.maxCenterDistance=2] - With a tilted camera the labels farther from the place it looks at
  * than this are hidden, so there are none near the horizon, and the lines fade out there. In screen heights,
  * Infinity shows all the labels and keeps the lines whole.
- * @param {string} [options.font="Roboto-Regular-LGC"] - Font face of the labels without a face of their own.
+ * @param {string} [options.font="GoogleSans-Regular-LGC"] - Font face of the labels without a face of their own.
  * @param {string | null} [options.fontsSrc] - Directory url with the font atlas files.
  * @param {number} [options.maxCachedTiles=256] - Decoded tiles kept in memory.
  * @param {number} [options.lodSize=512] - Screen width a vector tile is drawn up to, pixels, wider tiles are replaced

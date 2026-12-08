@@ -10,7 +10,7 @@ import type { MVTProperties } from "../tile/VectorTile";
  * @property {boolean} [minorRoads=true] - The other roads and streets, on close zooms.
  * @property {number} [scale=1] - Line width multiplier.
  * @property {MVTColor} [borderColor="#f08298"] - Borders color.
- * @property {MVTColor} [roadColor="#ffffff"] - Roads color.
+ * @property {MVTColor} [roadColor="#b8c3d2"] - Roads color.
  * @property {number} [roadOpacity=1] - Roads opacity multiplier.
  */
 export interface ISatelliteLinesOptions {
@@ -33,7 +33,7 @@ const onSurface = (p: MVTProperties) => p.brunnel !== "tunnel";
 
 /**
  * Line rules of borders and roads for satellite imagery, for vector tiles of the OpenMapTiles schema
- * (https://openmaptiles.org/schema/): thin reddish borders, dashed for regions, and whitish
+ * (https://openmaptiles.org/schema/): thin reddish borders, dashed for regions, and bluish gray
  * roads that get wider with the zoom, the roads under the borders.
  *
  * Rule ids are "road-minor", "road-middle", "road-primary", "road-major", "border-region" and "border-country".
@@ -48,7 +48,8 @@ const onSurface = (p: MVTProperties) => p.brunnel !== "tunnel";
  */
 export function satelliteLines(options: ISatelliteLinesOptions = {}): IMVTLineRule[] {
     const k = options.scale ?? 1;
-    const roadColor = options.roadColor ?? "#ffffff";
+    // Bluish gray, not white: the names over the roads are white
+    const roadColor = options.roadColor ?? "#b8c3d2";
     const borderColor = options.borderColor ?? "#f08298";
     const roadOpacity = options.roadOpacity ?? 1;
 
@@ -67,7 +68,7 @@ export function satelliteLines(options: ISatelliteLinesOptions = {}): IMVTLineRu
             minZoom: 12,
             filter: (p) => MINOR.has(p.class as string) && onSurface(p),
             color: roadColor,
-            opacity: 0.4 * roadOpacity,
+            opacity: 0.55 * roadOpacity,
             width: width([
                 [12, 0.5],
                 [14, 1.5],
@@ -82,7 +83,7 @@ export function satelliteLines(options: ISatelliteLinesOptions = {}): IMVTLineRu
             minZoom: 9,
             filter: (p) => MIDDLE.has(p.class as string) && onSurface(p),
             color: roadColor,
-            opacity: 0.45 * roadOpacity,
+            opacity: 0.65 * roadOpacity,
             width: width([
                 [9, 0.5],
                 [12, 1.25],
@@ -100,7 +101,7 @@ export function satelliteLines(options: ISatelliteLinesOptions = {}): IMVTLineRu
             minZoom: 6.5,
             filter: (p) => p.class === "primary" && onSurface(p),
             color: roadColor,
-            opacity: 0.6 * roadOpacity,
+            opacity: 0.8 * roadOpacity,
             width: width([
                 [7, 0.8],
                 [10, 1.4],
@@ -119,9 +120,9 @@ export function satelliteLines(options: ISatelliteLinesOptions = {}): IMVTLineRu
             color: roadColor,
             opacity: {
                 stops: [
-                    [4, 0.5 * roadOpacity],
-                    [7, 0.7 * roadOpacity],
-                    [12, 0.75 * roadOpacity]
+                    [4, 0.65 * roadOpacity],
+                    [7, 0.85 * roadOpacity],
+                    [12, 0.9 * roadOpacity]
                 ]
             },
             width: width([

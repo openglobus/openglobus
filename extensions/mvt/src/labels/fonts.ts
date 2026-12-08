@@ -3,10 +3,11 @@ import type { FontAtlas, Renderer } from "@openglobus/og";
 export type FontTextureAtlas = FontAtlas["atlasesArr"][number];
 
 /**
- * Font the extension ships: Roboto with Latin (Western and Central European, Vietnamese),
- * Greek and Cyrillic letters. The engine fonts have only a part of them.
+ * Font the extension ships: Google Sans with Latin (Western and Central European, Vietnamese),
+ * Greek and Cyrillic letters, at the regular weight and the grade -50 (see fonts/build.sh).
+ * The engine fonts have only a part of these letters.
  */
-export const DEFAULT_FONT = "Roboto-Regular-LGC";
+export const DEFAULT_FONT = "GoogleSans-Regular-LGC";
 
 /** Engine font used when the label font can't be loaded. */
 export const FALLBACK_FONT = "arial";

@@ -56,8 +56,8 @@ describe("ensureFont", () => {
         });
 
         expect(fetchFn.mock.calls.map((c) => c[0])).toEqual([
-            "https://cdn.example/fonts/Roboto-Regular-LGC.json",
-            "https://cdn.example/fonts/Roboto-Regular-LGC.png"
+            "https://cdn.example/fonts/GoogleSans-Regular-LGC.json",
+            "https://cdn.example/fonts/GoogleSans-Regular-LGC.png"
         ]);
         expect(renderer.fontAtlas.initFont).toHaveBeenCalledTimes(1);
         expect(renderer.fontAtlas.initFont.mock.calls[0][0]).toBe(DEFAULT_FONT);

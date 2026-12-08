@@ -10,7 +10,7 @@ Names
 - names that overlap more important ones are hidden, they fade in and out
 - a tilted camera has no names near the horizon, where they would crowd
 - one draw call for all the names
-- its own font with Latin (Western, Central European, Vietnamese), Greek and Cyrillic letters
+- its own font, Google Sans, with Latin (Western, Central European, Vietnamese), Greek and Cyrillic letters
 
 Lines (borders, roads)
 
@@ -93,7 +93,7 @@ Borders and roads, `satelliteLines`:
 | `roads` | `true` | Motorways, trunk and primary roads |
 | `minorRoads` | `true` | The other roads and streets, on close zooms |
 | `scale` | `1` | Line width multiplier |
-| `borderColor`, `roadColor` | reddish, white | Colors |
+| `borderColor`, `roadColor` | reddish, bluish gray | Colors. The roads aren't white, so the white names over them stay readable |
 | `roadOpacity` | `1` | Roads opacity multiplier |
 
 The rules have ids (`road-minor`, `road-middle`, `road-primary`, `road-major`, `border-region`, `border-country`),
@@ -193,12 +193,24 @@ cd extensions/mvt
 npm install
 npm run build        # dist/index.js, the types and dist/fonts
 npm run fonts        # makes the font atlas again, needs fonts/msdf-atlas-gen of the repository
+                     # fonts/build.sh other.ttf Other-Face makes an atlas of another font
 
 cd ../.. && npm run serve
 # http://localhost:3000/extensions/mvt/mvt.html
 ```
 
 The tests are run with the tests of the engine, `npm test` in the repository root.
+
+## Font
+
+The labels are drawn with [Google Sans](https://fonts.google.com/specimen/Google+Sans), which is under the
+SIL Open Font License 1.1. The atlas in `fonts` is made of it, the license is next to it (`OFL-GoogleSans.txt`).
+Google and Google Sans are trademarks of Google LLC, the extension isn't affiliated with Google.
+
+The atlas is the regular weight at the grade -50, the lightest one: white letters on dark ground look heavier
+than they are, and the grade makes their strokes thinner without changing their width. `GRAD=0 npm run fonts`
+makes the atlas with another grade (-50 to 200), `WGHT` sets the weight (400 to 700). The variable font it is
+made of is `fonts/GoogleSans[GRAD,opsz,wght].ttf`, from https://github.com/google/fonts/tree/main/ofl/googlesans.
 
 ## Not yet
 

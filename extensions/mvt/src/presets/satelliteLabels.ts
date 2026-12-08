@@ -29,7 +29,7 @@ export const OPENFREEMAP_ATTRIBUTION =
  * @property {boolean} [dots=true] - Dots at cities and towns on low zooms, the name is beside its dot.
  * @property {number} [scale=1] - Text size multiplier.
  * @property {MVTColor} [textColor="#ffffff"] - Text color.
- * @property {MVTColor} [haloColor="rgba(0,0,0,0.75)"] - Text halo color.
+ * @property {MVTColor} [haloColor="rgba(0,0,0,0.8)"] - Text halo color.
  * @property {MVTColor} [waterColor="#a8d8f8"] - Water names color.
  * @property {string} [face] - Font face, default is the layer font.
  */
@@ -114,9 +114,10 @@ export function satelliteLabels(options: ISatelliteLabelsOptions = {}): IMVTLabe
     const base: IMVTLabelStyle = {
         face: options.face,
         color: options.textColor ?? "#ffffff",
-        haloColor: options.haloColor ?? "rgba(0,0,0,0.75)",
-        haloWidth: 1.25,
-        haloBlur: 0.5,
+        // Wide and soft: the names lie on roads and borders, and on bright ground
+        haloColor: options.haloColor ?? "rgba(0,0,0,0.8)",
+        haloWidth: 1.75,
+        haloBlur: 1,
         lineHeight: 1.1
     };
 
@@ -162,7 +163,7 @@ export function satelliteLabels(options: ISatelliteLabelsOptions = {}): IMVTLabe
                 textTransform: "uppercase",
                 letterSpacing: 0.1,
                 maxWidth: 6,
-                haloWidth: 1
+                haloWidth: 1.5
             }
         });
     }
@@ -246,7 +247,7 @@ export function satelliteLabels(options: ISatelliteLabelsOptions = {}): IMVTLabe
                     textTransform: "uppercase",
                     letterSpacing: 0.15,
                     maxWidth: 6,
-                    haloWidth: 1
+                    haloWidth: 1.5
                 }));
             }
         });

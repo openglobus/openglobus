@@ -46,9 +46,18 @@ export interface IShapedText {
 
 const COMBINING_MARKS = /[̀-ͯ]/g;
 
+// Letters that aren't a base letter with marks, and what stands for them when the font has none
+const SUBSTITUTES: Record<string, string> = {
+    "\u0259": "e",
+    "\u018f": "E",
+    "\u02bc": "\u2019",
+    "\u02bb": "\u2018"
+};
+
 /**
- * Replaces letters missing in the font atlas with their base letters, e.g. "ā" with "a".
- * Letters without a base letter in the atlas are kept, they are drawn as spaces.
+ * Replaces letters missing in the font atlas with their base letters, e.g. "ā" with "a",
+ * and a few letters without a base one with what is written for them, "ə" with "e".
+ * Other letters the atlas has no glyph of are kept, they are drawn as spaces.
  * @param {string} text - Text.
  * @param {IGlyphSource} atlas - Font atlas.
  * @returns {string} -
@@ -60,7 +69,7 @@ export function fitTextToAtlas(text: string, atlas: { get: (code: number) => unk
             res += ch;
             continue;
         }
-        const base = ch.normalize("NFD").replace(COMBINING_MARKS, "");
+        const base = SUBSTITUTES[ch] ?? ch.normalize("NFD").replace(COMBINING_MARKS, "");
         let fits = base.length > 0;
         for (const b of base) {
             if (!atlas.get(b.codePointAt(0)!)) {

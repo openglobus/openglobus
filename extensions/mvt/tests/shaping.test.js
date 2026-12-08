@@ -183,6 +183,14 @@ describe("fitTextToAtlas", () => {
         expect(fitTextToAtlas("České Budějovice", atlas)).toBe("Ceske Budejovice");
     });
 
+    test("writes a few letters without a base one the usual way", () => {
+        const a = createFakeAtlas("GencKamyansk\u2019");
+        expect(fitTextToAtlas("Gəncə", a)).toBe("Gence");
+        expect(fitTextToAtlas("Kam\u02bcyanske", a)).toBe("Kam\u2019yanske");
+        // Not when the font has the letter
+        expect(fitTextToAtlas("Gəncə", createFakeAtlas("Gəncə"))).toBe("Gəncə");
+    });
+
     test("keeps letters the atlas has, and the ones without a base letter", () => {
         const a = createFakeAtlas("é");
         expect(fitTextToAtlas("café", a)).toBe("café");

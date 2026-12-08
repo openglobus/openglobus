@@ -205,9 +205,14 @@ void main() {
             // The true distance keeps halo corners round
             float sd = sdfParams.z > 0.5 ? texel.a : median(texel.r, texel.g, texel.b);
             float dist = (sd - 0.5 + v_style.z) * screenPxRange;
-            // The atlas has the distance only up to half of its range
-            float width = min(v_style.x * pixelRatio, max(0.5 - 1.0 / pxRange, 0.0) * screenPxRange);
+            float width = v_style.x * pixelRatio;
             float blur = 0.5 + 0.5 * v_style.y * pixelRatio;
+            // The atlas has the distance only up to half of its range: a halo that goes farther is made
+            // narrower, so it ends there and has no edge where the glyph quad ends
+            float room = max(0.5 - 1.0 / pxRange, 0.0) * screenPxRange;
+            float fit = min(1.0, room / max(width + blur, 1e-6));
+            width *= fit;
+            blur *= fit;
             color = v_halo;
             coverage = smoothstep(-width - blur, -width + blur, dist);
         }
