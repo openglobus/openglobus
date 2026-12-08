@@ -64,12 +64,6 @@ const READ_BUDGET_TILES = 16;
 const WINDOW_TOLERANCE = 1e-3;
 
 /**
- * Largest source window side in tile sizes. A source without coarse enough levels would read and decode a window
- * much larger than the tile, such tiles are left empty until the view comes closer.
- */
-const MAX_WINDOW_TILES = 8;
-
-/**
  * Writes the lon/lat of the tile point to out: x goes from the west side to the east one, y from the north side to
  * the south one, both from 0 to 1.
  */
@@ -129,6 +123,14 @@ export abstract class RasterReader<P extends IRasterReaderParams = IRasterReader
     protected _activeReads: number = 0;
     protected _destroyed: boolean = false;
     protected _warnedLargeWindow: boolean = false;
+
+    /**
+     * Largest source window side in tile sizes, a tile with a larger window is left empty. No limit by default.
+     * A source without coarse enough levels would otherwise read and decode a window much larger than the tile.
+     * The window is the tile footprint in the level before it is clamped to the image, so all tiles of a zoom
+     * are left empty or shown alike, and a level that fits the limit as a whole is always read.
+     */
+    protected _maxWindowTiles: number = Infinity;
 
     /**
      * Whether the raster wraps around in x, as a global lon/lat raster of 360 degrees. Its windows then go past the
@@ -279,9 +281,15 @@ export abstract class RasterReader<P extends IRasterReaderParams = IRasterReader
             return null;
         }
 
-        const maxWindowSize = tileSize * MAX_WINDOW_TILES;
-
-        if ((winX1 - winX0) * (winY1 - winY0) > maxWindowSize * maxWindowSize) {
+        // The footprint is not clamped to the image: a tile on the image edge has the same limit as an inner one
+        const maxWindowArea = (tileSize * this._maxWindowTiles) ** 2;
+        // This condition is true when the coarsest level is too fine for the tile, so its tiles are shown closer.
+        // It will never be tru for GeoTIFFs with overviews, but could be for a single level raster with a very high resolution,
+        // such as GeoZarrs.
+        if (
+            imgWidth * imgHeight > maxWindowArea &&
+            (uMax - uMin) * imgWidth * (vMax - vMin) * imgHeight > maxWindowArea
+        ) {
             if (!this._warnedLargeWindow) {
                 this._warnedLargeWindow = true;
                 console.warn(
