@@ -549,7 +549,7 @@ export class Vec2 {
             scale1 = t;
         }
 
-        return Vec2.add(this.scale(scale0), v2.scale(scale1));
+        return Vec2.add(this.scaleTo(scale0), v2.scaleTo(scale1));
     }
 
     /**
