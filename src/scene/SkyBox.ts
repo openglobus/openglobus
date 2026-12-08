@@ -38,11 +38,11 @@ class SkyBox extends Scene {
         this.texture = h.loadCubeMapTexture(this.params, gl.SRGB8_ALPHA8, gl.LINEAR);
         this._createBuffers();
         this.drawMode = gl.TRIANGLES;
-        this.renderer!.events.on("predraw", this._onPredraw, this);
+        this.renderer!.events.on("draw", this._drawSkyBox, this);
     }
 
     public override onremove() {
-        this.renderer?.events.off("predraw", this._onPredraw);
+        this.renderer?.events.off("draw", this._drawSkyBox);
     }
 
     public setSize(size: number) {
@@ -53,10 +53,11 @@ class SkyBox extends Scene {
         }
     }
 
-    protected _onPredraw = () => {
+    protected _drawSkyBox = () => {
         let h = this.renderer!.handler;
         let gl = h.gl!;
         let cam = this.renderer!.activeCamera!;
+        cam.update();
         gl.disable(gl.DEPTH_TEST);
 
         h.programs.skybox.activate();

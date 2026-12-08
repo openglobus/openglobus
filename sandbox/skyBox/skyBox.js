@@ -90,7 +90,7 @@ let globe = new Globe({
     terrain: [new GlobusRgbTerrain(), new MapterhornTerrain(), new EmptyTerrain({ name: "Empty" })],
     //deferredDisabled: true,
     //pixelRatio: 0.5,
-    //skybox: skybox,
+    skybox: skybox,
     // navigation: {
     //     minInertia: 1,
     //     maxInertia: 1.1,
