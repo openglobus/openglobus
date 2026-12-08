@@ -1,12 +1,8 @@
-import { PbfReader } from "../../../src/layer/mvt/PbfReader";
-import {
-    MVT_LINESTRING,
-    MVT_POINT,
-    MVT_POLYGON,
-    tileCoordinatesToLonLat,
-    VectorTile
-} from "../../../src/layer/mvt/VectorTile";
-import { MAX_LAT } from "../../../src/mercator";
+import { PbfReader } from "../src/tile/PbfReader";
+import { MVT_LINESTRING, MVT_POINT, MVT_POLYGON, tileCoordinatesToLonLat, VectorTile } from "../src/tile/VectorTile";
+import { mercator } from "@openglobus/og";
+
+const MAX_LAT = mercator.MAX_LAT;
 import { command, encodeTile, PbfWriter, zigzag } from "./pbfWriter";
 
 describe("PbfReader", () => {

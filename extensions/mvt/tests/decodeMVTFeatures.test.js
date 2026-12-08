@@ -1,9 +1,5 @@
-import {
-    decodeMVTFeatures,
-    getMVTDecodedProperties,
-    getMVTDecodedTransferables
-} from "../../../src/layer/mvt/decodeMVTFeatures";
-import { MVT_LINESTRING, MVT_POINT, tileCoordinatesToLonLat } from "../../../src/layer/mvt/VectorTile";
+import { decodeMVTFeatures, getMVTDecodedProperties, getMVTDecodedTransferables } from "../src/tile/decodeMVTFeatures";
+import { MVT_LINESTRING, MVT_POINT, tileCoordinatesToLonLat } from "../src/tile/VectorTile";
 import { command, encodeTile, zigzag } from "./pbfWriter";
 
 const point = (x, y) => [command(1, 1), zigzag(x), zigzag(y)];

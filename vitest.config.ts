@@ -14,6 +14,9 @@ export default defineConfig({
         setupFiles: ['./tests/setupTests.js'],
         alias: [{
             find: /^(.*)\.glsl$/, replacement: path.resolve(path.resolve(__dirname), 'tests/__mocks__/glslMock.js')
+        }, {
+            // Extensions in extensions/ are tested against the engine sources
+            find: /^@openglobus\/og$/, replacement: path.resolve(__dirname, 'src/index.ts')
         }]
     }
 });

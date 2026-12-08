@@ -1,5 +1,4 @@
-import { LonLat } from "../../LonLat";
-import * as mercator from "../../mercator";
+import { inverseLat, inverseLon, POLE, POLE2 } from "./mercator";
 import { PbfReader } from "./PbfReader";
 
 /**
@@ -288,6 +287,14 @@ function readFeature(tag: number, feature: VectorTileFeature, pbf: PbfReader) {
 }
 
 /**
+ * Geodetic coordinates in degrees.
+ */
+export interface IMVTLonLat {
+    lon: number;
+    lat: number;
+}
+
+/**
  * Converts tile-local coordinates of a Web Mercator tile to geodetic coordinates.
  * @param {number} px - Tile-local x, from the tile's west edge.
  * @param {number} py - Tile-local y, from the tile's north edge.
@@ -295,8 +302,8 @@ function readFeature(tag: number, feature: VectorTileFeature, pbf: PbfReader) {
  * @param {number} tileX - Tile x index.
  * @param {number} tileY - Tile y index.
  * @param {number} tileZoom - Tile zoom.
- * @param {LonLat} [res] - Result object.
- * @returns {LonLat} -
+ * @param {IMVTLonLat} [res] - Result object.
+ * @returns {IMVTLonLat} -
  */
 export function tileCoordinatesToLonLat(
     px: number,
@@ -305,10 +312,10 @@ export function tileCoordinatesToLonLat(
     tileX: number,
     tileY: number,
     tileZoom: number,
-    res: LonLat = new LonLat()
-): LonLat {
-    const size = mercator.POLE2 / Math.pow(2, tileZoom);
-    res.lon = mercator.inverse_lon(-mercator.POLE + (tileX + px / extent) * size);
-    res.lat = mercator.inverse_lat(mercator.POLE - (tileY + py / extent) * size);
+    res: IMVTLonLat = { lon: 0, lat: 0 }
+): IMVTLonLat {
+    const size = POLE2 / Math.pow(2, tileZoom);
+    res.lon = inverseLon(-POLE + (tileX + px / extent) * size);
+    res.lat = inverseLat(POLE - (tileY + py / extent) * size);
     return res;
 }

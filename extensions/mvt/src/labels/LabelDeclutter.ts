@@ -63,13 +63,13 @@ export class LabelDeclutter {
     }
 
     /**
-     * Places the box if it is on the screen and doesn't overlap already placed boxes.
+     * Whether the box can't be placed: it is out of the screen or overlaps a placed box.
      * @public
-     * @returns {boolean} True if the box has been placed.
+     * @returns {boolean} -
      */
-    public tryPlace(minX: number, minY: number, maxX: number, maxY: number): boolean {
+    public collides(minX: number, minY: number, maxX: number, maxY: number): boolean {
         if (maxX < 0 || maxY < 0 || minX > this._width || minY > this._height) {
-            return false;
+            return true;
         }
 
         const c0 = this._col(minX),
@@ -85,13 +85,28 @@ export class LabelDeclutter {
                 for (let i = 0; i < cell.length; i++) {
                     const j = cell[i];
                     if (minX < b[j + 2] && maxX > b[j] && minY < b[j + 3] && maxY > b[j + 1]) {
-                        return false;
+                        return true;
                     }
                 }
             }
         }
 
+        return false;
+    }
+
+    /**
+     * Places the box without a check. A label made of several boxes checks them all with collides first.
+     * @public
+     */
+    public insert(minX: number, minY: number, maxX: number, maxY: number) {
+        const c0 = this._col(minX),
+            c1 = this._col(maxX),
+            r0 = this._row(minY),
+            r1 = this._row(maxY);
+
+        const b = this._boxes;
         const index = b.length;
+
         b.push(minX, minY, maxX, maxY);
 
         for (let r = r0; r <= r1; r++) {
@@ -99,7 +114,18 @@ export class LabelDeclutter {
                 this._cells[r * this._cols + c].push(index);
             }
         }
+    }
 
+    /**
+     * Places the box if it is on the screen and doesn't overlap already placed boxes.
+     * @public
+     * @returns {boolean} True if the box has been placed.
+     */
+    public tryPlace(minX: number, minY: number, maxX: number, maxY: number): boolean {
+        if (this.collides(minX, minY, maxX, maxY)) {
+            return false;
+        }
+        this.insert(minX, minY, maxX, maxY);
         return true;
     }
 

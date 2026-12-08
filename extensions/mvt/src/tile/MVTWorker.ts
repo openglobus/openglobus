@@ -1,4 +1,4 @@
-import { BaseWorker } from "../../utils/BaseWorker";
+import { BaseWorker } from "@openglobus/og";
 import type { IMVTDecodedTile, IMVTDecodeRequest } from "./decodeMVTFeatures";
 //@ts-ignore
 import MVTWorkerImpl from "./MVTWorker.worker.js?worker&inline";

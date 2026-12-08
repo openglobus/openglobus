@@ -1,4 +1,4 @@
-import { getLabelCollisionBox, LabelDeclutter } from "../../../src/layer/mvt/LabelDeclutter";
+import { getLabelCollisionBox, LabelDeclutter } from "../src/labels/LabelDeclutter";
 
 describe("LabelDeclutter", () => {
     test("places boxes that don't overlap placed ones", () => {
