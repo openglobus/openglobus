@@ -223,7 +223,7 @@ export function htmlColorToRgb(htmlColor: string): Vec3 {
  */
 export function stringTemplate(template: string, params?: any): string {
     return template.replace(/{[^{}]+}/g, function (key) {
-        return params[key.replace(/[{}]+/g, "")] || "";
+        return params[key.replace(/[{}]+/g, "")] ?? "";
     });
 }
 
