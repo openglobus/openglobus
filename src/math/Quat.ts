@@ -175,9 +175,7 @@ export class Quat {
      * @returns {Quat} -
      */
     static getRotationBetweenVectors(u: Vec3, v: Vec3): Quat {
-        let w = u.cross(v);
-        let q = new Quat(w.x, w.y, w.z, 1.0 + u.dot(v));
-        return q.normalize();
+        return Quat.getRotationBetweenVectorsRes(u, v, new Quat());
     }
 
     /**
@@ -190,7 +188,12 @@ export class Quat {
      */
     static getRotationBetweenVectorsRes(u: Vec3, v: Vec3, res: Quat): Quat {
         let w = u.cross(v);
-        res.set(w.x, w.y, w.z, 1.0 + u.dot(v));
+        let dot = u.dot(v);
+        if (w.isZero() && dot < 0.0) {
+            w = Math.abs(u.x) > Math.abs(u.z) ? new Vec3(-u.y, u.x, 0.0) : new Vec3(0.0, -u.z, u.y);
+            return res.setFromAxisAngle(w, Math.PI);
+        }
+        res.set(w.x, w.y, w.z, 1.0 + dot);
         return res.normalize();
     }
 

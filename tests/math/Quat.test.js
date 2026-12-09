@@ -141,3 +141,19 @@ describe('Quat class', () => {
         expect(new Quat(1, 2, 3, 4).dot(new Quat(5, 6, 7, 8))).toBe(70);
     });
 });
+
+describe('Quat getRotationBetweenVectors', () => {
+    test('rotates a vector onto its exact opposite', () => {
+        for (const u of [Vec3.UNIT_X, Vec3.UNIT_Z, new Vec3(1, 2, 3).normal()]) {
+            const v = u.negateTo();
+            const q = Quat.getRotationBetweenVectors(u, v);
+            const qRes = Quat.getRotationBetweenVectorsRes(u, v, new Quat());
+
+            for (const r of [q.mulVec3(u), qRes.mulVec3(u)]) {
+                expect(r.x).toBeCloseTo(v.x, 12);
+                expect(r.y).toBeCloseTo(v.y, 12);
+                expect(r.z).toBeCloseTo(v.z, 12);
+            }
+        }
+    });
+});
