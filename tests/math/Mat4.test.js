@@ -15,3 +15,14 @@ describe('Mat4 class', () => {
     });
 
 });
+
+describe('Mat4 getQuat', () => {
+    test('removes non-uniform scaling per column', () => {
+        const mat = new Mat4().set([0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]).scale(new Vec3(2, 1, 1));
+        const q = mat.getQuat();
+        expect(q.x).toBeCloseTo(0, 12);
+        expect(q.y).toBeCloseTo(0, 12);
+        expect(q.z).toBeCloseTo(Math.SQRT1_2, 12);
+        expect(q.w).toBeCloseTo(Math.SQRT1_2, 12);
+    });
+});
