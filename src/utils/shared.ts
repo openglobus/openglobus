@@ -228,20 +228,17 @@ export function stringTemplate(template: string, params?: any): string {
 }
 
 /**
- * Replace template substrings between '${...}' tokens.
- * Also supports escaped '\${...}' tokens emitted by GLSL bundlers.
- * @param {string} template - String with templates in "${" and "}"
- * @param {Object} params - Template named object with subsrtings.
+ * Replaces '${key}' placeholders in GLSL shader source. Unlike {@link stringTemplate},
+ * it leaves '{...}' blocks of the shader code untouched.
+ * Also supports escaped '\${key}' tokens emitted by GLSL bundlers.
+ * Missing keys are replaced with an empty string.
+ * @param {string} template - Shader source with "${key}" placeholders.
+ * @param {Object} [params] - Values by placeholder key.
  * @returns {string} -
  *
- * @example <caption>Example from og.terrain that replaces tile indexes in url:</caption>
- * var substrings = {
- *       "x": 12,
- *       "y": 15,
- *       "z": 8
- * }
- * og.utils.stringTemplate2("http://earth3.openglobus.org/${z}/${y}/${x}.ddm", substrings);
- * //returns http://earth3.openglobus.org/8/15/12.ddm
+ * @example
+ * og.utils.stringTemplate2("#define AP_WIDTH float(${AP_WIDTH})\nvoid main() { ... }", { AP_WIDTH: 32 });
+ * //returns "#define AP_WIDTH float(32)\nvoid main() { ... }"
  */
 export function stringTemplate2(template: string, params?: Record<string, any>): string {
     return template.replace(/\\?\$\{([^}]+)\}/g, (_, key) => {
