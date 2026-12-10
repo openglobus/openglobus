@@ -438,7 +438,7 @@ export class Quat {
 
         this.x = sin_a * cos_lat * sin_long;
         this.y = sin_a * sin_lat;
-        this.z = sin_a * sin_lat * cos_long;
+        this.z = sin_a * cos_lat * cos_long;
         this.w = cos_a;
 
         return this;
@@ -453,7 +453,6 @@ export class Quat {
         let cos_a = this.w;
         let sin_a = Math.sqrt(1.0 - cos_a * cos_a);
 
-        // var angle = Math.acos(cos_a) * 2;
         if (Math.abs(sin_a) < 0.0005) {
             sin_a = 1;
         }
@@ -463,7 +462,7 @@ export class Quat {
         let tz = this.z / sin_a;
 
         let lon,
-            lat = -Math.asin(ty);
+            lat = Math.asin(math.clamp(ty, -1, 1));
 
         if (tx * tx + tz * tz < 0.0005) {
             lon = 0;
@@ -472,13 +471,13 @@ export class Quat {
         }
 
         if (lon < 0) {
-            lon += 360.0;
+            lon += TWO_PI;
         }
 
         return {
             lat: lat,
             lon: lon,
-            alpha: Math.acos(cos_a)
+            alpha: 2 * Math.acos(math.clamp(cos_a, -1, 1))
         };
     }
 

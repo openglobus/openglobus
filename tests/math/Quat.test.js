@@ -157,3 +157,38 @@ describe('Quat getRotationBetweenVectors', () => {
         }
     });
 });
+
+describe('Quat spherical coordinates', () => {
+    test('setFromSphericalCoords uses a unit rotation axis', () => {
+        const q = new Quat().setFromSphericalCoords(0, 0, Math.PI / 2);
+        expect(q.x).toBeCloseTo(0, 12);
+        expect(q.y).toBeCloseTo(0, 12);
+        expect(q.z).toBeCloseTo(Math.SQRT1_2, 12);
+        expect(q.w).toBeCloseTo(Math.SQRT1_2, 12);
+    });
+
+    test('getSphericalCoords returns a negative longitude wrapped in radians', () => {
+        const q = Quat.axisAngleToQuat(new Vec3(-1, 0, 0), Math.PI / 2);
+        expect(q.getSphericalCoords().lon).toBeCloseTo((3 * Math.PI) / 2, 12);
+    });
+
+    test('getSphericalCoords returns the lat, lon and angle setFromSphericalCoords was given', () => {
+        for (const [lat, lon, angle] of [
+            [0.3, 1.2, 0.8],
+            [-0.7, 4.0, 2.5],
+            [1.1, 0.1, Math.PI / 3]
+        ]) {
+            const c = new Quat().setFromSphericalCoords(lat, lon, angle).getSphericalCoords();
+            expect(c.lat).toBeCloseTo(lat, 12);
+            expect(c.lon).toBeCloseTo(lon, 12);
+            expect(c.alpha).toBeCloseTo(angle, 12);
+        }
+    });
+
+    test('getSphericalCoords does not return NaN for an axis at a pole', () => {
+        const q = new Quat(0, Math.sin(0.5) * (1 + 1e-15), 0, Math.cos(0.5));
+        const c = q.getSphericalCoords();
+        expect(c.lat).toBeCloseTo(Math.PI / 2, 6);
+        expect(Number.isNaN(c.alpha)).toBe(false);
+    });
+});
