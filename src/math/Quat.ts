@@ -631,14 +631,8 @@ export class Quat {
 
         let roll = Math.atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + sqy));
 
-        let a = w * y - z * x;
-
-        if (a < -1.0) {
-            a = -1.0;
-        } else if (a > 1.0) {
-            a = 1.0;
-        }
-        let pitch = Math.asin(2.0 * a);
+        // 2 * (w * y - z * x) can round to just above 1 at a 90 degree pitch
+        let pitch = Math.asin(math.clamp(2.0 * (w * y - z * x), -1.0, 1.0));
 
         let yaw = Math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (sqy + z * z));
 

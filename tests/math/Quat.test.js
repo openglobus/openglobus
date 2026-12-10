@@ -185,6 +185,11 @@ describe('Quat spherical coordinates', () => {
         }
     });
 
+    test('getEulerAngles returns a pitch of pi/2, not NaN, at 90 degrees', () => {
+        const e = new Quat().setFromEulerAngles(10, 90, 20).getEulerAngles();
+        expect(e.pitch).toBeCloseTo(Math.PI / 2, 12);
+    });
+
     test('getSphericalCoords does not return NaN for an axis at a pole', () => {
         const q = new Quat(0, Math.sin(0.5) * (1 + 1e-15), 0, Math.cos(0.5));
         const c = q.getSphericalCoords();
