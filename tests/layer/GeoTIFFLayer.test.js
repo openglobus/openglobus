@@ -91,6 +91,36 @@ describe("ColorScale & Palette", () => {
         expect(Array.from(rendered.data)).toEqual([...first, ...middle, ...last]);
     });
 
+    it.each([
+        ["hsv", "#ff0000", "#ff0006"],
+        ["spring", "#ff00ff", "#ffff00"],
+        ["summer", "#008066", "#ffff66"],
+        ["autumn", "#ff0000", "#ffff00"],
+        ["winter", "#0000ff", "#00ff80"],
+        ["bone", "#000000", "#ffffff"],
+        ["copper", "#000000", "#ffc77f"],
+        ["bluered", "#0000ff", "#ff0000"],
+        ["rdbu", "#050aac", "#b20a1c"],
+        ["picnic", "#0000ff", "#ff0000"],
+        ["portland", "#0c3383", "#d91e1e"],
+        ["blackbody", "#000000", "#a0c8ff"],
+        ["electric", "#000000", "#fffadc"],
+        ["ylgnbu", "#081d58", "#ffffd9"],
+        ["greens", "#00441b", "#f7fcf5"],
+        ["ylorrd", "#b10026", "#ffffcc"],
+        ["redblue", "#67001f", "#053061"]
+    ])("renders the endpoints of the built-in %s color scale", (name, low, high) => {
+        const raster = new Float32Array([0, 255]);
+        const rendered = renderSingleBandToImageData(raster, 2, 1, { colorScale: name, domain: [0, 255] });
+        expect(Array.from(rendered.data)).toEqual([...parseColor(low), ...parseColor(high)]);
+    });
+
+    it("uses the reference positions of the blackbody color stops", () => {
+        const raster = new Float32Array([51, 102]);
+        const rendered = renderSingleBandToImageData(raster, 2, 1, { colorScale: "blackbody", domain: [0, 255] });
+        expect(Array.from(rendered.data)).toEqual([230, 0, 0, 255, 230, 210, 0, 255]);
+    });
+
     it("should build 256-color LUT for custom color stops", () => {
         const lut = buildColorLUT({
             colors: [
