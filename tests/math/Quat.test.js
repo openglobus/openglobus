@@ -197,3 +197,17 @@ describe('Quat spherical coordinates', () => {
         expect(Number.isNaN(c.alpha)).toBe(false);
     });
 });
+
+describe('Quat.getLookAtSourceDest', () => {
+    test('leaves the destination point unchanged', () => {
+        const source = new Vec3(1, 2, 3);
+        const dest = new Vec3(4, -2, 8);
+
+        const q1 = Quat.getLookAtSourceDest(source, dest);
+        expect([dest.x, dest.y, dest.z]).toEqual([4, -2, 8]);
+        expect([source.x, source.y, source.z]).toEqual([1, 2, 3]);
+
+        const q2 = Quat.getLookAtSourceDest(source, dest);
+        expect([q2.x, q2.y, q2.z, q2.w]).toEqual([q1.x, q1.y, q1.z, q1.w]);
+    });
+});
