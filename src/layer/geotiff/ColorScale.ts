@@ -573,16 +573,19 @@ export const COLORSCALES: Record<string, ColorScaleDefinition> = {
         colors: ["#000000", "#1e0064", "#780064", "#a05a00", "#e6c800", "#fffadc"],
         positions: [0, 0.15, 0.4, 0.6, 0.8, 1]
     },
-    // ColorBrewer schemes by Cynthia Brewer (Apache-style license).
-    // https://colorbrewer2.org/export/LICENSE.txt
-    // YlGnBu, Greens, YlOrRd and RdBu (redblue) from https://colorbrewer2.org/export/colorbrewer.json
+    // YlGnBu, Greens, YlOrRd and RdBu (as redblue), 9- and 11-class, from
+    // https://colorbrewer2.org/export/colorbrewer.json
+    // This product includes color specifications and designs developed by Cynthia Brewer (http://colorbrewer.org/).
+    // Apache-style license: https://colorbrewer2.org/export/LICENSE.txt
     ylgnbu: {
         colors: ["#081d58", "#253494", "#225ea8", "#1d91c0", "#41b6c4", "#7fcdbb", "#c7e9b4", "#edf8b1", "#ffffd9"]
     },
     greens: {
         colors: ["#00441b", "#006d2c", "#238b45", "#41ab5d", "#74c476", "#a1d99b", "#c7e9c0", "#e5f5e0", "#f7fcf5"]
     },
-    ylorrd: { colors: ["#b10026", "#e31a1c", "#fc4e2a", "#fd8d3c", "#feb24c", "#fed976", "#ffeda0", "#ffffcc"] },
+    ylorrd: {
+        colors: ["#800026", "#bd0026", "#e31a1c", "#fc4e2a", "#fd8d3c", "#feb24c", "#fed976", "#ffeda0", "#ffffcc"]
+    },
     redblue: {
         colors: [
             "#67001f",
@@ -653,6 +656,8 @@ export function parseColor(color: string): [number, number, number, number] {
     return [0, 0, 0, 255];
 }
 
+const warnedColorScales = new Set<string>();
+
 /**
  * Builds a 256-color RGBA Lookup Table (Uint8Array of size 1024) from render options.
  */
@@ -679,7 +684,14 @@ export function buildColorLUT(options?: ISingleBandRenderOptions): Uint8Array {
         stops.sort((a, b) => a.pos - b.pos);
     } else {
         const scaleName = (options?.colorScale || "viridis").toLowerCase();
-        const def = COLORSCALES[scaleName] || COLORSCALES.viridis;
+        let def = COLORSCALES[scaleName];
+        if (!def) {
+            if (!warnedColorScales.has(scaleName)) {
+                warnedColorScales.add(scaleName);
+                console.warn(`[GeoTIFF] Unknown color scale "${options?.colorScale}", falling back to viridis.`);
+            }
+            def = COLORSCALES.viridis;
+        }
 
         if (def.colors instanceof Uint8Array) {
             // Already a precomputed 256*4 table

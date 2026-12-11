@@ -107,12 +107,25 @@ describe("ColorScale & Palette", () => {
         ["electric", "#000000", "#fffadc"],
         ["ylgnbu", "#081d58", "#ffffd9"],
         ["greens", "#00441b", "#f7fcf5"],
-        ["ylorrd", "#b10026", "#ffffcc"],
+        ["ylorrd", "#800026", "#ffffcc"],
         ["redblue", "#67001f", "#053061"]
     ])("renders the endpoints of the built-in %s color scale", (name, low, high) => {
         const raster = new Float32Array([0, 255]);
         const rendered = renderSingleBandToImageData(raster, 2, 1, { colorScale: name, domain: [0, 255] });
         expect(Array.from(rendered.data)).toEqual([...parseColor(low), ...parseColor(high)]);
+    });
+
+    it("warns once and falls back to viridis for an unknown color scale", () => {
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+        const lut = buildColorLUT({ colorScale: "not-a-scale" });
+        buildColorLUT({ colorScale: "not-a-scale" });
+
+        expect(lut).toEqual(buildColorLUT({ colorScale: "viridis" }));
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(warn.mock.calls[0][0]).toContain("not-a-scale");
+
+        warn.mockRestore();
     });
 
     it("uses the reference positions of the blackbody color stops", () => {
