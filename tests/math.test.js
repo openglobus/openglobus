@@ -221,9 +221,10 @@ describe('math module', () => {
         });
     });
 
-    test('Testing getAngleBetweenAzimuths', () => {
-        let res = getAngleBetweenAzimuths(0, 0);
-        expect(1).toBe(1);
+    test('getAngleBetweenAzimuths', () => {
+        expect(getAngleBetweenAzimuths(350, 10)).toBeCloseTo(-20);
+        expect(getAngleBetweenAzimuths(0, 360)).toBeCloseTo(0);
+        expect(getAngleBetweenAzimuths(180, 0)).toBeCloseTo(-180);
     });
 
 });
