@@ -53,7 +53,7 @@ class Plane {
     public getProjectionPoint(p: Vec3, vh?: Vec3): Vec3 {
         let v = p.sub(this.p),
             n = this.n,
-            dist = v.dot(n);
+            dist = v.dot(n) / n.dot(n);
 
         if (vh) {
             vh.copy(n).scale(dist);
