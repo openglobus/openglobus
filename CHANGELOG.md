@@ -51,6 +51,11 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 - Projector `color` render mode covers the surface like a decal instead of adding its color to it:
   opacity 1 shows the projector color or source as is, and black is rendered black. The `light`
   mode is unchanged. Overlapping projectors are stacked by `priority`, the higher one on top.
+- `Quat.setFromEulerAngles(pitch, yaw, roll)` takes radians instead of degrees and applies
+  roll around X, pitch around Y and yaw around Z, so it is the exact inverse of
+  `Quat.getEulerAngles()` (aerospace NED body frame, `q = Rz(yaw) * Ry(pitch) * Rx(roll)`).
+  Before, it took degrees and rotated pitch around X, yaw around Y and roll around Z.
+  `getEulerAngles()` is unchanged and now typed as `{ pitch, yaw, roll }`.
 - `CONTRIBUTING.md` synchronized with current project scripts and PR flow.
 - Bug report form simplified for faster issue creation and optional sandbox URL.
 

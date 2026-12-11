@@ -186,8 +186,37 @@ describe('Quat spherical coordinates', () => {
     });
 
     test('getEulerAngles returns a pitch of pi/2, not NaN, at 90 degrees', () => {
-        const e = new Quat().setFromEulerAngles(10, 90, 20).getEulerAngles();
+        const e = new Quat().setFromEulerAngles(Math.PI / 2, 0.5, 0.1).getEulerAngles();
         expect(e.pitch).toBeCloseTo(Math.PI / 2, 12);
+    });
+
+    test('getEulerAngles is the inverse of setFromEulerAngles', () => {
+        for (let pitch = -85; pitch <= 85; pitch += 17) {
+            for (let yaw = -175; yaw <= 180; yaw += 35) {
+                for (let roll = -175; roll <= 180; roll += 35) {
+                    const e = new Quat()
+                        .setFromEulerAngles(pitch * RADIANS, yaw * RADIANS, roll * RADIANS)
+                        .getEulerAngles();
+                    expect(e.pitch).toBeCloseTo(pitch * RADIANS, 12);
+                    expect(e.yaw).toBeCloseTo(yaw * RADIANS, 12);
+                    expect(e.roll).toBeCloseTo(roll * RADIANS, 12);
+                }
+            }
+        }
+    });
+
+    test('setFromEulerAngles rotates roll around X, pitch around Y and yaw around Z', () => {
+        const angle = 0.3;
+        for (const [q, axis] of [
+            [new Quat().setFromEulerAngles(0, 0, angle), Quat.xRotation(angle)],
+            [new Quat().setFromEulerAngles(angle, 0, 0), Quat.yRotation(angle)],
+            [new Quat().setFromEulerAngles(0, angle, 0), Quat.zRotation(angle)]
+        ]) {
+            expect(q.x).toBeCloseTo(axis.x, 12);
+            expect(q.y).toBeCloseTo(axis.y, 12);
+            expect(q.z).toBeCloseTo(axis.z, 12);
+            expect(q.w).toBeCloseTo(axis.w, 12);
+        }
     });
 
     test('getSphericalCoords does not return NaN for an axis at a pole', () => {
