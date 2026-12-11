@@ -4,7 +4,7 @@ import { BaseTileMaterialLayer } from "./BaseTileMaterialLayer";
 import type { BaseTileMaterialLayerEventsType } from "./BaseTileMaterialLayer";
 import type { Planet } from "../scene/Planet";
 import type { Segment } from "../segment/Segment";
-import type { TypedArray } from "geotiff";
+import type { TypedArray } from "../utils/shared";
 import { RENDERING } from "../quadTree/quadTree";
 import {
     createImageData,
@@ -20,9 +20,9 @@ import {
     type IBandStats,
     type IGeoTIFFLayerParams,
     type IGeoTIFFMetadata,
-    type IGeoTIFFReader,
     type IGeoTIFFRenderOptions,
     type IGeoTIFFSourceItem,
+    type IRasterReader,
     type DecodedTileData
 } from "./geotiff";
 
@@ -63,7 +63,7 @@ function stretchChannel(channel: IBandChannelOptions | undefined, bandStats: IBa
 export class GeoTIFFLayer extends BaseTileMaterialLayer {
     public override events: GeoTIFFEventsType;
 
-    protected _reader: IGeoTIFFReader;
+    protected _reader: IRasterReader;
     protected _renderOptions: IGeoTIFFRenderOptions;
     protected _tileSize: number;
 
@@ -91,12 +91,7 @@ export class GeoTIFFLayer extends BaseTileMaterialLayer {
         // @ts-ignore
         this.events = this.events.registerNames(GEOTIFF_EVENTS);
 
-        const isMultiSource = Array.isArray(options.sources) && options.sources.length > 0;
-        if (isMultiSource) {
-            this._reader = new MultiGeoTIFFReader(options);
-        } else {
-            this._reader = new GeoTIFFReader(options);
-        }
+        this._reader = this._createReader(options);
 
         const initialNodata =
             options.renderOptions?.nodata !== undefined
@@ -132,6 +127,16 @@ export class GeoTIFFLayer extends BaseTileMaterialLayer {
         this._updateReadSamples();
 
         this._readyPromise = this._initReader();
+    }
+
+    /**
+     * Creates the reader of the layer source, a subclass may read another raster format.
+     */
+    protected _createReader(options: IGeoTIFFLayerParams): IRasterReader {
+        if (Array.isArray(options.sources) && options.sources.length > 0) {
+            return new MultiGeoTIFFReader(options);
+        }
+        return new GeoTIFFReader(options);
     }
 
     /**
@@ -225,7 +230,7 @@ export class GeoTIFFLayer extends BaseTileMaterialLayer {
         return super.isIdle && this._activeRequestsCount === 0 && this._pendingsQueue.length === 0;
     }
 
-    public get reader(): IGeoTIFFReader {
+    public get reader(): IRasterReader {
         return this._reader;
     }
 
@@ -308,13 +313,20 @@ export class GeoTIFFLayer extends BaseTileMaterialLayer {
             // Re-render in-memory rasters instantly without reloading tiles or destroying textures.
             this._reapplyRenderOptions(fullUpdate);
         } else {
-            // Sample/band selection changed: cancel pending requests, clear caches, and clear quadtree materials
-            this.abortLoading();
-            this.clearCache();
-            if (this._planet) {
-                this._planet.quadTreeStrategy.clearLayerMaterial(this, false);
-                this._planet.renderer?.requestRedraw();
-            }
+            // Sample/band selection changed
+            this._reloadTiles();
+        }
+    }
+
+    /**
+     * Reloads all tiles: cancels pending requests, clears caches, and clears quadtree materials.
+     */
+    protected _reloadTiles(): void {
+        this.abortLoading();
+        this.clearCache();
+        if (this._planet) {
+            this._planet.quadTreeStrategy.clearLayerMaterial(this, false);
+            this._planet.renderer?.requestRedraw();
         }
     }
 
@@ -747,12 +759,7 @@ export class GeoTIFFLayer extends BaseTileMaterialLayer {
                     return;
                 }
 
-                material.applyImage(image);
-
-                const e = this.events.load;
-                if (e && e.handlers.length) {
-                    this.events.dispatch(e, material);
-                }
+                this._applyTileImage(material, image, tileData);
             })
             .catch((err) => {
                 this._activeRequestsCount--;
@@ -768,8 +775,27 @@ export class GeoTIFFLayer extends BaseTileMaterialLayer {
                     material.textureNotExists();
                     console.error("[GeoTIFFLayer] Error loading tile:", err);
                 }
-            });
+            })
+            .finally(() => this._onTileRequestEnd(material));
     }
+
+    /**
+     * Shows the image of a read tile and dispatches the load event. A subclass may hold the image, or drop a stale
+     * one and enqueue the tile again.
+     */
+    protected _applyTileImage(material: Material, image: ImageData, tileData: DecodedTileData): void {
+        material.applyImage(image);
+
+        const e = this.events.load;
+        if (e && e.handlers.length) {
+            this.events.dispatch(e, material);
+        }
+    }
+
+    /**
+     * Called when a tile request is over, after it succeeded or failed.
+     */
+    protected _onTileRequestEnd(material: Material): void {}
 
     /**
      * Renders the tile rasters into an image that goes straight into the tile texture.
