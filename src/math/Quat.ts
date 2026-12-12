@@ -154,7 +154,7 @@ export class Quat {
      * @returns {Quat} -
      */
     static getLookAtSourceDest(sourcePoint: Vec3, destPoint: Vec3): Quat {
-        let forwardVector = destPoint.subA(sourcePoint).normalize();
+        let forwardVector = destPoint.sub(sourcePoint).normalize();
         let dot = Vec3.FORWARD.dot(forwardVector);
         if (Math.abs(dot - -1.0) < 0.000001) {
             return Quat.axisAngleToQuat(Vec3.UP, Math.PI);
