@@ -145,7 +145,7 @@ export class Vec2 {
      * @returns {number}
      */
     static angle(a: Vec2, b: Vec2): number {
-        return Math.acos(a.dot(b) / Math.sqrt(a.length2() * b.length2()));
+        return Math.atan2(Math.abs(a.x * b.y - a.y * b.x), a.dot(b));
     }
 
     /**
