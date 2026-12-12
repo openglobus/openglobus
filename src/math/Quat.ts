@@ -224,11 +224,6 @@ export class Quat {
         return Quat.axisAngleToQuat(rotAxis, rotAngle);
     }
 
-    // static setFromEulerAngles(pitch: number, yaw: number, roll: number): Quat {
-    //     let res = new Quat();
-    //     return res.setFromEulerAngles(pitch, yaw, roll);
-    // }
-
     /**
      * Returns true if the components are zero.
      * @public
@@ -585,17 +580,21 @@ export class Quat {
     }
 
     /**
-     * Sets current Quat by Euler's angles.
+     * Sets current Quat by Euler's angles in the aerospace NED body frame (X forward, Y right,
+     * Z down): roll around X, pitch around Y and yaw around Z, applied in the order
+     * q = Rz(yaw) * Ry(pitch) * Rx(roll). The inverse of {@link Quat#getEulerAngles}.
+     * For the OpenGL camera frame use {@link Quat#setPitchYawRoll} instead; a Quat built
+     * by one of these pairs can't be read with the other.
      * @public
-     * @param {number} pitch - Pitch angle in degrees.
-     * @param {number} yaw - Yaw angle in degrees.
-     * @param {number} roll - Roll angle in degrees.
+     * @param {number} pitch - Pitch angle around Y in radians.
+     * @param {number} yaw - Yaw angle around Z in radians.
+     * @param {number} roll - Roll angle around X in radians.
      * @returns {Quat} -
      */
     public setFromEulerAngles(pitch: number, yaw: number, roll: number): Quat {
-        let ex = pitch * math.RADIANS_HALF,
-            ey = yaw * math.RADIANS_HALF,
-            ez = roll * math.RADIANS_HALF;
+        let ex = roll * 0.5,
+            ey = pitch * 0.5,
+            ez = yaw * 0.5;
 
         let cr = Math.cos(ex),
             cp = Math.cos(ey),
@@ -617,11 +616,15 @@ export class Quat {
     }
 
     /**
-     * Returns Euler's angles of the current Quat.
+     * Returns Euler's angles of the current Quat in the aerospace NED body frame (X forward,
+     * Y right, Z down): roll around X, pitch around Y and yaw around Z, for the order
+     * q = Rz(yaw) * Ry(pitch) * Rx(roll). The inverse of {@link Quat#setFromEulerAngles}
+     * for a pitch in (-PI/2, PI/2). For the OpenGL camera frame use {@link Quat#getPitch},
+     * {@link Quat#getYaw} and {@link Quat#getRoll} instead.
      * @public
-     * @returns {Object} -
+     * @returns {{ pitch: number, yaw: number, roll: number }} - Angles in radians.
      */
-    public getEulerAngles(): any {
+    public getEulerAngles(): { pitch: number; yaw: number; roll: number } {
         let x = this.x,
             y = this.y,
             z = this.z,
