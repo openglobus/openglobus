@@ -2,6 +2,7 @@ import * as math from "./math";
 import * as mercator from "./mercator";
 import { Ellipsoid } from "./ellipsoid/Ellipsoid";
 import { LonLat } from "./LonLat";
+import { Vec3 } from "./math/Vec3";
 
 /**
  * Represents geographical coordinates extent.
@@ -303,34 +304,47 @@ export class Extent {
      * @return {Array.<number>} Cartesian 3d coordinate array. (exactly 6 entries)
      */
     public getCartesianBounds(ellipsoid: Ellipsoid): [number, number, number, number, number, number] {
-        let xmin = math.MAX,
-            xmax = math.MIN,
-            ymin = math.MAX,
-            ymax = math.MIN,
-            zmin = math.MAX,
-            zmax = math.MIN;
+        // x = r(lat) * cos(lon), y = r(lat) * sin(lon), and z depends only on the
+        // latitude; r, the distance from the axis, is largest at the equator. So
+        // the extremes can be where the extent crosses the equator or longitude
+        // 0 or +-90 degrees, not only at its corners.
+        const sw = this.southWest,
+            ne = this.northEast;
 
-        const v = [
-            new LonLat(this.southWest.lon, this.southWest.lat),
-            new LonLat(this.southWest.lon, this.northEast.lat),
-            new LonLat(this.northEast.lon, this.northEast.lat),
-            new LonLat(this.northEast.lon, this.southWest.lat)
+        const p = new Vec3();
+
+        ellipsoid.geodeticToCartesian(0, sw.lat, 0, p);
+        const zmin = p.z,
+            rs = p.x;
+
+        ellipsoid.geodeticToCartesian(0, ne.lat, 0, p);
+        const zmax = p.z,
+            rn = p.x;
+
+        const rmax = sw.lat <= 0 && ne.lat >= 0 ? ellipsoid.equatorialSize : Math.max(rs, rn),
+            rmin = Math.min(rs, rn);
+
+        const west = sw.lon * math.RADIANS,
+            east = ne.lon * math.RADIANS;
+
+        const cosW = Math.cos(west),
+            cosE = Math.cos(east),
+            sinW = Math.sin(west),
+            sinE = Math.sin(east);
+
+        const cosMax = sw.lon <= 0 && ne.lon >= 0 ? 1 : Math.max(cosW, cosE),
+            cosMin = Math.min(cosW, cosE),
+            sinMax = sw.lon <= 90 && ne.lon >= 90 ? 1 : Math.max(sinW, sinE),
+            sinMin = sw.lon <= -90 && ne.lon >= -90 ? -1 : Math.min(sinW, sinE);
+
+        return [
+            cosMin * (cosMin < 0 ? rmax : rmin),
+            sinMin * (sinMin < 0 ? rmax : rmin),
+            zmin,
+            cosMax * (cosMax > 0 ? rmax : rmin),
+            sinMax * (sinMax > 0 ? rmax : rmin),
+            zmax
         ];
-
-        for (let i = 0; i < v.length; i++) {
-            const coord = ellipsoid.lonLatToCartesian(v[i]);
-            const x = coord.x;
-            const y = coord.y;
-            const z = coord.z;
-            if (x < xmin) xmin = x;
-            if (x > xmax) xmax = x;
-            if (y < ymin) ymin = y;
-            if (y > ymax) ymax = y;
-            if (z < zmin) zmin = z;
-            if (z > zmax) zmax = z;
-        }
-
-        return [xmin, ymin, zmin, xmax, ymax, zmax];
     }
 
     public toString(): string {
