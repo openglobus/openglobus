@@ -1,0 +1,329 @@
+<!--
+    Place names, borders and roads over satellite imagery, from vector tiles.
+
+    Build the engine and the extension first, then serve the repository root:
+        npm run build            (or npm run dev)
+        cd extensions/mvt && npm install && npm run build
+        npm run serve            (in the repository root)
+    and open http://localhost:3000/extensions/mvt/mvt.html
+
+    Url parameters: ?lon=&lat=&zoom= start view, ?atmosphere=0, ?deferred=0, ?terrain=0, ?light=1 (day and night),
+    ?load=1 loads the extension at runtime with globe.extensions.load instead of importing it.
+-->
+<html>
+    <head>
+        <title>OpenGlobus - Vector tiles names, borders and roads</title>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="stylesheet" href="../../css/og.css" type="text/css" />
+        <style>
+            body {
+                padding: 0;
+                margin: 0;
+            }
+
+            #panel {
+                position: absolute;
+                top: 10px;
+                left: 10px;
+                z-index: 10;
+                padding: 10px 12px;
+                border-radius: 6px;
+                background: rgba(20, 24, 30, 0.85);
+                color: #eee;
+                font: 13px/1.5 sans-serif;
+                min-width: 220px;
+            }
+
+            #panel label {
+                display: block;
+                cursor: pointer;
+            }
+
+            #panel .group {
+                margin-top: 6px;
+                padding-top: 6px;
+                border-top: 1px solid rgba(255, 255, 255, 0.15);
+            }
+
+            #panel .columns {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+            }
+
+            #panel button {
+                margin: 6px 4px 0 0;
+            }
+
+            #stats {
+                margin-top: 8px;
+                font-family: monospace;
+                font-size: 12px;
+                white-space: pre;
+                color: #9fd3ff;
+            }
+
+            #picked {
+                margin-top: 6px;
+                max-width: 260px;
+                font-size: 12px;
+                color: #ffd27f;
+                word-break: break-word;
+            }
+        </style>
+        <!-- The page and the extension take the same engine module -->
+        <script type="importmap">
+            { "imports": { "@openglobus/og": "../../lib/og.es.js" } }
+        </script>
+    </head>
+
+    <body>
+        <div id="globus" style="position: absolute; width: 100%; height: 100%"></div>
+
+        <div id="panel">
+            <b>Names, borders and roads (OpenFreeMap)</b>
+            <div class="columns" id="kinds">
+                <label><input type="checkbox" data-kind="continents" checked /> continents</label>
+                <label><input type="checkbox" data-kind="countries" checked /> countries</label>
+                <label><input type="checkbox" data-kind="regions" checked /> regions</label>
+                <label><input type="checkbox" data-kind="cities" checked /> cities</label>
+                <label><input type="checkbox" data-kind="towns" checked /> towns</label>
+                <label><input type="checkbox" data-kind="villages" checked /> villages</label>
+                <label><input type="checkbox" data-kind="water" checked /> water</label>
+                <label><input type="checkbox" data-kind="dots" checked /> city dots</label>
+            </div>
+            <div class="group columns" id="lines">
+                <label><input type="checkbox" data-line="borders" checked /> borders</label>
+                <label><input type="checkbox" data-line="regionBorders" checked /> region borders</label>
+                <label><input type="checkbox" data-line="roads" checked /> roads</label>
+                <label><input type="checkbox" data-line="minorRoads" checked /> minor roads</label>
+            </div>
+            <div class="group">
+                <label
+                    >language
+                    <select id="language">
+                        <option value="en">English</option>
+                        <option value="latin">Latin letters</option>
+                        <option value="local">local</option>
+                        <option value="de">German</option>
+                        <option value="fr">French</option>
+                        <option value="es">Spanish</option>
+                        <option value="ru">Russian</option>
+                        <option value="el">Greek</option>
+                    </select>
+                </label>
+                <label
+                    >text size <input type="range" id="scale" min="0.6" max="2" step="0.1" />
+                    <span id="scaleValue"></span
+                ></label>
+            </div>
+            <div class="group">
+                <label><input type="checkbox" id="visibility" checked /> labels</label>
+                <label><input type="checkbox" id="declutter" checked /> declutter</label>
+                <label><input type="checkbox" id="horizon" checked /> clear horizon</label>
+                <label><input type="checkbox" id="terrain" checked /> terrain</label>
+            </div>
+            <div class="group">
+                <button data-fly="15, 48, 1.6">World</button>
+                <button data-fly="12, 49, 3.4">Europe</button>
+                <button data-fly="12, 49, 5.2">Central Europe</button>
+                <button data-fly="14.4, 50.05, 7.2">Czechia</button>
+                <button data-fly="24.105, 56.949, 10.5">Riga</button>
+                <button data-fly="-74.0, 40.72, 9">New York</button>
+            </div>
+            <div id="stats"></div>
+            <div id="picked"></div>
+        </div>
+
+        <script type="module">
+            import {
+                Globe,
+                Bing,
+                OpenStreetMap,
+                control,
+                LonLat,
+                EmptyTerrain,
+                MapterhornTerrain
+            } from "@openglobus/og";
+
+            const urlParams = new URLSearchParams(location.search);
+
+            const useTerrain = urlParams.get("terrain") !== "0";
+
+            const terrain = new MapterhornTerrain();
+            const emptyTerrain = new EmptyTerrain();
+
+            const osm = new OpenStreetMap("OpenStreetMap", { visibility: false, isBaseLayer: true });
+
+            const globe = new Globe({
+                target: "globus",
+                name: "Earth",
+                atmosphereEnabled: urlParams.get("atmosphere") !== "0",
+                deferredDisabled: urlParams.get("deferred") === "0",
+                // Always noon under the camera, so the names are read over lit imagery. ?light=1 is the real Sun
+                sun:
+                    urlParams.get("light") === "1" ? undefined : { localDateTime: new Date(Date.UTC(2026, 5, 21, 12)) },
+                terrain: useTerrain ? terrain : emptyTerrain,
+                layers: [new Bing(), osm],
+                maxGridSize: 256,
+                resourcesSrc: "../../res",
+                fontsSrc: "../../res/fonts"
+            });
+
+            // The extension is a module the app imports, or loads at runtime by its url
+            const mvtExtension = urlParams.get("load")
+                ? (await globe.extensions.load("./dist/index.js", { og: await import("@openglobus/og") })).exports
+                : await import("./dist/index.js");
+
+            const {
+                MVTLayer,
+                satelliteLabels,
+                satelliteLines,
+                OPENFREEMAP_TILEJSON,
+                OPENFREEMAP_ATTRIBUTION,
+                resolutionFromZoom
+            } = mvtExtension;
+
+            // What the panel shows, the preset makes the label rules of it
+            const state = {
+                continents: true,
+                countries: true,
+                regions: true,
+                cities: true,
+                towns: true,
+                villages: true,
+                water: true,
+                dots: true,
+                language: "en"
+            };
+
+            // Borders and roads: lines on the terrain, sharp at any zoom
+            const lineState = { borders: true, regionBorders: true, roads: true, minorRoads: true };
+
+            const mvt = new MVTLayer("Place names", {
+                tileJson: OPENFREEMAP_TILEJSON,
+                attribution: OPENFREEMAP_ATTRIBUTION,
+                labels: satelliteLabels(state),
+                lines: satelliteLines(lineState),
+                // The fonts of the extension are next to its module, dist/fonts. An extension loaded at runtime
+                // doesn't know where it is from
+                fontsSrc: "./dist/fonts",
+                labelScale: Number(urlParams.get("scale")) || 1
+            });
+
+            globe.planet.addLayer(mvt);
+
+            window.globe = globe;
+            window.mvt = mvt;
+
+            globe.planet.addControl(new control.LayerSwitcher());
+
+            // Camera height that shows the place at the style zoom, as a Mapbox GL map at this zoom does
+            const zoomToHeight = (lat, zoom) => {
+                const cam = globe.planet.camera;
+                const viewportHeight = globe.renderer.handler.canvas.clientHeight;
+                const resolution = resolutionFromZoom(zoom, lat);
+                return (resolution * viewportHeight) / (2 * Math.tan((cam.getViewAngle() * Math.PI) / 360));
+            };
+
+            const fly = (lon, lat, zoom, duration = 2000) => {
+                const ll = new LonLat(lon, lat, zoomToHeight(lat, zoom));
+                if (duration) {
+                    globe.planet.camera.flyLonLat(ll, { duration });
+                } else {
+                    globe.planet.camera.setLonLat(ll);
+                }
+            };
+
+            window.fly = fly;
+
+            fly(
+                Number(urlParams.get("lon") ?? 15),
+                Number(urlParams.get("lat") ?? 48),
+                Number(urlParams.get("zoom") ?? 1.6),
+                0
+            );
+
+            document.querySelectorAll("[data-fly]").forEach((btn) => {
+                btn.addEventListener("click", () => fly(...btn.dataset.fly.split(",").map(Number)));
+            });
+
+            // The labels of the loaded tiles are made again, nothing is loaded
+            const applyRules = () => mvt.setLabelRules(satelliteLabels(state));
+
+            document.querySelectorAll("[data-kind]").forEach((input) => {
+                input.addEventListener("change", () => {
+                    state[input.dataset.kind] = input.checked;
+                    applyRules();
+                });
+            });
+
+            // The lines are made again of the loaded tiles
+            document.querySelectorAll("[data-line]").forEach((input) => {
+                input.addEventListener("change", () => {
+                    lineState[input.dataset.line] = input.checked;
+                    mvt.setLineRules(satelliteLines(lineState));
+                });
+            });
+
+            document.getElementById("language").addEventListener("change", (e) => {
+                state.language = e.target.value;
+                applyRules();
+            });
+
+            const scaleInput = document.getElementById("scale"),
+                scaleValue = document.getElementById("scaleValue");
+            scaleInput.value = scaleValue.textContent = mvt.labelScale;
+            scaleInput.addEventListener("input", () => {
+                mvt.labelScale = scaleValue.textContent = Number(scaleInput.value);
+            });
+
+            document.getElementById("visibility").addEventListener("change", (e) => {
+                mvt.setVisibility(e.target.checked);
+            });
+
+            document.getElementById("declutter").addEventListener("change", (e) => {
+                mvt.declutter = e.target.checked;
+            });
+
+            // Tilted camera: no names near the horizon, as Mapbox GL does
+            document.getElementById("horizon").addEventListener("change", (e) => {
+                mvt.maxCenterDistance = e.target.checked ? 2 : Infinity;
+            });
+
+            const terrainInput = document.getElementById("terrain");
+            terrainInput.checked = useTerrain;
+            terrainInput.addEventListener("change", (e) => {
+                globe.planet.setTerrain(e.target.checked ? terrain : emptyTerrain);
+            });
+
+            const picked = document.getElementById("picked");
+
+            mvt.events.on("lclick", (e) => {
+                const p = e.pickingObject && e.pickingObject.properties;
+                picked.textContent = p ? JSON.stringify(p) : "";
+            });
+
+            mvt.events.on("mouseenter", () => {
+                document.body.style.cursor = "pointer";
+            });
+
+            mvt.events.on("mouseleave", () => {
+                document.body.style.cursor = "";
+            });
+
+            const statsEl = document.getElementById("stats");
+            setInterval(() => {
+                const s = mvt.getStats();
+                statsEl.textContent =
+                    `style zoom    ${s.styleZoom.toFixed(2)}\n` +
+                    `tiles cached  ${s.tiles}\n` +
+                    `tiles shown   ${s.shownTiles}  z[${s.zooms.join(",")}]\n` +
+                    `requests      ${s.requests}\n` +
+                    `labels drawn  ${s.drawnLabels} / ${s.labels}\n` +
+                    `quads         ${s.quads}\n` +
+                    `line draws    ${s.lineDraws}`;
+            }, 250);
+        </script>
+    </body>
+</html>
