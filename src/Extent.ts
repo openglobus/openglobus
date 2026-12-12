@@ -310,12 +310,28 @@ export class Extent {
             zmin = math.MAX,
             zmax = math.MIN;
 
-        const v = [
-            new LonLat(this.southWest.lon, this.southWest.lat),
-            new LonLat(this.southWest.lon, this.northEast.lat),
-            new LonLat(this.northEast.lon, this.northEast.lat),
-            new LonLat(this.northEast.lon, this.southWest.lat)
-        ];
+        // x and y reach their extremes at the edges of the extent or where it
+        // crosses a multiple of 90 degrees of longitude or the equator, so the
+        // corners alone are not enough.
+        const sw = this.southWest,
+            ne = this.northEast;
+        const lons = [sw.lon, ne.lon],
+            lats = [sw.lat, ne.lat];
+        for (let lon = -180; lon <= 180; lon += 90) {
+            if (lon > sw.lon && lon < ne.lon) {
+                lons.push(lon);
+            }
+        }
+        if (sw.lat < 0 && ne.lat > 0) {
+            lats.push(0);
+        }
+
+        const v: LonLat[] = [];
+        for (let i = 0; i < lons.length; i++) {
+            for (let j = 0; j < lats.length; j++) {
+                v.push(new LonLat(lons[i], lats[j]));
+            }
+        }
 
         for (let i = 0; i < v.length; i++) {
             const coord = ellipsoid.lonLatToCartesian(v[i]);
