@@ -11,8 +11,13 @@ const LOADER_EVENTS: LoaderEventsList = ["loadend", "layerloadend"];
 const MAX_TIMEOUT = 2147483647;
 
 /**
- * Loader response. status: "ready", "error", "abort", or "offline" - the request failed because
- * the connection is lost, it should be retried when the connection is restored, see NetworkMonitor.
+ * Loader response.
+ * status:
+ *  - "ready",
+ *  - "error",
+ *  - "abort",
+ *  - "offline" - the request failed because the connection is lost,
+ *  it should be retried when the connection is restored, see NetworkMonitor.
  */
 export interface IResponse {
     status: string;
@@ -24,14 +29,6 @@ export interface IResponse {
 type IResponseCallback = (response: IResponse) => void;
 
 export type FetchCache = "default" | "no-store" | "no-cache" | "reload" | "force-cache" | "only-if-cached";
-
-// interface IResponseHandler {
-//     json: (r: Response) => Promise<any>;
-//     blob: (r: Response) => Promise<Blob>;
-//     arrayBuffer: (r: Response) => Promise<ArrayBuffer>;
-//     imageBitmap: (r: Response) => Promise<ImageBitmap>;
-//     text: (r: Response) => Promise<string>;
-// }
 
 interface Obj<T> {
     __id: number;
@@ -54,7 +51,6 @@ type QueueData<T> = {
     params: QueryParams<T>;
     callback: IResponseCallback;
     retried?: boolean;
-    // the sender counter the request was made with, abort drops it
     requestCounter?: RequestCounter<T>;
 };
 
@@ -71,6 +67,7 @@ type RequestCounter<T> = {
  * @class
  * @param {number} [maxRequests=24] - Maximum number of simultaneous requests.
  * @param {number} [timeout=30000] - Request timeout in milliseconds, 0 or Infinity disables it.
+ * A request with its own options.signal has no timeout, its abort gives the "abort" status.
  */
 export class Loader<T extends Obj<T>> {
     public MAX_REQUESTS: number;
@@ -81,7 +78,7 @@ export class Loader<T extends Obj<T>> {
 
     protected _loading: number;
 
-    protected _queue: QueueData<T>[]; //new QueueArray();
+    protected _queue: QueueData<T>[];
 
     protected _held: Set<QueueData<T>>;
 
@@ -89,7 +86,9 @@ export class Loader<T extends Obj<T>> {
 
     protected _senderRequestCounter: RequestCounter<T>[];
 
-    protected _promises: { [key: string]: (r: Response) => Promise<any> }; //IResponseHandler;
+    protected _promises: { [key: string]: (r: Response) => Promise<any> };
+
+    protected _loadendDispatched: boolean;
 
     constructor(maxRequests: number = 24, timeout: number = 30000) {
         this.MAX_REQUESTS = maxRequests;
@@ -100,13 +99,15 @@ export class Loader<T extends Obj<T>> {
 
         this._loading = 0;
 
-        this._queue = []; //new QueueArray();
+        this._queue = [];
 
         this._held = new Set();
 
         this._networkMonitor = NetworkMonitor.getDefault();
 
         this._senderRequestCounter = [];
+
+        this._loadendDispatched = true;
 
         this._promises = {
             json: (r) => r.json(),
@@ -123,18 +124,23 @@ export class Loader<T extends Obj<T>> {
     }
 
     public load(params: QueryParams<T>, callback: IResponseCallback) {
-        let requestCounter: RequestCounter<T> | undefined;
-        if (params.sender) {
-            if (!this._senderRequestCounter[params.sender.__id]) {
-                this._senderRequestCounter[params.sender.__id] = {
-                    sender: params.sender,
+        let sender = params.sender,
+            requestCounter: RequestCounter<T> | undefined;
+
+        if (sender) {
+            requestCounter = this._senderRequestCounter[sender.__id];
+
+            if (!requestCounter) {
+                requestCounter = this._senderRequestCounter[sender.__id] = {
+                    sender,
                     counter: 0,
                     __requestCounterFrame__: 0
                 };
             }
-            requestCounter = this._senderRequestCounter[params.sender.__id];
             requestCounter.counter++;
         }
+
+        this._loadendDispatched = false;
         this._queue.push({ params, callback, requestCounter });
         this._exec();
     }
@@ -145,6 +151,7 @@ export class Loader<T extends Obj<T>> {
                 if (response.status !== "network") {
                     return response;
                 }
+
                 return this._networkMonitor.reportNetworkError().then((lost: boolean) => {
                     if (lost) {
                         return { status: "offline", msg: response.msg };
@@ -152,6 +159,7 @@ export class Loader<T extends Obj<T>> {
                     return retried ? { status: "error", msg: response.msg } : attempt(true);
                 });
             });
+
         return attempt(false);
     }
 
@@ -161,11 +169,16 @@ export class Loader<T extends Obj<T>> {
      * @protected
      */
     protected _request(params: QueryParams<T>): Promise<IResponse> {
+        let parse = this._promises[params.type || "blob"];
+
+        if (!parse) {
+            return Promise.resolve({ status: "error", msg: `Unknown data type '${params.type}'` });
+        }
+
         let statusCode: number | undefined,
             timeoutId: ReturnType<typeof setTimeout> | undefined,
             options = params.options || {};
 
-        // the request with its own signal has no timeout, setTimeout fires at once over 2^31 - 1 ms
         if (this.timeout > 0 && this.timeout <= MAX_TIMEOUT && !options.signal) {
             const controller = new AbortController();
             timeoutId = setTimeout(() => controller.abort(), this.timeout);
@@ -178,7 +191,7 @@ export class Loader<T extends Obj<T>> {
                     statusCode = response.status;
                     throw Error(`Unable to load '${params.src}'`);
                 }
-                return this._promises[params.type || "blob"](response);
+                return parse(response);
             })
 
             .then((data: any) => {
@@ -188,10 +201,12 @@ export class Loader<T extends Obj<T>> {
 
             .catch((err: Error) => {
                 clearTimeout(timeoutId);
-                const network =
-                    statusCode === undefined &&
-                    !(params.options && params.options.signal && params.options.signal.aborted) &&
-                    (err instanceof TypeError || err.name === "AbortError");
+                if (params.options?.signal?.aborted) {
+                    return { status: "abort", msg: err.toString() };
+                }
+
+                const network = statusCode === undefined && (err instanceof TypeError || err.name === "AbortError");
+
                 return { status: network ? "network" : "error", msg: err.toString(), statusCode };
             });
     }
@@ -210,36 +225,51 @@ export class Loader<T extends Obj<T>> {
         return sender.isIdle;
     }
 
-    protected _checkLoadend(request: RequestCounter<T>, sender: T) {
-        if (request.counter === 0 && (!sender._planet || sender._planet.quadTreeStrategy?._terrainCompletedActivated)) {
-            sender.events.dispatch(sender.events.loadend, sender);
-            this.events.dispatch(this.events.layerloadend, sender);
-            request.__requestCounterFrame__ = 0;
-        } else {
-            request.__requestCounterFrame__ = requestAnimationFrame(() => {
-                this._checkLoadend(request, sender);
-            });
+    protected _checkLoadend(request: RequestCounter<T>) {
+        request.__requestCounterFrame__ = 0;
+
+        if (request.counter !== 0) {
+            return;
         }
+
+        let sender = request.sender;
+
+        if (sender._planet && !sender._planet.quadTreeStrategy?._terrainCompletedActivated) {
+            this._scheduleLoadend(request);
+            return;
+        }
+
+        sender.events.dispatch(sender.events.loadend, sender);
+        this.events.dispatch(this.events.layerloadend, sender);
+    }
+
+    protected _scheduleLoadend(request: RequestCounter<T>) {
+        cancelAnimationFrame(request.__requestCounterFrame__);
+        request.__requestCounterFrame__ = requestAnimationFrame(() => {
+            this._checkLoadend(request);
+        });
     }
 
     protected _handleResponse(q: QueueData<T>, response: IResponse) {
-        let sender = q.params.sender;
-        let request = q.requestCounter;
-        if (request && !this._isStale(q) && request.counter > 0) {
-            request.counter--;
-            if (sender!.events.loadend!.handlers.length || this.events.layerloadend!.handlers.length) {
-                cancelAnimationFrame(request.__requestCounterFrame__!);
-                request.__requestCounterFrame__ = requestAnimationFrame(() => {
-                    this._checkLoadend(request!, sender!);
-                });
-            }
-        }
-        // the queue goes on even if the callback throws
         try {
-            q.callback(response);
+            this._complete(q, response);
         } finally {
             this._exec();
         }
+    }
+
+    protected _complete(q: QueueData<T>, response: IResponse) {
+        let request = q.requestCounter;
+        if (request && !this._isStale(q) && request.counter > 0) {
+            request.counter--;
+            if (
+                request.counter === 0 &&
+                (request.sender.events.loadend!.handlers.length || this.events.layerloadend!.handlers.length)
+            ) {
+                this._scheduleLoadend(request);
+            }
+        }
+        q.callback(response);
     }
 
     /**
@@ -261,22 +291,19 @@ export class Loader<T extends Obj<T>> {
     }
 
     protected _exec() {
-        if (this._queue.length > 0 && this._loading < this.MAX_REQUESTS) {
-            let q = this._queue.pop()!;
+        let error: unknown;
 
-            // aborted requests leave empty slots in the queue
-            while (!q && this._queue.length) {
-                q = this._queue.pop()!;
-            }
+        while (this._queue.length > 0 && this._loading < this.MAX_REQUESTS) {
+            let q = this._queue.pop();
 
-            if (!q) return;
+            if (!q) continue;
 
             let p = q.params;
 
             if (!p.filter || p.filter(p)) {
                 this._loading++;
 
-                return this._request(p).then((response: IResponse) => {
+                this._request(p).then((response: IResponse) => {
                     this._loading--;
                     if (response.status !== "network") {
                         this._handleResponse(q, response);
@@ -289,10 +316,21 @@ export class Loader<T extends Obj<T>> {
                     }
                 });
             } else {
-                this._handleResponse(q, { status: "abort" });
+                try {
+                    this._complete(q, { status: "abort" });
+                } catch (e) {
+                    error ??= e;
+                }
             }
-        } else if (this._loading === 0 && this._held.size === 0) {
+        }
+
+        if (!this._loadendDispatched && this._loading === 0 && this._queue.length === 0 && this._held.size === 0) {
+            this._loadendDispatched = true;
             this.events.dispatch(this.events.loadend);
+        }
+
+        if (error !== undefined) {
+            throw error;
         }
     }
 
@@ -303,10 +341,8 @@ export class Loader<T extends Obj<T>> {
     protected _hold(q: QueueData<T>, response: IResponse) {
         this._held.add(q);
         this._networkMonitor.reportNetworkError().then((lost: boolean) => {
-            if (!this._held.delete(q)) {
-                // aborted meanwhile
-                return;
-            }
+            if (!this._held.delete(q)) return;
+
             if (lost) {
                 this._handleResponse(q, { status: "offline", msg: response.msg });
             } else if (!q.retried) {
@@ -322,8 +358,8 @@ export class Loader<T extends Obj<T>> {
     public abort(sender: T) {
         this._resetRequestCounter(sender);
 
-        // the callbacks may call abortAll, which replaces the queue
         let queue = this._queue;
+
         for (let i = 0, len = queue.length; i < len; i++) {
             let qi = queue[i];
             if (qi && qi.params.sender && sender.isEqual(qi.params.sender)) {
@@ -342,9 +378,9 @@ export class Loader<T extends Obj<T>> {
     }
 
     public abortAll() {
-        // the callbacks may start new loads, they go to the new queue
         let aborted: QueueData<T>[] = [],
             queue = this._queue;
+
         for (let i = 0, len = queue.length; i < len; i++) {
             if (queue[i]) {
                 aborted.push(queue[i]);
@@ -352,6 +388,7 @@ export class Loader<T extends Obj<T>> {
                 queue[i] = null;
             }
         }
+
         aborted.push(...this._held);
         this._queue = [];
         this._held.clear();
@@ -361,6 +398,7 @@ export class Loader<T extends Obj<T>> {
                 this._resetRequestCounter(q.params.sender);
             }
         }
+
         for (const q of aborted) {
             q.callback({ status: "abort" });
         }

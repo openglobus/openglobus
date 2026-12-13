@@ -357,7 +357,7 @@ test("Loader dispatches the sender loadend when the planet terrain is completed"
     expect(frames.count).toBe(0);
 });
 
-test("Loader does not time out a request with its own signal, and its abort is not a network error", async () => {
+test("Loader does not time out a request with its own signal, and its abort is an abort", async () => {
     vi.useFakeTimers();
     const monitor = createMonitor();
     const loader = createLoader(monitor, 24, 500);
@@ -374,7 +374,7 @@ test("Loader does not time out a request with its own signal, and its abort is n
     expect(fetchMock.mock.calls[0][1].signal).toBe(user.signal);
 
     user.abort();
-    expect((await pending).status).toBe("error");
+    expect((await pending).status).toBe("abort");
     expect(monitor.reportNetworkError).not.toHaveBeenCalled();
 });
 
@@ -506,6 +506,69 @@ test("Loader.abort calls the callback once when it calls abortAll", () => {
 
     expect(callback).toHaveBeenCalledTimes(1);
     expect(other).toHaveBeenCalledTimes(1);
+});
+
+test("Loader answers an unknown data type with an error and frees the slot", async () => {
+    const loader = createLoader(createMonitor(), 1);
+    fetchMock.mockImplementation(() => ok());
+
+    const callback = vi.fn();
+    loader.load({ src: "a", type: "unknown" }, callback);
+    await flush();
+
+    expect(callback.mock.calls[0][0].status).toBe("error");
+    expect(loader.loading).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+});
+
+test("Loader dispatches loadend once when a callback starts a load that is filtered out", async () => {
+    const loader = createLoader(createMonitor());
+    const loadend = vi.fn();
+    loader.events.on("loadend", loadend);
+    fetchMock.mockImplementation(() => ok());
+
+    loader.load({ src: "a", type: "text" }, () => {
+        loader.load({ src: "b", type: "text", filter: () => false }, () => {});
+    });
+    await flush();
+
+    expect(loadend).toHaveBeenCalledTimes(1);
+});
+
+test("Loader goes through many filtered out requests without growing the stack", () => {
+    const loader = createLoader(createMonitor(), 1);
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    load(loader, { src: "busy" });
+
+    const callback = vi.fn();
+    for (let i = 0; i < 10000; i++) {
+        loader.queue.push({ params: { src: "old", type: "text", filter: () => false }, callback });
+    }
+    loader._loading = 0;
+    loader._exec();
+
+    expect(callback).toHaveBeenCalledTimes(10000);
+    expect(loader.queue.length).toBe(0);
+});
+
+test("Loader goes through the queue when the callback of a filtered out request throws, and throws after", () => {
+    const loader = createLoader(createMonitor(), 1);
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    load(loader, { src: "busy" });
+
+    const next = vi.fn();
+    loader.queue.push({ params: { src: "next", type: "text", filter: () => false }, callback: next });
+    loader.queue.push({
+        params: { src: "throws", type: "text", filter: () => false },
+        callback: () => {
+            throw new Error("callback");
+        }
+    });
+    loader._loading = 0;
+
+    expect(() => loader._exec()).toThrow("callback");
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(loader.queue.length).toBe(0);
 });
 
 test("the error of a request the server answered has its HTTP status, a failed request has none", async () => {
