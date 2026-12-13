@@ -1,4 +1,4 @@
-const int MAX_SHADOW_MAPS = 4;
+const int MAX_SHADOW_MAPS = 6;
 
 // u_shadowMapParams layout:
 // x = depthBiasWorld   // occlusion bias in meters, from DepthCamera.depthBiasWorld

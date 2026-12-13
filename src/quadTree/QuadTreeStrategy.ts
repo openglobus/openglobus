@@ -82,6 +82,9 @@ export class QuadTreeStrategy {
     public minTerrainRadius: number = 0;
     public maxTerrainRadius: number = 0;
 
+    /** Changes every time the rendered nodes are collected. */
+    public renderedNodesVersion: number = 0;
+
     public _minTerrainRadiusAcc: number = Infinity;
     public _maxTerrainRadiusAcc: number = -Infinity;
 
@@ -562,6 +565,8 @@ export class QuadTreeStrategy {
             this._updateHorizonDist(cam);
 
             this._collectRenderNodes(cam);
+
+            this.renderedNodesVersion++;
 
             if (this._minTerrainRadiusAcc <= this._maxTerrainRadiusAcc) {
                 this.minTerrainRadius = this._minTerrainRadiusAcc;

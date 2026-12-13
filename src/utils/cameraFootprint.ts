@@ -16,6 +16,7 @@ export interface ICameraFootprintParams {
     screenMargin?: number;
     terrainHeightStep?: number;
     drop?: number;
+    dropToTerrain?: boolean;
 }
 
 function getEllipsoidHit(camera: PlanetCamera, ellipsoid: Ellipsoid, x: number, y: number): Vec3 | undefined {
@@ -95,16 +96,18 @@ function getGroundPoint(camera: PlanetCamera, point: Vec3): Vec3 {
  * @param {number} [screenMargin=100] - Border of the screen, in screen pixels, the corners are sampled inside of.
  * @param {Ellipsoid} [ellipsoid] - Reference surface, the planet ellipsoid by default. See CameraFootprint
  * for one raised to the terrain under the camera.
+ * @param {number} [screenTop] - Top screen row of the corners, the margin by default.
+ * @param {number} [screenBottom] - Bottom screen row of the corners, the margin above the bottom by default.
  */
 export function getCameraFootprint(
     camera: PlanetCamera,
     screenMargin: number = 100,
-    ellipsoid: Ellipsoid = camera.planet.ellipsoid
+    ellipsoid: Ellipsoid = camera.planet.ellipsoid,
+    screenTop: number = screenMargin,
+    screenBottom: number = camera.height - screenMargin
 ): CameraFootprintCorners {
     let screenLeft = screenMargin;
     let screenRight = camera.width - screenMargin;
-    let screenTop = screenMargin;
-    let screenBottom = camera.height - screenMargin;
 
     let rayLt = camera.getRay(screenLeft, screenTop);
     let rayRt = camera.getRay(screenRight, screenTop);
@@ -121,12 +124,9 @@ export function getCameraFootprint(
     let hitLb = rawHitLb;
     let hitRb = rawHitRb;
 
-    //
-    // @todo: if it works fine, then remove radius parameters
-    //  and replace to the getHorizonPointByDirection
-    //
-    //let radius = ellipsoid.projToSurface(camera.eye).length();
-    let radius = ellipsoid.equatorialSize;
+    // The surface radius under the camera, not the equatorial one: off the equator a camera close to the ground
+    // is nearer the center than the equatorial radius and would find no horizon.
+    let radius = ellipsoid.projToSurface(camera.eye).length();
 
     if (!hitLt && (rawHitLb || rawHitRt)) {
         hitLt = getHorizonPointByDirection(camera, rayLt.direction, radius);
@@ -179,6 +179,9 @@ export class CameraFootprint {
     /** Lowers the reference ellipsoid by this many world units. */
     public drop: number;
 
+    /** Drops the corners onto the rendered terrain. Without it the points stay on the reference surface. */
+    public dropToTerrain: boolean;
+
     /** Camera the current footprint was taken of. */
     public camera: PlanetCamera | null;
 
@@ -208,10 +211,15 @@ export class CameraFootprint {
     /** Distance from the center to the farthest ground point. */
     public radius: number;
 
+    /** Screen rows the footprint was taken between. */
+    public screenTop: number;
+    public screenBottom: number;
+
     constructor(params: ICameraFootprintParams = {}) {
         this.screenMargin = params.screenMargin ?? 100;
         this.terrainHeightStep = params.terrainHeightStep ?? 1.0;
         this.drop = params.drop ?? 0.0;
+        this.dropToTerrain = params.dropToTerrain ?? true;
 
         this.camera = null;
         this.ellipsoid = null;
@@ -224,20 +232,26 @@ export class CameraFootprint {
         this.normals = [];
         this.center = new Vec3();
         this.radius = 0.0;
+        this.screenTop = 0.0;
+        this.screenBottom = 0.0;
     }
 
     /**
      * Takes the footprint of the camera.
      *
      * @param {PlanetCamera} camera - Camera to take the footprint of.
+     * @param {number} [screenTop] - Top screen row of the footprint, the margin by default.
+     * @param {number} [screenBottom] - Bottom screen row of the footprint, the margin above the bottom by default.
      * @returns {boolean} - False when the screen misses the planet, which leaves the previous points in place.
      */
-    public update(camera: PlanetCamera): boolean {
+    public update(camera: PlanetCamera, screenTop?: number, screenBottom?: number): boolean {
         this.camera = camera;
+        this.screenTop = screenTop ?? this.screenMargin;
+        this.screenBottom = screenBottom ?? camera.height - this.screenMargin;
 
         this._updateEllipsoid(camera);
 
-        let corners = getCameraFootprint(camera, this.screenMargin, this.ellipsoid!);
+        let corners = getCameraFootprint(camera, this.screenMargin, this.ellipsoid!, this.screenTop, this.screenBottom);
 
         this.corners = corners;
 
@@ -253,7 +267,7 @@ export class CameraFootprint {
         let center = new Vec3();
 
         for (let i = 0; i < surfacePoints.length; i++) {
-            points.push(getGroundPoint(camera, surfacePoints[i]));
+            points.push(this.dropToTerrain ? getGroundPoint(camera, surfacePoints[i]) : surfacePoints[i].clone());
             center.addA(points[i]);
         }
 

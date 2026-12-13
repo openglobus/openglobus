@@ -1,0 +1,87 @@
+import { ShaderProgram } from "../webgl/ShaderProgram";
+
+export const DEPTH_RANGE_STEP = 16;
+export const DEPTH_RANGE_MAX_FRUSTUMS = 4;
+
+export function depthRange(): ShaderProgram {
+    return new ShaderProgram("depthRange", {
+        uniforms: {
+            sourceTexture: "sampler2D",
+            frustumTexture: "sampler2D",
+            depthTexture: "sampler2D",
+            inverseProjections: "mat4",
+            frustumCount: "int",
+            sourceSize: "ivec2",
+            axis: "int",
+            depthSize: "vec2",
+            fromDepth: "int",
+            depthZeroToOne: "int"
+        },
+        attributes: {
+            corners: "vec2"
+        },
+        vertexShader: `#version 300 es
+
+            in vec2 corners;
+
+            void main(void) {
+                gl_Position = vec4(corners, 0.0, 1.0);
+            }`,
+        fragmentShader: `#version 300 es
+
+            precision highp float;
+            precision highp int;
+
+            const int STEP = ${DEPTH_RANGE_STEP};
+            const int MAX_FRUSTUMS = ${DEPTH_RANGE_MAX_FRUSTUMS};
+
+            uniform sampler2D sourceTexture;
+            uniform sampler2D frustumTexture;
+            uniform sampler2D depthTexture;
+            uniform mat4 inverseProjections[MAX_FRUSTUMS];
+            uniform int frustumCount;
+            uniform ivec2 sourceSize;
+            uniform int axis;
+            uniform vec2 depthSize;
+            uniform int fromDepth;
+            uniform int depthZeroToOne;
+
+            layout(location = 0) out vec4 fragColor;
+
+            void main(void) {
+                ivec2 p = ivec2(gl_FragCoord.xy);
+                float minDepth = 1e30;
+                float maxDepth = -1.0;
+
+                for (int i = 0; i < STEP; i++) {
+                    ivec2 s = axis == 0 ? ivec2(p.x * STEP + i, p.y) : ivec2(p.x, p.y * STEP + i);
+
+                    if (s.x >= sourceSize.x || s.y >= sourceSize.y) {
+                        break;
+                    }
+
+                    if (fromDepth == 1) {
+                        int k = int(floor(texelFetch(frustumTexture, s, 0).r * 25.5 + 0.5)) - 1;
+
+                        if (k < 0 || k >= frustumCount) {
+                            continue;
+                        }
+
+                        float z = texelFetch(depthTexture, s, 0).r;
+                        vec2 ndcXY = (vec2(s) + 0.5) / depthSize * 2.0 - 1.0;
+                        vec4 v = inverseProjections[k] * vec4(ndcXY, depthZeroToOne == 1 ? z : z * 2.0 - 1.0, 1.0);
+                        float d = -v.z / v.w;
+
+                        minDepth = min(minDepth, d);
+                        maxDepth = max(maxDepth, d);
+                    } else {
+                        vec2 range = texelFetch(sourceTexture, s, 0).rg;
+                        minDepth = min(minDepth, range.x);
+                        maxDepth = max(maxDepth, range.y);
+                    }
+                }
+
+                fragColor = vec4(minDepth, maxDepth, 0.0, 1.0);
+            }`
+    });
+}
