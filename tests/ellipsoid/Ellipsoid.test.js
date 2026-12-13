@@ -151,3 +151,18 @@ test('Ellipsoid.hitRay finds the exit point of an inward ray starting on the sur
 
     expect(intersection).toEqual(new Vec3(0, 0, 1));
 });
+
+test('Ellipsoid.getBearingDestination keeps the longitude in [-180, 180] across the antimeridian', () => {
+    let east = wgs84.getBearingDestination(new LonLat(179, 0), 90, 300000);
+    expect(east.lon).toBeCloseTo(-178.3050541, 6);
+    expect(east.lat).toBeCloseTo(0, 10);
+
+    let west = wgs84.getBearingDestination(new LonLat(-179, 0), 270, 300000);
+    expect(west.lon).toBeCloseTo(178.3050541, 6);
+
+    let inside = wgs84.getBearingDestination(new LonLat(10, 20), 45, 100000);
+    let ref = Ellipsoid.getBearing(new LonLat(10, 20), inside);
+    expect(inside.lon).toBeGreaterThan(10);
+    expect(inside.lon).toBeLessThan(11);
+    expect(ref).toBeCloseTo(45, 6);
+});
