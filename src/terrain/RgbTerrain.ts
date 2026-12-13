@@ -430,6 +430,10 @@ class RgbTerrain extends GlobusTerrain {
                     } else {
                         done();
                     }
+                } else if (response.status === "offline") {
+                    // The connection is lost: the segments keep loading and show the parent terrain,
+                    // they are loaded again when the connection is restored
+                    this._parentLevelsWaiting.delete(parentSegment.tileIndex);
                 } else {
                     // The segments load again
                     this._parentLevelsWaiting.delete(parentSegment.tileIndex);
@@ -635,6 +639,9 @@ class RgbTerrain extends GlobusTerrain {
                 }
             } else if (response.status === "error") {
                 return this.getHeightAsync(lonLat, callback, zoom! - 1);
+            } else if (response.status === "offline") {
+                delete this._fetchCache[tileIndex];
+                callback(0);
             } else {
                 //@ts-ignore
                 this._fetchCache[tileIndex] = null;

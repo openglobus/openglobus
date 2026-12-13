@@ -33,6 +33,7 @@ import type { IBaseInputState } from "../renderer/RendererEvents";
 import { Key, Lock } from "../Lock";
 import { Layer } from "../layer/Layer";
 import { Loader } from "../utils/Loader";
+import { NetworkMonitor } from "../utils/NetworkMonitor";
 import { LonLat } from "../LonLat";
 import { clamp, lerp } from "../math";
 import { Node } from "../quadTree/Node";
@@ -1242,16 +1243,20 @@ export class Planet extends Scene {
         });
     }
 
-    protected _onLayerLoadend(layer: Layer) {
-        this.events.dispatch(this.events.layerloadend, layer);
-    }
+    /**
+     * Rendering is on demand: redraw, so that the nodes see the new session and reload the lost data.
+     * @protected
+     */
+    protected _onConnectionRestored = () => {
+        this.renderer?.requestRedraw();
+    };
 
     /**
      * Initializes render resources, workers, shaders, and layer state.
      * @public
      */
     public override init() {
-        this._tileLoader.events.on("layerloadend", this._onLayerLoadend, this);
+        NetworkMonitor.getDefault().events.on("connectionrestored", this._onConnectionRestored);
 
         // Initialization indexes table
         segmentHelper.getInstance().setMaxGridSize(this._maxGridSize);
@@ -2901,6 +2906,7 @@ export class Planet extends Scene {
      * @public
      */
     public override onremove() {
+        NetworkMonitor.getDefault().events.off("connectionrestored", this._onConnectionRestored);
         if (this.renderer) {
             this.renderer.events.off("draw", this.onDraw);
             this.renderer.events.off("predraw", this.onPreDraw);

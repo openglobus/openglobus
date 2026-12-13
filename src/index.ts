@@ -105,6 +105,7 @@ import { Planet } from "./scene/Planet";
 import { Slice } from "./segment/Slice";
 import { Popup } from "./Popup";
 import { Loader, type IResponse } from "./utils/Loader";
+import { NetworkMonitor, type INetworkMonitorParams, type NetworkMonitorEvents } from "./utils/NetworkMonitor";
 
 import {
     CubeQuadTreeStrategy,
@@ -213,6 +214,9 @@ export {
     Gltf,
     MoveAxisEntity,
     Loader,
+    NetworkMonitor,
+    INetworkMonitorParams,
+    NetworkMonitorEvents,
     IResponse
 };
 
