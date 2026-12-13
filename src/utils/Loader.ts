@@ -54,6 +54,8 @@ type QueueData<T> = {
     params: QueryParams<T>;
     callback: IResponseCallback;
     retried?: boolean;
+    // the sender counter the request was made with, abort drops it
+    requestCounter?: RequestCounter<T>;
 };
 
 type RequestCounter<T> = {
@@ -121,6 +123,7 @@ export class Loader<T extends Obj<T>> {
     }
 
     public load(params: QueryParams<T>, callback: IResponseCallback) {
+        let requestCounter: RequestCounter<T> | undefined;
         if (params.sender) {
             if (!this._senderRequestCounter[params.sender.__id]) {
                 this._senderRequestCounter[params.sender.__id] = {
@@ -129,9 +132,10 @@ export class Loader<T extends Obj<T>> {
                     __requestCounterFrame__: 0
                 };
             }
-            this._senderRequestCounter[params.sender.__id].counter++;
+            requestCounter = this._senderRequestCounter[params.sender.__id];
+            requestCounter.counter++;
         }
-        this._queue.push({ params, callback });
+        this._queue.push({ params, callback, requestCounter });
         this._exec();
     }
 
@@ -219,10 +223,9 @@ export class Loader<T extends Obj<T>> {
     }
 
     protected _handleResponse(q: QueueData<T>, response: IResponse) {
-        q.callback(response);
         let sender = q.params.sender;
-        let request = sender && this._senderRequestCounter[sender.__id];
-        if (request && request.counter > 0) {
+        let request = q.requestCounter;
+        if (request && !this._isStale(q) && request.counter > 0) {
             request.counter--;
             if (sender!.events.loadend!.handlers.length || this.events.layerloadend!.handlers.length) {
                 cancelAnimationFrame(request.__requestCounterFrame__!);
@@ -231,12 +234,40 @@ export class Loader<T extends Obj<T>> {
                 });
             }
         }
-        this._exec();
+        // the queue goes on even if the callback throws
+        try {
+            q.callback(response);
+        } finally {
+            this._exec();
+        }
+    }
+
+    /**
+     * True for a request aborted while it was loading: it does not count for the new requests of the sender.
+     * @protected
+     */
+    protected _isStale(q: QueueData<T>): boolean {
+        return !!q.requestCounter && q.requestCounter !== this._senderRequestCounter[q.params.sender!.__id];
+    }
+
+    protected _resetRequestCounter(sender: T) {
+        let request = this._senderRequestCounter[sender.__id];
+        if (request) {
+            request.counter = 0;
+            cancelAnimationFrame(request.__requestCounterFrame__);
+            request.__requestCounterFrame__ = 0;
+            delete this._senderRequestCounter[sender.__id];
+        }
     }
 
     protected _exec() {
         if (this._queue.length > 0 && this._loading < this.MAX_REQUESTS) {
             let q = this._queue.pop()!;
+
+            // aborted requests leave empty slots in the queue
+            while (!q && this._queue.length) {
+                q = this._queue.pop()!;
+            }
 
             if (!q) return;
 
@@ -247,11 +278,14 @@ export class Loader<T extends Obj<T>> {
 
                 return this._request(p).then((response: IResponse) => {
                     this._loading--;
-                    if (response.status === "network") {
+                    if (response.status !== "network") {
+                        this._handleResponse(q, response);
+                    } else if (this._isStale(q)) {
+                        // aborted while it was loading, it is not checked and not retried
+                        this._handleResponse(q, { status: "abort", msg: response.msg });
+                    } else {
                         this._hold(q, response);
                         this._exec();
-                    } else {
-                        this._handleResponse(q, response);
                     }
                 });
             } else {
@@ -286,18 +320,16 @@ export class Loader<T extends Obj<T>> {
     }
 
     public abort(sender: T) {
-        if (this._senderRequestCounter[sender.__id]) {
-            this._senderRequestCounter[sender.__id].counter = 0;
-            cancelAnimationFrame(this._senderRequestCounter[sender.__id].__requestCounterFrame__);
-            this._senderRequestCounter[sender.__id].__requestCounterFrame__ = 0;
-        }
+        this._resetRequestCounter(sender);
 
-        for (let i = 0, len = this._queue.length; i < len; i++) {
-            let qi = this._queue[i];
+        // the callbacks may call abortAll, which replaces the queue
+        let queue = this._queue;
+        for (let i = 0, len = queue.length; i < len; i++) {
+            let qi = queue[i];
             if (qi && qi.params.sender && sender.isEqual(qi.params.sender)) {
-                qi.callback({ status: "abort" });
                 //@ts-ignore
-                this._queue[i] = null;
+                queue[i] = null;
+                qi.callback({ status: "abort" });
             }
         }
 
@@ -310,30 +342,26 @@ export class Loader<T extends Obj<T>> {
     }
 
     public abortAll() {
-        for (let i = 0, len = this._queue.length; i < len; i++) {
-            let qi = this._queue[i];
-            if (qi) {
-                let sender = qi.params.sender;
-                if (sender && this._senderRequestCounter[sender.__id]) {
-                    this._senderRequestCounter[sender.__id].counter = 0;
-                    cancelAnimationFrame(this._senderRequestCounter[sender.__id].__requestCounterFrame__);
-                    this._senderRequestCounter[sender.__id].__requestCounterFrame__ = 0;
-                }
-                qi.callback({ status: "abort" });
+        // the callbacks may start new loads, they go to the new queue
+        let aborted: QueueData<T>[] = [],
+            queue = this._queue;
+        for (let i = 0, len = queue.length; i < len; i++) {
+            if (queue[i]) {
+                aborted.push(queue[i]);
                 //@ts-ignore
-                this._queue[i] = null;
+                queue[i] = null;
             }
         }
+        aborted.push(...this._held);
         this._queue = [];
+        this._held.clear();
 
-        for (const q of this._held) {
-            let sender = q.params.sender;
-            if (sender && this._senderRequestCounter[sender.__id]) {
-                this._senderRequestCounter[sender.__id].counter = 0;
-                cancelAnimationFrame(this._senderRequestCounter[sender.__id].__requestCounterFrame__);
-                this._senderRequestCounter[sender.__id].__requestCounterFrame__ = 0;
+        for (const q of aborted) {
+            if (q.params.sender) {
+                this._resetRequestCounter(q.params.sender);
             }
-            this._held.delete(q);
+        }
+        for (const q of aborted) {
             q.callback({ status: "abort" });
         }
     }

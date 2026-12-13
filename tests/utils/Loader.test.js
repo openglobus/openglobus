@@ -378,6 +378,136 @@ test("Loader does not time out a request with its own signal, and its abort is n
     expect(monitor.reportNetworkError).not.toHaveBeenCalled();
 });
 
+test("Loader keeps loading the queue after aborted requests", async () => {
+    const monitor = createMonitor();
+    const loader = createLoader(monitor, 1);
+    const first = deferred();
+    fetchMock.mockImplementationOnce(() => first.promise).mockImplementation(() => ok());
+
+    const s1 = createSender();
+    const s2 = createSender();
+
+    load(loader, { sender: s1, src: "a" });
+    load(loader, { sender: s2, src: "b" });
+    const c = load(loader, { sender: s1, src: "c" });
+    load(loader, { sender: s2, src: "d" });
+
+    loader.abort(s2);
+    first.resolve({ ok: true, text: () => Promise.resolve("a") });
+    await flush();
+
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual(["a", "c"]);
+    expect(c).toHaveBeenCalledWith({ status: "ready", data: "data" });
+});
+
+test("Loader keeps loading the queue when a callback throws", async () => {
+    const loader = createLoader(createMonitor(), 1);
+    fetchMock.mockImplementation(() => ok());
+    const unhandled = [];
+    const onUnhandled = (e) => {
+        unhandled.push(e);
+        e.preventDefault?.();
+    };
+    process.on("unhandledRejection", onUnhandled);
+
+    loader.load({ src: "a", type: "text" }, () => {
+        throw new Error("callback");
+    });
+    const second = load(loader);
+    await flush();
+    await flush();
+    process.off("unhandledRejection", onUnhandled);
+
+    expect(second.mock.calls[0][0].status).toBe("ready");
+    expect(loader.loading).toBe(0);
+    expect(unhandled.length).toBe(1);
+});
+
+test("a request aborted while loading does not count for the new requests of the sender", async () => {
+    const frames = stubFrames();
+    const loader = createLoader(createMonitor());
+    const sender = createSender();
+    const loadend = vi.fn();
+    sender.events.on("loadend", loadend);
+    const a = deferred(),
+        b = deferred();
+    fetchMock.mockImplementationOnce(() => a.promise).mockImplementationOnce(() => b.promise);
+
+    const first = load(loader, { sender });
+    loader.abort(sender);
+    load(loader, { sender });
+    expect(loader.getRequestCounter(sender)).toBe(1);
+
+    a.resolve({ ok: true, status: 200, text: () => Promise.resolve("a") });
+    await flush();
+    frames.run();
+
+    expect(first.mock.calls[0][0].status).toBe("ready");
+    expect(loader.getRequestCounter(sender)).toBe(1);
+    expect(loadend).not.toHaveBeenCalled();
+
+    b.resolve({ ok: true, status: 200, text: () => Promise.resolve("b") });
+    await flush();
+    frames.run();
+    expect(loader.getRequestCounter(sender)).toBe(0);
+    expect(loadend).toHaveBeenCalledTimes(1);
+});
+
+test("a request aborted while loading is not checked or retried after a network error", async () => {
+    const monitor = createMonitor();
+    const loader = createLoader(monitor);
+    const sender = createSender();
+    const a = deferred();
+    fetchMock.mockImplementationOnce(() => a.promise);
+
+    const callback = load(loader, { sender });
+    loader.abort(sender);
+    a.reject(new TypeError("Failed to fetch"));
+    await flush();
+
+    expect(callback.mock.calls.map((c) => c[0].status)).toEqual(["abort"]);
+    expect(monitor.reportNetworkError).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+test("a load started by an abortAll callback is kept", () => {
+    const loader = createLoader(createMonitor(), 1);
+    const sender = createSender();
+    const busy = deferred();
+    fetchMock.mockImplementation(() => busy.promise);
+
+    load(loader, { src: "busy" });
+    let restarted = false;
+    loader.load({ sender, src: "queued", type: "text" }, (response) => {
+        if (response.status === "abort" && !restarted) {
+            restarted = true;
+            load(loader, { sender, src: "again" });
+        }
+    });
+
+    loader.abortAll();
+
+    expect(loader.queue.length).toBe(1);
+    expect(loader.queue[0].params.src).toBe("again");
+    expect(loader.getRequestCounter(sender)).toBe(1);
+});
+
+test("Loader.abort calls the callback once when it calls abortAll", () => {
+    const loader = createLoader(createMonitor(), 1);
+    const sender = createSender();
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+
+    load(loader, { src: "busy" });
+    const callback = vi.fn(() => loader.abortAll());
+    loader.load({ sender, src: "queued", type: "text" }, callback);
+    const other = load(loader, { sender, src: "other" });
+
+    loader.abort(sender);
+
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(other).toHaveBeenCalledTimes(1);
+});
+
 test("the error of a request the server answered has its HTTP status, a failed request has none", async () => {
     const responses = {
         "./ok": () => ok(),
