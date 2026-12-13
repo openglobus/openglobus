@@ -1115,17 +1115,24 @@ export class Planet extends Scene {
             this._terrainWorker.setGeoid(terrain.getGeoid());
             terrain._isReady = true;
         } else {
-            Geoid.loadModel(terrain.geoid.src)
-                .then((m: GeoidModel | null) => {
-                    terrain.geoid.setModel(m);
-                    this._plainSegmentWorker.setGeoid(terrain.getGeoid());
-                    this._terrainWorker.setGeoid(terrain.getGeoid());
-                    terrain._isReady = true;
-                })
-                .catch((err) => {
-                    console.warn(err);
-                });
+            this._loadGeoid(terrain);
         }
+    }
+
+    protected _loadGeoid(terrain: EmptyTerrain) {
+        Geoid.loadModel(terrain.geoid.src)
+            .then((m: GeoidModel | null) => {
+                terrain.geoid.setModel(m);
+                this._plainSegmentWorker.setGeoid(terrain.getGeoid());
+                this._terrainWorker.setGeoid(terrain.getGeoid());
+                terrain._isReady = true;
+            })
+            .catch((err) => {
+                console.warn(err);
+                if (err instanceof TypeError) {
+                    NetworkMonitor.getDefault().reportNetworkError();
+                }
+            });
     }
 
     /**
@@ -1243,11 +1250,10 @@ export class Planet extends Scene {
         });
     }
 
-    /**
-     * Rendering is on demand: redraw, so that the nodes see the new session and reload the lost data.
-     * @protected
-     */
     protected _onConnectionRestored = () => {
+        if (this.terrain && !this.terrain.isReady()) {
+            this._loadGeoid(this.terrain);
+        }
         this.renderer?.requestRedraw();
     };
 
