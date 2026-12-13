@@ -2,6 +2,26 @@ import { Plane } from "../../src/math/Plane";
 import { Vec3 } from "../../src/math/Vec3";
 
 describe("Plane.getProjectionPoint", () => {
+    test("lands on the plane when the normal is not unit length", () => {
+        const plane = new Plane(new Vec3(0, 0, 1), new Vec3(0, 0, 2));
+        const vh = new Vec3();
+
+        const res = plane.getProjectionPoint(new Vec3(5, -3, 4), vh);
+
+        expect([res.x, res.y, res.z]).toEqual([5, -3, 1]);
+        expect([vh.x, vh.y, vh.z]).toEqual([0, 0, 3]);
+    });
+
+    test("lands on a plane built from three points", () => {
+        const plane = Plane.fromPoints(new Vec3(0, 0, 2), new Vec3(3, 0, 2), new Vec3(0, 3, 2));
+
+        const res = plane.getProjectionPoint(new Vec3(1, 1, 7));
+
+        expect(res.x).toBeCloseTo(1, 12);
+        expect(res.y).toBeCloseTo(1, 12);
+        expect(res.z).toBeCloseTo(2, 12);
+    });
+
     test("leaves the plane unchanged, so repeated projections agree", () => {
         const plane = new Plane(new Vec3(0, 0, 0), new Vec3(0, 1, 0));
         const p = new Vec3(3, 2, -1);

@@ -154,7 +154,7 @@ export class Quat {
      * @returns {Quat} -
      */
     static getLookAtSourceDest(sourcePoint: Vec3, destPoint: Vec3): Quat {
-        let forwardVector = destPoint.subA(sourcePoint).normalize();
+        let forwardVector = destPoint.sub(sourcePoint).normalize();
         let dot = Vec3.FORWARD.dot(forwardVector);
         if (Math.abs(dot - -1.0) < 0.000001) {
             return Quat.axisAngleToQuat(Vec3.UP, Math.PI);
@@ -223,11 +223,6 @@ export class Quat {
         let rotAxis = source.cross(dest).normalize();
         return Quat.axisAngleToQuat(rotAxis, rotAngle);
     }
-
-    // static setFromEulerAngles(pitch: number, yaw: number, roll: number): Quat {
-    //     let res = new Quat();
-    //     return res.setFromEulerAngles(pitch, yaw, roll);
-    // }
 
     /**
      * Returns true if the components are zero.
@@ -585,17 +580,21 @@ export class Quat {
     }
 
     /**
-     * Sets current Quat by Euler's angles.
+     * Sets current Quat by Euler's angles in the aerospace NED body frame (X forward, Y right,
+     * Z down): roll around X, pitch around Y and yaw around Z, applied in the order
+     * q = Rz(yaw) * Ry(pitch) * Rx(roll). The inverse of {@link Quat#getEulerAngles}.
+     * For the OpenGL camera frame use {@link Quat#setPitchYawRoll} instead; a Quat built
+     * by one of these pairs can't be read with the other.
      * @public
-     * @param {number} pitch - Pitch angle in degrees.
-     * @param {number} yaw - Yaw angle in degrees.
-     * @param {number} roll - Roll angle in degrees.
+     * @param {number} pitch - Pitch angle around Y in radians.
+     * @param {number} yaw - Yaw angle around Z in radians.
+     * @param {number} roll - Roll angle around X in radians.
      * @returns {Quat} -
      */
     public setFromEulerAngles(pitch: number, yaw: number, roll: number): Quat {
-        let ex = pitch * math.RADIANS_HALF,
-            ey = yaw * math.RADIANS_HALF,
-            ez = roll * math.RADIANS_HALF;
+        let ex = roll * 0.5,
+            ey = pitch * 0.5,
+            ez = yaw * 0.5;
 
         let cr = Math.cos(ex),
             cp = Math.cos(ey),
@@ -617,11 +616,15 @@ export class Quat {
     }
 
     /**
-     * Returns Euler's angles of the current Quat.
+     * Returns Euler's angles of the current Quat in the aerospace NED body frame (X forward,
+     * Y right, Z down): roll around X, pitch around Y and yaw around Z, for the order
+     * q = Rz(yaw) * Ry(pitch) * Rx(roll). The inverse of {@link Quat#setFromEulerAngles}
+     * for a pitch in (-PI/2, PI/2). For the OpenGL camera frame use {@link Quat#getPitch},
+     * {@link Quat#getYaw} and {@link Quat#getRoll} instead.
      * @public
-     * @returns {Object} -
+     * @returns {{ pitch: number, yaw: number, roll: number }} - Angles in radians.
      */
-    public getEulerAngles(): any {
+    public getEulerAngles(): { pitch: number; yaw: number; roll: number } {
         let x = this.x,
             y = this.y,
             z = this.z,
@@ -631,14 +634,8 @@ export class Quat {
 
         let roll = Math.atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + sqy));
 
-        let a = w * y - z * x;
-
-        if (a < -1.0) {
-            a = -1.0;
-        } else if (a > 1.0) {
-            a = 1.0;
-        }
-        let pitch = Math.asin(2.0 * a);
+        // 2 * (w * y - z * x) can round to just above 1 at a 90 degree pitch
+        let pitch = Math.asin(math.clamp(2.0 * (w * y - z * x), -1.0, 1.0));
 
         let yaw = Math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (sqy + z * z));
 
