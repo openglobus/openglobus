@@ -3,6 +3,7 @@ import { Node } from "../quadTree/Node";
 import { Segment } from "../segment/Segment";
 import type { ImageSource, WebGLTextureExt } from "../webgl/Handler";
 import type { NumberArray4 } from "../math/Vec4";
+import { NetworkMonitor } from "../utils/NetworkMonitor";
 
 /**
  * @class Material
@@ -13,7 +14,6 @@ class Material {
     public segment: Segment;
     public layer: Layer;
     public isReady: boolean;
-    public isLoading: boolean;
     public texture: WebGLTextureExt | null;
     public pickingMask: WebGLTextureExt | null;
 
@@ -27,6 +27,12 @@ class Material {
     public _updateTexture: WebGLTextureExt | null;
     public _updatePickingMask: WebGLTextureExt | null;
     public pickingReady: boolean;
+
+    /**
+     * -1 when not loading, otherwise the network monitor session the loading started in.
+     * @protected
+     */
+    protected _loadingSession: number = -1;
 
     constructor(segment: Segment, layer: Layer) {
         this.segment = segment;
@@ -45,6 +51,20 @@ class Material {
         this._updateTexture = null;
         this._updatePickingMask = null;
         this.pickingReady = false;
+    }
+
+    /**
+     * Material is loading now. A loading that started before the connection was restored
+     * counts as finished, so that the data lost to the connection loss is loaded again.
+     * @public
+     * @type {boolean}
+     */
+    public get isLoading(): boolean {
+        return this._loadingSession === NetworkMonitor.getDefault().session;
+    }
+
+    public set isLoading(value: boolean) {
+        this._loadingSession = value ? NetworkMonitor.getDefault().session : -1;
     }
 
     public abortLoading() {
