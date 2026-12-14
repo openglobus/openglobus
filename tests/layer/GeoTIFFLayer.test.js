@@ -1540,6 +1540,26 @@ describe("GeoTIFFReader failed reads", () => {
         expect(data.rasters[0][0]).toBe(7);
     });
 
+    it("reads again the blocks lost with the geotiff own AggregateError", async () => {
+        // geotiff throws its own class, it is not the global AggregateError
+        class CustomAggregateError extends Error {
+            constructor(errors, message) {
+                super(message);
+                this.errors = errors;
+                this.name = "AggregateError";
+            }
+        }
+        const readRasters = vi
+            .fn()
+            .mockRejectedValueOnce(new CustomAggregateError([], "Request failed"))
+            .mockResolvedValue([new Float32Array(256 * 256).fill(7)]);
+
+        const data = await createReader(readRasters).readTileRasters(tileSegment(tile), 256, [0]);
+
+        expect(readRasters).toHaveBeenCalledTimes(2);
+        expect(data.rasters[0][0]).toBe(7);
+    });
+
     it("gives other errors to the caller, the tile is not empty data", async () => {
         const readRasters = vi.fn().mockRejectedValue(new Error("Error fetching data."));
 
