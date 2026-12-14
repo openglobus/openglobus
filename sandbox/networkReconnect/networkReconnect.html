@@ -1,0 +1,52 @@
+<html>
+    <head>
+        <title>Network reconnect</title>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <script src="./networkReconnect.js" type="module"></script>
+        <link rel="stylesheet" href="../../css/og.css" type="text/css" />
+        <style>
+            body {
+                padding: 0;
+                margin: 0;
+            }
+
+            #status {
+                position: absolute;
+                top: 10px;
+                left: 10px;
+                z-index: 10;
+                padding: 8px 12px;
+                font: 13px/1.5 sans-serif;
+                color: #fff;
+                background: rgba(0, 0, 0, 0.6);
+                border-radius: 4px;
+                max-width: 360px;
+            }
+
+            #status .state {
+                font-weight: bold;
+            }
+
+            #status .online {
+                color: #6f6;
+            }
+
+            #status .offline {
+                color: #f66;
+            }
+        </style>
+    </head>
+
+    <body>
+        <div id="earth" style="position: absolute; width: 100%; height: 100%"></div>
+        <div id="status">
+            <div>Connection: <span class="state online" id="state">online</span></div>
+            <div>Session: <span id="session">0</span></div>
+            <div style="margin-top: 6px; opacity: 0.8">
+                DevTools &rarr; Network &rarr; Offline, move or zoom the globe, then switch back to No throttling. Lost
+                tiles and terrain reload by themselves, the console logs the NetworkMonitor state.
+            </div>
+        </div>
+    </body>
+</html>

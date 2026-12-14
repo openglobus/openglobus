@@ -580,15 +580,14 @@ class Ellipsoid {
             l1 = nlon * RADIANS;
         var dR = distance / this._a;
         var f2 = Math.asin(Math.sin(f1) * Math.cos(dR) + Math.cos(f1) * Math.sin(dR) * Math.cos(bearing));
-        return new LonLat(
+        var lon =
             (l1 +
                 Math.atan2(
                     Math.sin(bearing) * Math.sin(dR) * Math.cos(f1),
                     Math.cos(dR) - Math.sin(f1) * Math.sin(f2)
                 )) *
-                DEGREES,
-            f2 * DEGREES
-        );
+            DEGREES;
+        return new LonLat(((lon + 540) % 360) - 180, f2 * DEGREES);
     }
 
     /**
@@ -617,6 +616,11 @@ class Ellipsoid {
             dl = l2 - l1;
         var a = Math.sin(df / 2) * Math.sin(df / 2) + Math.cos(f1) * Math.cos(f2) * Math.sin(dl / 2) * Math.sin(dl / 2);
         var d = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+        // The same point: sin(d) is 0 below, and every fraction gives the start point
+        if (d === 0) {
+            return lonLat1.clone();
+        }
 
         var A = Math.sin((1 - fraction) * d) / Math.sin(d);
         var B = Math.sin(fraction * d) / Math.sin(d);

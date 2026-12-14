@@ -1,5 +1,6 @@
 import { pow2i } from "../math";
 import * as mercator from "../mercator";
+import { NetworkMonitor } from "../utils/NetworkMonitor";
 import * as segmentHelper from "../segment/segmentHelper";
 import { Box } from "../bv/Box";
 import { Extent } from "../Extent";
@@ -351,10 +352,10 @@ class Segment {
     public terrainReady: boolean;
 
     /**
-     * Terrain is loading now flag.
-     * @type {boolean}
+     * -1 when terrain is not loading, otherwise the network monitor session the loading started in.
+     * @protected
      */
-    public terrainIsLoading: boolean;
+    protected _terrainLoadingSession: number = -1;
 
     /**
      * Terrain existing flag.
@@ -836,6 +837,20 @@ class Segment {
      */
     public projectNative(lonlat: LonLat): LonLat {
         return lonlat.forwardMercator();
+    }
+
+    /**
+     * Terrain is loading now. A loading that started before the connection was restored
+     * counts as finished, so that the terrain lost to the connection loss is loaded again.
+     * @public
+     * @type {boolean}
+     */
+    public get terrainIsLoading(): boolean {
+        return this._terrainLoadingSession === NetworkMonitor.getDefault().session;
+    }
+
+    public set terrainIsLoading(value: boolean) {
+        this._terrainLoadingSession = value ? NetworkMonitor.getDefault().session : -1;
     }
 
     public loadTerrain(forceLoading: boolean = false) {

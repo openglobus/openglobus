@@ -151,3 +151,28 @@ test('Ellipsoid.hitRay finds the exit point of an inward ray starting on the sur
 
     expect(intersection).toEqual(new Vec3(0, 0, 1));
 });
+
+test('Static Ellipsoid.getIntermediatePointOnGreatCircle returns the point for two identical points', () => {
+    let p = Ellipsoid.getIntermediatePointOnGreatCircle(new LonLat(10, 20), new LonLat(10, 20), 0.5);
+    expect(p.lon).toBe(10);
+    expect(p.lat).toBe(20);
+
+    let mid = Ellipsoid.getIntermediatePointOnGreatCircle(new LonLat(0, 0), new LonLat(90, 0), 0.5);
+    expect(mid.lon).toBeCloseTo(45, 10);
+    expect(mid.lat).toBeCloseTo(0, 10);
+});
+
+test('Ellipsoid.getBearingDestination keeps the longitude in [-180, 180] across the antimeridian', () => {
+    let east = wgs84.getBearingDestination(new LonLat(179, 0), 90, 300000);
+    expect(east.lon).toBeCloseTo(-178.3050541, 6);
+    expect(east.lat).toBeCloseTo(0, 10);
+
+    let west = wgs84.getBearingDestination(new LonLat(-179, 0), 270, 300000);
+    expect(west.lon).toBeCloseTo(178.3050541, 6);
+
+    let inside = wgs84.getBearingDestination(new LonLat(10, 20), 45, 100000);
+    let ref = Ellipsoid.getBearing(new LonLat(10, 20), inside);
+    expect(inside.lon).toBeGreaterThan(10);
+    expect(inside.lon).toBeLessThan(11);
+    expect(ref).toBeCloseTo(45, 6);
+});
