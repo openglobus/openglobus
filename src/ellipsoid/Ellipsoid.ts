@@ -618,6 +618,11 @@ class Ellipsoid {
         var a = Math.sin(df / 2) * Math.sin(df / 2) + Math.cos(f1) * Math.cos(f2) * Math.sin(dl / 2) * Math.sin(dl / 2);
         var d = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 
+        // The same point: sin(d) is 0 below, and every fraction gives the start point
+        if (d === 0) {
+            return lonLat1.clone();
+        }
+
         var A = Math.sin((1 - fraction) * d) / Math.sin(d);
         var B = Math.sin(fraction * d) / Math.sin(d);
 
