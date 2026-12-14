@@ -7,6 +7,7 @@ import { STRATEGIES, createStrategy } from "../quadTree/quadTreeScene";
 import { Extent } from "../../src/Extent";
 import { LonLat } from "../../src/LonLat";
 import { Planet } from "../../src/scene/Planet";
+import { NetworkMonitor } from "../../src/utils/NetworkMonitor";
 
 // The reader opens a GeoTIFF of the width pixels over the lon degrees
 function stubSource(width, lon) {
@@ -457,4 +458,30 @@ describe("GeoTiffTerrain reader while another terrain is active", () => {
         expect(terrain.reader.isReady).toBe(true);
         expect(init).toHaveBeenCalled();
     });
+});
+
+test("GeoTiffTerrain opens the source again once when the connection is restored", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const monitor = NetworkMonitor.getDefault();
+    vi.spyOn(monitor, "reportNetworkError").mockResolvedValue(true);
+    const init = vi.spyOn(GeoTIFFReader.prototype, "init").mockRejectedValue(new TypeError("Failed to fetch"));
+
+    const terrain = new GeoTiffTerrain(null, { src: "https://example.com/dem.tif" });
+    await expect(terrain.whenReady()).rejects.toThrow("Failed to fetch");
+    await flush();
+
+    init.mockImplementation(function () {
+        this.extentWgs84 = new Extent(new LonLat(0, 40), new LonLat(3.515625, 43));
+        this.metadata = { width: 163840 };
+        this.isReady = true;
+        return Promise.resolve({ crsResolved: true, width: 163840 });
+    });
+    monitor.events.dispatch(monitor.events.connectionrestored);
+    await terrain.whenReady();
+
+    expect(init).toHaveBeenCalledTimes(2);
+    expect(terrain.reader.isReady).toBe(true);
+
+    monitor.events.dispatch(monitor.events.connectionrestored);
+    expect(init).toHaveBeenCalledTimes(2);
 });

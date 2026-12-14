@@ -7,6 +7,7 @@ import { Extent } from "../../src/Extent";
 import { Segment } from "../../src/segment/Segment";
 import { SegmentLonLatEqui } from "../../src/segment/SegmentLonLatEqui";
 import { Layer } from "../../src/layer/Layer";
+import { NetworkMonitor } from "../../src/utils/NetworkMonitor";
 
 const tile = { tileIndex: "0::0_0_0" };
 
@@ -260,6 +261,32 @@ test("ProceduralTerrain does not apply promised heights out of the planet, and r
     expect(other.applyTerrain).not.toHaveBeenCalled();
 
     error.mockRestore();
+});
+
+test("ProceduralTerrain keeps loading the segment which heights are lost with the connection", async () => {
+    const monitor = NetworkMonitor.getDefault();
+    const report = vi.spyOn(monitor, "reportNetworkError").mockResolvedValue(true);
+    const online = vi.spyOn(monitor, "isOnline", "get").mockReturnValue(false);
+    const request = deferred(),
+        getHeights = vi.fn(() => request.promise),
+        terrain = createLoadingTerrain(getHeights);
+
+    const segment = createSegment("0::1_1_1");
+    terrain.loadTerrain(segment);
+    request.reject(new TypeError("Failed to fetch"));
+    await request.promise.catch(() => {});
+    await settle();
+
+    expect(segment.applyTerrain).not.toHaveBeenCalled();
+    expect(segment.terrainIsLoading).toBe(true);
+    expect(terrain._loading).toBe(0);
+
+    // The heights are requested again
+    terrain.loadTerrain(createSegment("0::1_1_1"));
+    expect(getHeights).toHaveBeenCalledTimes(2);
+
+    online.mockRestore();
+    report.mockRestore();
 });
 
 test("ProceduralTerrain getHeightAsync calls back when the promised heights are made", async () => {
