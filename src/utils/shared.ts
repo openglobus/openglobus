@@ -718,16 +718,19 @@ export function base64StringToBlog(string: string): Blob {
 //    return 0 <= res[0] && res[0] <= 1 && 0 <= lambda1 && lambda1 <= 1 && 0 <= lambda2 && lambda2 <= 1;
 //};
 
+export type ThrottledFunc = ((...args: any[]) => void) & { cancel: () => void };
+
 /**
- * Callback throttling
+ * Callback throttling. The returned function has a `cancel` method that drops a pending
+ * call and resets the window, so the next call runs immediately.
  * @param {any} func
  * @param {Number} limit
  * @param {boolean} [skip]
  */
-export function throttle(func: Function, limit: number, skip: boolean = false) {
+export function throttle(func: Function, limit: number, skip: boolean = false): ThrottledFunc {
     let lastFunc: any;
     let lastRan: number = 0;
-    return function () {
+    const throttled = function () {
         const args = arguments;
         if (!lastRan) {
             func.apply(null, args);
@@ -747,6 +750,14 @@ export function throttle(func: Function, limit: number, skip: boolean = false) {
             );
         }
     };
+
+    throttled.cancel = function () {
+        clearTimeout(lastFunc);
+        lastFunc = undefined;
+        lastRan = 0;
+    };
+
+    return throttled;
 }
 
 /**
