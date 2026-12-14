@@ -1,0 +1,67 @@
+/* =============================== */
+/*             PALETTE             */
+/* Raw colours, shared by every theme. Components never use them directly. */
+/* =============================== */
+
+:root {
+    --og-white: #ffffff;
+    --og-black: #000000;
+
+    --og-neutral-950: #1c1e21;
+    --og-neutral-900: #191a1c;
+    --og-neutral-850: #26282c;
+    --og-neutral-800: #2d2e2e;
+    --og-neutral-700: #424448;
+    --og-neutral-600: #5d6169;
+    --og-neutral-500: #73767c;
+    --og-neutral-400: #9fa2a8;
+    --og-neutral-300: #c3c5cb;
+    --og-neutral-200: #d1d3d9;
+    --og-neutral-150: #d3d6db;
+    --og-neutral-100: #e4e6ea;
+    --og-neutral-50: #f2f3f5;
+
+    --og-blue-500: #3871e1;
+    --og-red-500: #c54e58;
+    --og-yellow-400: #ffcc00;
+    --og-yellow-300: #fbdb5d;
+
+    /* Space between docked dialogs */
+    --og-dock-gap: 6px;
+}
+
+/* =============================== */
+/*        THEME INDEPENDENT        */
+/* Roles a theme does not touch: accents, and what is read against the */
+/* imagery rather than against the UI. See theme-dark.css for the rest. */
+/* =============================== */
+
+:root {
+    --og-on-accent: var(--og-white); /*text on an accent or danger fill*/
+    --og-focus: var(--og-blue-500); /*where a dragged dialog docks*/
+
+    /* Status */
+    --og-danger: var(--og-red-500);
+    --og-error: red;
+    --og-warning: yellow;
+
+    /* Over the map */
+    --og-on-map-text: var(--og-white);
+    --og-console-bg: rgba(130, 130, 130, 0.49);
+    --og-console-text: var(--og-white);
+
+    --og-attribution-bg: rgb(206 206 206);
+    --og-attribution-text: #1f1f1f;
+    --og-attribution-link: var(--og-blue-500);
+
+    --og-popup-bg: var(--og-white);
+    --og-popup-text: #333333;
+    --og-popup-shadow: rgba(0, 0, 0, 0.4);
+    --og-popup-button-hover: #2e9be7;
+
+    --og-compass-north: #ff2b45;
+
+    --og-timeline-sun: var(--og-yellow-400);
+    --og-timeline-sun-label-bg: var(--og-yellow-300);
+    --og-timeline-sun-label-text: var(--og-black);
+}
