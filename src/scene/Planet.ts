@@ -33,6 +33,7 @@ import type { IBaseInputState } from "../renderer/RendererEvents";
 import { Key, Lock } from "../Lock";
 import { Layer } from "../layer/Layer";
 import { Loader } from "../utils/Loader";
+import { NetworkMonitor } from "../utils/NetworkMonitor";
 import { LonLat } from "../LonLat";
 import { clamp, lerp } from "../math";
 import { Node } from "../quadTree/Node";
@@ -1114,17 +1115,24 @@ export class Planet extends Scene {
             this._terrainWorker.setGeoid(terrain.getGeoid());
             terrain._isReady = true;
         } else {
-            Geoid.loadModel(terrain.geoid.src)
-                .then((m: GeoidModel | null) => {
-                    terrain.geoid.setModel(m);
-                    this._plainSegmentWorker.setGeoid(terrain.getGeoid());
-                    this._terrainWorker.setGeoid(terrain.getGeoid());
-                    terrain._isReady = true;
-                })
-                .catch((err) => {
-                    console.warn(err);
-                });
+            this._loadGeoid(terrain);
         }
+    }
+
+    protected _loadGeoid(terrain: EmptyTerrain) {
+        Geoid.loadModel(terrain.geoid.src)
+            .then((m: GeoidModel | null) => {
+                terrain.geoid.setModel(m);
+                this._plainSegmentWorker.setGeoid(terrain.getGeoid());
+                this._terrainWorker.setGeoid(terrain.getGeoid());
+                terrain._isReady = true;
+            })
+            .catch((err) => {
+                console.warn(err);
+                if (err instanceof TypeError) {
+                    NetworkMonitor.getDefault().reportNetworkError();
+                }
+            });
     }
 
     /**
@@ -1242,16 +1250,19 @@ export class Planet extends Scene {
         });
     }
 
-    protected _onLayerLoadend(layer: Layer) {
-        this.events.dispatch(this.events.layerloadend, layer);
-    }
+    protected _onConnectionRestored = () => {
+        if (this.terrain && !this.terrain.isReady()) {
+            this._loadGeoid(this.terrain);
+        }
+        this.renderer?.requestRedraw();
+    };
 
     /**
      * Initializes render resources, workers, shaders, and layer state.
      * @public
      */
     public override init() {
-        this._tileLoader.events.on("layerloadend", this._onLayerLoadend, this);
+        NetworkMonitor.getDefault().events.on("connectionrestored", this._onConnectionRestored);
 
         // Initialization indexes table
         segmentHelper.getInstance().setMaxGridSize(this._maxGridSize);
@@ -2901,6 +2912,7 @@ export class Planet extends Scene {
      * @public
      */
     public override onremove() {
+        NetworkMonitor.getDefault().events.off("connectionrestored", this._onConnectionRestored);
         if (this.renderer) {
             this.renderer.events.off("draw", this.onDraw);
             this.renderer.events.off("predraw", this.onPreDraw);

@@ -3,6 +3,7 @@ import { QuadTreeStrategy } from "../../src/quadTree/QuadTreeStrategy";
 import { MAX_RENDERED_NODES, NOTRENDERING, RENDERING, WALKTHROUGH } from "../../src/quadTree/quadTree";
 import { DepthCameraHandler } from "../../src/renderer/depthCamera/DepthCameraHandler";
 import { Vec3 } from "../../src/math/Vec3";
+import { NetworkMonitor } from "../../src/utils/NetworkMonitor";
 
 const LOD_SIZE = 100;
 
@@ -435,6 +436,22 @@ describe("QuadTreeStrategy._checkRendercompleted", () => {
         qts._checkRendercompleted();
 
         expect(qts.planet.renderer.requestRedraw).not.toHaveBeenCalled();
+    });
+
+    test("does not keep the idle mode rendering while the connection is lost", () => {
+        const qts = completedStrategy();
+        qts._renderCompleted = false;
+        const isOnline = vi.spyOn(NetworkMonitor.getDefault(), "isOnline", "get").mockReturnValue(false);
+
+        qts._checkRendercompleted();
+        expect(qts.planet.renderer.requestRedraw).not.toHaveBeenCalled();
+
+        isOnline.mockReturnValue(true);
+        qts._renderCompleted = false;
+        qts._checkRendercompleted();
+        expect(qts.planet.renderer.requestRedraw).toHaveBeenCalledTimes(1);
+
+        isOnline.mockRestore();
     });
 });
 
