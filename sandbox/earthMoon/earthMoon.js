@@ -9,7 +9,7 @@ const MOON_DEPTH_OFFSET = -381500000;
 const moonLayer = new Vector("Moon", {
     pickingEnabled: false,
     depthOffset: MOON_DEPTH_OFFSET,
-    shadeMode: "phong",
+    //shadeMode: "phong",
     receiveShadows: false
 });
 
