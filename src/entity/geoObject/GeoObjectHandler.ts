@@ -480,6 +480,8 @@ export class GeoObjectHandler {
             ec.scaleByDistance[3]
         );
         gl.uniform1f(u.uFocusDistance, r.activeCamera.isOrthographic ? r.activeCamera.focusDistance : 0.0);
+        gl.uniform1f(u.depthOffset, ec.depthOffset);
+        gl.uniform1f(u.depthOffsetNear, r.activeCamera.frustum.depthOffsetNear);
         gl.uniform1f(u.shadeMode, ec._shadeMode);
         if (u.uProjectorMask !== undefined) {
             gl.uniform1f(u.uProjectorMask, ec.receiveProjectors ? 1.0 : 0.0);
@@ -802,6 +804,8 @@ export class GeoObjectHandler {
             ec.scaleByDistance[3]
         );
         gl.uniform1f(u.uFocusDistance, r.activeCamera.isOrthographic ? r.activeCamera.focusDistance : 0.0);
+        gl.uniform1f(u.depthOffset, ec.depthOffset);
+        gl.uniform1f(u.depthOffsetNear, r.activeCamera.frustum.depthOffsetNear);
         gl.uniform3fv(u.pickingScale, ec.pickingScale);
 
         gl.uniform3fv(u.rtcEyePositionHigh, this._rtcEyePositionHigh);
