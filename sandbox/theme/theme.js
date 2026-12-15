@@ -1,4 +1,6 @@
-import { Globe, GlobusRgbTerrain, OpenStreetMap, Bing, control, ui } from "../../lib/og.es.js";
+import * as og from "../../lib/og.es.js";
+
+const { Globe, GlobusRgbTerrain, OpenStreetMap, Bing, control, ui } = og;
 
 const osm = new OpenStreetMap();
 const sat = new Bing();
@@ -53,3 +55,4 @@ const button = new ui.ToggleButton({ classList: ["og-button-size__20"], text: "T
 button.appendTo(dialog.container);
 
 window.__globus__ = globus;
+window.og = og;

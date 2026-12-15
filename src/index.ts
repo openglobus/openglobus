@@ -73,6 +73,7 @@ export type {
 export { ShadowCameraFit } from "./utils/shadowCameraFit";
 export type { ITimeZoneData, ITimeZoneFeature, ITimeZoneProviderParams } from "./utils/tz";
 export { TimeZoneProvider, tzOffsetMinutes } from "./utils/tz";
+export { setTheme, getTheme } from "./theme";
 
 export * from "./extensions/index";
 
