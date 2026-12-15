@@ -24,7 +24,7 @@ export interface IDialogParams extends IViewParams {
     hideToolbar?: boolean;
 }
 
-export type DialogEventsList = ["resize", "focus", "visibility", "dragstart", "dragend"];
+export type DialogEventsList = ["resize", "focus", "visibility", "dragstart", "dragend", "remove"];
 
 /** Carries the dialog back from its element, the way a Button does. */
 export interface DialogElement extends HTMLElement {
@@ -37,7 +37,7 @@ export type DialogPlacement = "right" | "below";
 const DEFAULT_WIDTH = 300;
 const DEFAULT_HEIGHT = 200;
 
-const DIALOG_EVENTS: DialogEventsList = ["resize", "focus", "visibility", "dragstart", "dragend"];
+const DIALOG_EVENTS: DialogEventsList = ["resize", "focus", "visibility", "dragstart", "dragend", "remove"];
 
 /** Pixels the pointer has to move past its header press before that counts as a drag */
 const DRAG_THRESHOLD = 4;
@@ -259,6 +259,7 @@ class Dialog<M> extends View<M> {
         }
     }
 
+    /** Hides the dialog when `useHide` is set, which fires "visibility", or removes it, which fires "remove". */
     public close() {
         if (this.useHide) {
             this.hide();
@@ -334,7 +335,6 @@ class Dialog<M> extends View<M> {
     }
 
     protected _initButtons() {
-        this._closeBtn.events.on("click", this._onCloseBtnClick);
         this._closeBtn.appendTo(this.$buttons!);
     }
 
@@ -343,6 +343,8 @@ class Dialog<M> extends View<M> {
     }
 
     protected _initEvents() {
+        this._closeBtn.events.on("click", this._onCloseBtnClick);
+
         if (this.$header) {
             this.$header.style.touchAction = "none";
             this.$header.addEventListener("mousedown", this._onMouseDown);
@@ -611,11 +613,17 @@ class Dialog<M> extends View<M> {
     };
 
     public override remove() {
+        const attached = !!this.el?.parentNode;
+
         this._clearDragging();
         this._clearResizing();
         this._clearEvents();
         this._firstOpenPositioned = false;
         super.remove();
+
+        if (attached) {
+            this.events.dispatch(this.events.remove, this);
+        }
     }
 
     protected _clearEvents() {
