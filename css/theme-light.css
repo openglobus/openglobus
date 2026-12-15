@@ -5,12 +5,12 @@
 
 .og-theme-light {
     /* Surfaces */
-    --og-surface: var(--og-white);
-    --og-surface-raised: var(--og-neutral-50);
-    --og-surface-selected: var(--og-neutral-100);
+    --og-surface: var(--og-neutral-50);
+    --og-surface-raised: var(--og-neutral-100);
+    --og-surface-selected: var(--og-neutral-150);
 
     /* Borders */
-    --og-border: var(--og-neutral-150);
+    --og-border: var(--og-neutral-250);
     --og-border-strong: var(--og-neutral-400);
 
     /* Content */
