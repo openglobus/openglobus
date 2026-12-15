@@ -310,6 +310,70 @@ export class DockManager {
         this.events.dispatch(this.events.undock, dialog);
     }
 
+    /**
+     * Returns the dialog's share of its side.
+     * @public
+     * @param {Dialog} dialog - Docked dialog.
+     * @returns {number | null} - Share from 0 to 1, or null if not docked.
+     */
+    public getRatio(dialog: Dialog<any>): number | null {
+        const zone = this._zones.find((item) => item.items.includes(dialog));
+
+        if (!zone) return null;
+
+        const total = zone.shares.reduce((sum, share) => sum + share, 0);
+
+        return zone.shares[zone.items.indexOf(dialog)] / total;
+    }
+
+    /**
+     * Sets the dialog's share of its side, the others split the rest.
+     * @public
+     * @param {Dialog} dialog - Docked dialog.
+     * @param {number} ratio - Share from 0 to 1.
+     */
+    public setRatio(dialog: Dialog<any>, ratio: number): void {
+        const zone = this._zones.find((item) => item.items.includes(dialog));
+
+        if (!zone || zone.items.length < 2) return;
+
+        const index = zone.items.indexOf(dialog);
+        const value = Math.max(MIN_ITEM_SHARE, Math.min(1 - MIN_ITEM_SHARE * (zone.items.length - 1), ratio));
+        const others = zone.shares.reduce((sum, share) => sum + share, 0) - zone.shares[index];
+        const scale = (1 - value) / others;
+
+        zone.shares = zone.shares.map((share, i) => (i === index ? value : Math.max(MIN_ITEM_SHARE, share * scale)));
+
+        this._applyShares(zone);
+        this._positionSplitters();
+    }
+
+    /**
+     * Returns the side thickness.
+     * @public
+     * @param {DockSide} side - Dock side.
+     * @returns {number} - Size in pixels, 0 if nothing is docked there.
+     */
+    public getSideSize(side: DockSide): number {
+        return this._sizedZone(side)?.size ?? 0;
+    }
+
+    /**
+     * Sets the side thickness.
+     * @public
+     * @param {DockSide} side - Dock side.
+     * @param {number} px - Size in pixels.
+     */
+    public setSideSize(side: DockSide, px: number): void {
+        const zone = this._sizedZone(side);
+
+        if (!zone) return;
+
+        zone.size = px;
+
+        this.layout();
+    }
+
     /** Recomputes every side from the host rectangle, taking a band off it in dock order. */
     public layout(): void {
         let rest: Rect = { x: 0, y: 0, width: this._host.clientWidth, height: this._host.clientHeight };
@@ -527,6 +591,10 @@ export class DockManager {
         return zone;
     }
 
+    protected _sizedZone(side: DockSide): DockZone | undefined {
+        return this._zones.find((zone) => zone.side === side && side !== "center");
+    }
+
     protected _removeZone(zone: DockZone): void {
         zone.el.remove();
         this._zones = this._zones.filter((item) => item !== zone);
@@ -571,21 +639,18 @@ export class DockManager {
     }
 
     protected _renderZone(zone: DockZone): void {
-        const { visible, total } = this._shares(zone);
-        const shown = new Set(visible);
-
-        const children = zone.items.map((dialog, index) => {
-            const el = dialog.el!;
-
-            if (shown.has(index)) {
-                el.style.flex = stackFlex(zone.shares[index] / total);
-            }
-
-            return el;
-        });
+        this._applyShares(zone);
 
         zone.el.style.flexDirection = zone.direction;
-        zone.el.replaceChildren(...children);
+        zone.el.replaceChildren(...zone.items.map((dialog) => dialog.el!));
+    }
+
+    protected _applyShares(zone: DockZone): void {
+        const { visible, total } = this._shares(zone);
+
+        for (const index of visible) {
+            zone.items[index].el!.style.flex = stackFlex(zone.shares[index] / total);
+        }
     }
 
     protected _rebuildSplitters(): void {

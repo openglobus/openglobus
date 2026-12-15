@@ -366,4 +366,146 @@ describe("DockManager", () => {
 
         expect(dialog.el.classList.contains("dragging")).toBe(false);
     });
+
+    function dockStack(dock, host, side, count, options) {
+        return Array.from({ length: count }, (_, i) => {
+            const dialog = makeDialog(host, `Panel ${i}`, options);
+
+            dock.dock(dialog, side);
+
+            return dialog;
+        });
+    }
+
+    function expectRatios(dock, dialogs, ratios) {
+        dialogs.forEach((dialog, i) => expect(dock.getRatio(dialog)).toBeCloseTo(ratios[i], 10));
+    }
+
+    test("getRatio() is null for a dialog that is not docked, and setRatio() leaves it alone", () => {
+        const { host, dock } = mount();
+        const dialog = makeDialog(host, "Panel");
+        const floating = floatingStyle(dialog);
+
+        dock.setRatio(dialog, 0.5);
+
+        expect(dock.getRatio(dialog)).toBeNull();
+        expect(floatingStyle(dialog)).toEqual(floating);
+    });
+
+    test("a dialog alone in its side holds all of it", () => {
+        const { host, dock } = mount();
+        const [dialog] = dockStack(dock, host, "left", 1);
+
+        dock.setRatio(dialog, 0.3);
+
+        expect(dock.getRatio(dialog)).toBe(1);
+    });
+
+    test("setRatio() gives the rest to the others in proportion and moves the seam", () => {
+        const { host, dock } = mount();
+        const [a, b] = dockStack(dock, host, "left", 2);
+
+        dock.setRatio(a, 0.7);
+
+        expectRatios(dock, [a, b], [0.7, 0.3]);
+        expect(parseFloat(a.el.style.flex)).toBeCloseTo(0.7, 10);
+        expect(parseFloat(b.el.style.flex)).toBeCloseTo(0.3, 10);
+
+        const seam = host.querySelector(".og-dock-splitter__h");
+
+        expect(parseFloat(seam.style.top) + parseFloat(seam.style.height) / 2).toBeCloseTo(560, 5);
+    });
+
+    test("setRatio() keeps the proportion between the other dialogs", () => {
+        const { host, dock } = mount();
+        const dialogs = dockStack(dock, host, "left", 3);
+
+        dock.setRatio(dialogs[0], 0.4);
+        expectRatios(dock, dialogs, [0.4, 0.3, 0.3]);
+
+        dock.setRatio(dialogs[2], 0.65);
+        expectRatios(dock, dialogs, [0.2, 0.15, 0.65]);
+    });
+
+    test("setRatio() squeezes no dialog out of sight", () => {
+        const { host, dock } = mount();
+        const [a, b] = dockStack(dock, host, "left", 2);
+
+        dock.setRatio(a, 5);
+        expectRatios(dock, [a, b], [0.92, 0.08]);
+
+        dock.setRatio(a, -1);
+        expectRatios(dock, [a, b], [0.08, 0.92]);
+    });
+
+    test("a hidden dialog keeps its ratio", () => {
+        const { host, dock } = mount();
+        const [a, b] = dockStack(dock, host, "left", 2);
+
+        dock.setRatio(a, 0.7);
+        b.hide();
+
+        expectRatios(dock, [a, b], [0.7, 0.3]);
+        expect(parseFloat(a.el.style.flex), "while the shown one fills the side").toBe(1);
+    });
+
+    test.each([
+        ["left", "width", 1000],
+        ["right", "width", 1000],
+        ["top", "height", 800],
+        ["bottom", "height", 800]
+    ])("setSideSize() sets the thickness of the %s side", (side, dimension, length) => {
+        const { host, dock } = mount();
+
+        dockStack(dock, host, side, 1);
+        dock.setSideSize(side, 320);
+
+        expect(dock.getSideSize(side)).toBe(320);
+        expect(dock.freeRect[dimension]).toBe(length - 320);
+
+        dock.setSideSize(side, 1);
+        expect(dock.getSideSize(side)).toBe(60);
+
+        dock.setSideSize(side, 5000);
+        expect(dock.getSideSize(side)).toBe(length - 120);
+    });
+
+    test("a side with nothing docked and the center have no size", () => {
+        const { host, dock } = mount();
+
+        dockStack(dock, host, "center", 1);
+        dock.setSideSize("center", 300);
+        dock.setSideSize("top", 300);
+
+        expect(dock.getSideSize("center")).toBe(0);
+        expect(dock.getSideSize("top")).toBe(0);
+        expect(dock.freeRect).toMatchObject({ width: 1000, height: 800 });
+    });
+
+    test("saved side sizes are restored in dock order", () => {
+        const { host, dock } = mount();
+
+        dockStack(dock, host, "left", 1, { width: 700 });
+        dockStack(dock, host, "right", 1);
+
+        dock.setSideSize("left", 300);
+        dock.setSideSize("right", 500);
+
+        expect(dock.getSideSize("left")).toBe(300);
+        expect(dock.getSideSize("right")).toBe(500);
+    });
+
+    test("a side keeps its size while its dialogs are hidden", () => {
+        const { host, dock } = mount();
+        const [dialog] = dockStack(dock, host, "left", 1);
+
+        dock.setSideSize("left", 320);
+        dialog.hide();
+
+        expect(dock.getSideSize("left")).toBe(320);
+
+        dialog.show();
+
+        expect(dock.freeRect.width).toBe(680);
+    });
 });
