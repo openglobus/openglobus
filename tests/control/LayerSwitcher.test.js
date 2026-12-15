@@ -1,4 +1,5 @@
 import { LayerSwitcher } from "../../src/control/LayerSwitcher";
+import { Layer } from "../../src/layer/Layer";
 import { EmptyTerrain } from "../../src/terrain/EmptyTerrain";
 
 function addTerrain(terrain) {
@@ -30,4 +31,29 @@ test("a click on a terrain button activates it and does not fly", () => {
 
     expect(setTerrain).toHaveBeenCalledWith(terrain);
     expect(flyExtent).not.toHaveBeenCalled();
+});
+
+describe.each([
+    ["terrain", (name) => new EmptyTerrain({ name }), "addTerrain", "removeTerrain"],
+    ["layer", (name) => new Layer(name), "addLayer", "removeLayer"]
+])("a %s button", (_, create, add, remove) => {
+    test("follows the name until it is removed", () => {
+        const control = new LayerSwitcher();
+        control.planet = { terrain: null };
+        control.$terrains = control.$overlays = document.createElement("div");
+
+        const model = create("First name");
+        control[add](model);
+
+        const button = control.$terrains.querySelector("button");
+        const label = button.querySelector(".og-layerSwitcher__name");
+        expect([button.title, label.textContent]).toEqual(["First name", "First name"]);
+
+        model.name = "Second name";
+        expect([button.title, label.textContent]).toEqual(["Second name", "Second name"]);
+
+        control[remove](model);
+        model.name = "Third name";
+        expect([button.title, label.textContent]).toEqual(["Second name", "Second name"]);
+    });
 });

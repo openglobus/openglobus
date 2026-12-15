@@ -78,6 +78,7 @@ export interface ILayerParams {
  * @param {number} [options.nightTextureCoefficient=1.0] - Night texture blending coefficient.
  * @param {string|null} [options.iconSrc=null] - Icon for LayerSwitcher.
  * @param {boolean} [options.waitForParentMaterial=true] - Wait for parent material while loading current tile material.
+ * @fires changename
  * @fires visibilitychange
  * @fires baselayerchange
  * @fires add
@@ -123,12 +124,7 @@ class Layer {
      */
     public events: EventsHandler<LayerEventsList>;
 
-    /**
-     * Layer user name.
-     * @public
-     * @type {string}
-     */
-    public name: string;
+    protected _name: string;
 
     public properties: any;
 
@@ -261,7 +257,7 @@ class Layer {
 
         this.events = createEvents<LayerEventsList>(LAYER_EVENTS, this);
 
-        this.name = name || "noname";
+        this._name = name || "noname";
 
         this.properties = options.properties || {};
 
@@ -355,6 +351,22 @@ class Layer {
 
     public static getColorSpace(colorSpace?: string | number): number {
         return getColorSpace(colorSpace, SRGB);
+    }
+
+    /**
+     * Layer user name.
+     * @public
+     * @type {string}
+     */
+    public get name(): string {
+        return this._name;
+    }
+
+    public set name(name: string) {
+        if (name !== this._name) {
+            this._name = name;
+            this.events.dispatch(this.events.changename, this);
+        }
     }
 
     public get iconSrc(): string | null {
@@ -945,6 +957,7 @@ class Layer {
 }
 
 export type LayerEventsList = [
+    "changename",
     "visibilitychange",
     "baselayerchange",
     "add",
@@ -977,6 +990,12 @@ export type LayerEventsList = [
 ];
 
 export const LAYER_EVENTS: LayerEventsList = [
+    /**
+     * Triggered when layer name changes.
+     * @event og.Layer#changename
+     */
+    "changename",
+
     /**
      * Triggered when layer visibility changes.
      * @event og.Layer#visibilitychange
