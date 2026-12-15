@@ -65,6 +65,7 @@ export interface IRendererParams {
     controls?: Control[];
     msaa?: number;
     hdrFormat?: HdrFormat;
+    depthComponent?: string;
     autoActivate?: boolean;
     deferredDisabled?: boolean;
     fontsSrc?: string;
@@ -113,6 +114,7 @@ let _tempPackedDepth_ = new Uint8Array(4);
  * @param {IRendererParams} [params={}] - Renderer parameters:
  *     - controls: Control instances to add to the renderer
  *     - msaa: MSAA (Multi-Sample Anti-Aliasing) level
+ *     - depthComponent: Depth buffer format, "DEPTH_COMPONENT24" (default) or "DEPTH_COMPONENT32F"
  *     - autoActivate: Start rendering automatically after creation
  *     - deferredDisabled: Disable deferred shading pipeline and render deferred objects with forward shaders
  *     - fontsSrc: Path to font resources
@@ -454,7 +456,7 @@ class Renderer {
 
         this._internalFormat = "RGBA16F";
         this._hdrFormat = normalizeHdrFormat(params.hdrFormat);
-        this._depthComponent = "DEPTH_COMPONENT24";
+        this._depthComponent = params.depthComponent || "DEPTH_COMPONENT24";
 
         this.forwardFramebuffer = null;
         this.hdrFramebuffer = null;
@@ -839,6 +841,11 @@ class Renderer {
         return this._internalFormat;
     }
 
+    /**
+     * Format of the depth buffers (IRendererParams.depthComponent).
+     * @public
+     * @returns {string}
+     */
     public get depthComponent(): string {
         return this._depthComponent;
     }
@@ -1038,6 +1045,7 @@ class Renderer {
         this.pickingFramebuffer = new Framebuffer(this.handler, {
             width: 640,
             height: 480,
+            depthComponent: this._depthComponent,
             targets: [
                 {
                     readAsync: true
@@ -1085,7 +1093,7 @@ class Renderer {
         });
         this.screenDepthFramebuffer.init();
 
-        let _maxMSAA = this.getMaxMSAA(this._hdrFormat);
+        let _maxMSAA = Math.min(this.getMaxMSAA(this._hdrFormat), this.getMaxMSAA(this._depthComponent));
 
         if (this._msaa > _maxMSAA) {
             this._msaa = _maxMSAA;
