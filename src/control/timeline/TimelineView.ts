@@ -79,9 +79,10 @@ const ICON_LOCAL_TIME_SVG =
     '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M11.9961869,19.0105094 C12.3758826,19.0105094 12.6896778,19.2926633 12.7393402,19.6587388 L12.7461869,19.7605094 L12.7461869,21.2605094 C12.7461869,21.6747229 12.4104004,22.0105094 11.9961869,22.0105094 C11.6164911,22.0105094 11.3026959,21.7283555 11.2530335,21.3622799 L11.2461869,21.2605094 L11.2461869,19.7605094 C11.2461869,19.3462958 11.5819733,19.0105094 11.9961869,19.0105094 Z M18.0178855,16.9376929 L19.0785457,17.9983531 C19.3714389,18.2912463 19.3714389,18.76612 19.0785457,19.0590132 C18.7856525,19.3519065 18.3107787,19.3519065 18.0178855,19.0590132 L16.9572253,17.9983531 C16.6643321,17.7054599 16.6643321,17.2305861 16.9572253,16.9376929 C17.2501185,16.6447997 17.7249923,16.6447997 18.0178855,16.9376929 Z M7.03465577,16.9376929 C7.32754899,17.2305861 7.32754899,17.7054599 7.03465577,17.9983531 L5.97399559,19.0590132 C5.68110238,19.3519065 5.20622864,19.3519065 4.91333542,19.0590132 C4.6204422,18.76612 4.6204422,18.2912463 4.91333542,17.9983531 L5.97399559,16.9376929 C6.26688881,16.6447997 6.74176255,16.6447997 7.03465577,16.9376929 Z M12,6.475 C15.0513732,6.475 17.525,8.94862676 17.525,12 C17.525,15.0513732 15.0513732,17.525 12,17.525 C8.94862676,17.525 6.475,15.0513732 6.475,12 C6.475,8.94862676 8.94862676,6.475 12,6.475 Z M12,7.975 C9.77705388,7.975 7.975,9.77705388 7.975,12 C7.975,14.2229461 9.77705388,16.025 12,16.025 C14.2229461,16.025 16.025,14.2229461 16.025,12 C16.025,9.77705388 14.2229461,7.975 12,7.975 Z M11.25,9 C11.6296958,9 11.943491,9.28215388 11.9931534,9.64822944 L12,9.75 L12,12.003 L13.2496681,12.0037222 C13.6293639,12.0037222 13.9431591,12.2858761 13.9928215,12.6519516 L13.9996681,12.7537222 C13.9996681,13.133418 13.7175142,13.4472132 13.3514387,13.4968756 L13.2496681,13.5037222 L11.25,13.5037222 C10.8703042,13.5037222 10.556509,13.2215683 10.5068466,12.8554928 L10.5,12.7537222 L10.5,9.75 C10.5,9.33578644 10.8357864,9 11.25,9 Z M21.2497537,11.2682976 C21.6639673,11.2682976 21.9997537,11.604084 21.9997537,12.0182976 C21.9997537,12.3979933 21.7175998,12.7117885 21.3515242,12.7614509 L21.2497537,12.7682976 L19.7497537,12.7682976 C19.3355401,12.7682976 18.9997537,12.4325111 18.9997537,12.0182976 C18.9997537,11.6386018 19.2819076,11.3248066 19.6479831,11.2751442 L19.7497537,11.2682976 L21.2497537,11.2682976 Z M4.25024631,11.2394906 C4.66445987,11.2394906 5.00024631,11.5752771 5.00024631,11.9894906 C5.00024631,12.3691864 4.71809243,12.6829816 4.35201687,12.732644 L4.25024631,12.7394906 L2.75024631,12.7394906 C2.33603275,12.7394906 2.00024631,12.4037042 2.00024631,11.9894906 C2.00024631,11.6097949 2.28240019,11.2959997 2.64847575,11.2463372 L2.75024631,11.2394906 L4.25024631,11.2394906 Z M5.88987716,4.86836861 L5.97399559,4.94098676 L7.03465577,6.00164693 C7.32754899,6.29454015 7.32754899,6.76941388 7.03465577,7.0623071 C6.7683892,7.32857367 6.35172552,7.35277972 6.05811403,7.13492526 L5.97399559,7.0623071 L4.91333542,6.00164693 C4.6204422,5.70875371 4.6204422,5.23387998 4.91333542,4.94098676 C5.17960199,4.6747202 5.59626567,4.65051415 5.88987716,4.86836861 Z M19.0785457,4.94098676 C19.3448122,5.20725332 19.3690183,5.623917 19.1511638,5.9175285 L19.0785457,6.00164693 L18.0178855,7.0623071 C17.7249923,7.35520032 17.2501185,7.35520032 16.9572253,7.0623071 C16.6909588,6.79604054 16.6667527,6.37937686 16.8846072,6.08576536 L16.9572253,6.00164693 L18.0178855,4.94098676 C18.3107787,4.64809354 18.7856525,4.64809354 19.0785457,4.94098676 Z M12.0002463,1.98949062 C12.3799421,1.98949062 12.6937373,2.27164451 12.7433997,2.63772007 L12.7502463,2.73949062 L12.7502463,4.23949062 C12.7502463,4.65370419 12.4144599,4.98949062 12.0002463,4.98949062 C11.6205505,4.98949062 11.3067553,4.70733674 11.2570929,4.34126118 L11.2502463,4.23949062 L11.2502463,2.73949062 C11.2502463,2.32527706 11.5860327,1.98949062 12.0002463,1.98949062 Z"/></svg>';
 const PLAYBACK_RATES = [0.1, 0.2, 0.5, 1, 2, 4, 8];
 
-const SCALE_FILL_COLOR = "var(--grey1)";
+const SCALE_FILL_COLOR = "var(--og-surface-raised)";
 const SPAN_THICKNESS_PX = 3;
 const SPAN_MIN_WIDTH_PX = 2;
+
 const SCALE_NOTCH_COLOR = "#bfbfbf";
 const SCALE_NOTCH_PM_COLOR = "#737373";
 const SCALE_TIME_COLOR = "#bfbfbf";
@@ -144,6 +145,9 @@ class TimelineView extends View<TimelineModel> {
     protected _spansCanvasEl: HTMLCanvasElement;
     protected _spansCtx: CanvasRenderingContext2D;
     protected _appliedFillStyle: string;
+    protected _notchColorValue: string;
+    protected _notchPmColorValue: string;
+    protected _timeColorValue: string;
     protected _isMouseOver: boolean;
     protected _isDragging: boolean;
     protected _isCurrentDragging: boolean;
@@ -171,6 +175,8 @@ class TimelineView extends View<TimelineModel> {
     protected _touchCurrentPointerId: number | null;
     protected _touchSunPointerId: number | null;
     protected _onResizeObserver_: () => void;
+    protected _onThemeChange_: () => void;
+    protected _themeObserver: MutationObserver | null;
     protected _resizeObserver: ResizeObserver;
     protected _pauseBtn: ToggleButton;
     protected _playBtn: ToggleButton;
@@ -216,6 +222,9 @@ class TimelineView extends View<TimelineModel> {
         this._spansCanvasEl.classList.add("og-timeline-spans");
         this._spansCtx = this._spansCanvasEl.getContext("2d")!;
         this._appliedFillStyle = "";
+        this._notchColorValue = SCALE_NOTCH_COLOR;
+        this._notchPmColorValue = SCALE_NOTCH_PM_COLOR;
+        this._timeColorValue = SCALE_TIME_COLOR;
 
         this._isMouseOver = false;
         this._isDragging = false;
@@ -250,6 +259,8 @@ class TimelineView extends View<TimelineModel> {
 
         this._onResizeObserver_ = this._onResizeObserver.bind(this);
         this._resizeObserver = new ResizeObserver(this._onResizeObserver_);
+        this._onThemeChange_ = this._onThemeChange.bind(this);
+        this._themeObserver = null;
 
         this._pauseBtn = new ToggleButton({
             classList: ["og-timeline-control_button"],
@@ -288,6 +299,36 @@ class TimelineView extends View<TimelineModel> {
         this.resize();
     }
 
+    /**
+     * The scale is painted on a canvas, which no stylesheet repaints. A theme is a class,
+     * so the canvas watches the ones it inherits from, usually the body.
+     */
+    protected _watchTheme() {
+        if (typeof MutationObserver === "undefined") {
+            return;
+        }
+
+        this._themeObserver && this._themeObserver.disconnect();
+        this._themeObserver = new MutationObserver(this._onThemeChange_);
+
+        for (let el: Element | null = this._canvasEl; el; el = el.parentElement) {
+            this._themeObserver.observe(el, { attributes: true, attributeFilter: ["class"] });
+        }
+    }
+
+    /** A class changed above the canvas: repaint when it was one that carries the colors */
+    protected _onThemeChange() {
+        const notch = this._notchColorValue;
+        const notchPm = this._notchPmColorValue;
+        const time = this._timeColorValue;
+
+        this._readScaleColors();
+
+        if (notch !== this._notchColorValue || notchPm !== this._notchPmColorValue || time !== this._timeColorValue) {
+            this.draw();
+        }
+    }
+
     public get canvasScale(): number {
         return this._canvasScale;
     }
@@ -305,6 +346,8 @@ class TimelineView extends View<TimelineModel> {
     }
 
     public override afterRender(parentNode: HTMLElement) {
+        this._readScaleColors();
+        this._watchTheme();
         this.resize();
     }
 
@@ -419,11 +462,21 @@ class TimelineView extends View<TimelineModel> {
         }
     }
 
+    /** Read when the theme changes, never in a draw: a getComputedStyle costs a style recalc */
+    protected _readScaleColors() {
+        const style = getComputedStyle(this._canvasEl);
+        const color = (name: string, fallback: string) => style.getPropertyValue(name).trim() || fallback;
+
+        this._notchColorValue = color("--og-timeline-notch", SCALE_NOTCH_COLOR);
+        this._notchPmColorValue = color("--og-timeline-notch-pm", SCALE_NOTCH_PM_COLOR);
+        this._timeColorValue = color("--og-timeline-time", SCALE_TIME_COLOR);
+    }
+
     protected _notchColor(time: number): string {
         if (!this._use24HourClock && new Date(time).getUTCHours() >= 12) {
-            return SCALE_NOTCH_PM_COLOR;
+            return this._notchPmColorValue;
         }
-        return SCALE_NOTCH_COLOR;
+        return this._notchColorValue;
     }
 
     /**
@@ -1142,6 +1195,8 @@ class TimelineView extends View<TimelineModel> {
         this.model.events.off("stop", this._syncPlayButtons);
         this.model.events.off("spanschange", this._drawSpans);
         this._resizeObserver.disconnect();
+        this._themeObserver && this._themeObserver.disconnect();
+        this._themeObserver = null;
         super.remove();
         this.model.stop();
     }
@@ -1295,7 +1350,7 @@ class TimelineView extends View<TimelineModel> {
                     x * this._canvasScale,
                     26 * this._canvasScale,
                     "24px monospace",
-                    SCALE_TIME_COLOR,
+                    this._timeColorValue,
                     "center"
                 );
             }

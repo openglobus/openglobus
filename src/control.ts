@@ -14,6 +14,7 @@ export * from "./control/ShowFps";
 export * from "./control/SimpleNavigation";
 export * from "./control/SimpleSkyBackground";
 export * from "./control/Sun";
+export * from "./control/Theme";
 export * from "./control/ToggleWireframe";
 export * from "./control/TouchNavigation";
 export * from "./control/timeline/TimelineControl";
