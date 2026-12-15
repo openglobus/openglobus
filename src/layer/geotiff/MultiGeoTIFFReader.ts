@@ -13,6 +13,7 @@ import type {
     IGeoTIFFSourceItem
 } from "./types";
 import type { Segment } from "../../segment/Segment";
+import { NetworkMonitor } from "../../utils/NetworkMonitor";
 
 /**
  * Maps a global band of the stacked layer onto a band of one source.
@@ -21,6 +22,20 @@ import type { Segment } from "../../segment/Segment";
 interface IBandMapping {
     sourceIndex: number;
     sourceBand: number; // 1-indexed
+}
+
+/**
+ * A source that failed to read is skipped. If the connection is lost, the whole tile fails, so it is not kept
+ * without the source and loads again when the connection is restored.
+ */
+function skipFailedSource(err: unknown, message?: string): Promise<null> {
+    return NetworkMonitor.getDefault()
+        .reportNetworkError()
+        .then((lost) => {
+            if (lost) throw err;
+            if (message) console.error(message, err);
+            return null;
+        });
 }
 
 /**
@@ -337,10 +352,11 @@ export class MultiGeoTIFFReader implements IGeoTIFFReader {
                     .then((tileData) => {
                         sourceResults.set(sourceIndex, { localSamples, tileData });
                     })
-                    .catch((err) => {
-                        console.error(`[MultiGeoTIFFReader] Error reading source ${sourceIndex}:`, err);
-                        sourceResults.set(sourceIndex, { localSamples, tileData: null });
-                    })
+                    .catch((err) =>
+                        skipFailedSource(err, `[MultiGeoTIFFReader] Error reading source ${sourceIndex}:`).then(() => {
+                            sourceResults.set(sourceIndex, { localSamples, tileData: null });
+                        })
+                    )
             );
         }
 
@@ -415,7 +431,9 @@ export class MultiGeoTIFFReader implements IGeoTIFFReader {
 
         const results = await Promise.all(
             overlappingIndices.map((idx) =>
-                this.childReaders[idx].readTileRasters(segment, tileSize, readSamples).catch(() => null)
+                this.childReaders[idx]
+                    .readTileRasters(segment, tileSize, readSamples)
+                    .catch((err) => skipFailedSource(err))
             )
         );
 

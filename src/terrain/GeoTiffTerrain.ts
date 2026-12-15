@@ -8,6 +8,7 @@ import type { Extent } from "../Extent";
 import type { LonLat } from "../LonLat";
 import type { Planet } from "../scene/Planet";
 import type { Segment } from "../segment/Segment";
+import { NetworkMonitor } from "../utils/NetworkMonitor";
 
 export interface IGeoTiffTerrainParams extends IProceduralTerrainCommon, IGeoTIFFSourceCommon {
     sources?: IGeoTIFFSourceItem[];
@@ -98,10 +99,31 @@ class GeoTiffTerrain extends ProceduralTerrain {
                 this._sourceReady = true;
             });
 
-        promise.catch((err) => console.error(err));
+        promise.catch((err) => {
+            console.error(err);
+
+            if (typeof options.src !== "string" && !options.sources?.length) {
+                return;
+            }
+
+            NetworkMonitor.getDefault()
+                .reportNetworkError()
+                .then((lost) => {
+                    if (lost && this._readyPromise === promise && !this._readerClosed) {
+                        NetworkMonitor.getDefault().events.on("connectionrestored", this._onConnectionRestored);
+                    }
+                });
+        });
 
         return promise;
     }
+
+    protected _onConnectionRestored = () => {
+        NetworkMonitor.getDefault().events.off("connectionrestored", this._onConnectionRestored);
+        if (!this._readerClosed) {
+            this._readyPromise = this._openReader();
+        }
+    };
 
     public get reader(): GeoTIFFReader | MultiGeoTIFFReader {
         return this._reader;
@@ -131,6 +153,7 @@ class GeoTiffTerrain extends ProceduralTerrain {
 
         const close = () => {
             if (!this._planet && !this._readerClosed && this._readyPromise === open) {
+                NetworkMonitor.getDefault().events.off("connectionrestored", this._onConnectionRestored);
                 this._readerClosed = true;
                 this._reader.destroy();
             }

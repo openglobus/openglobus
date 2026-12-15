@@ -17,6 +17,7 @@ import { isPowerOfTwo, pow2i } from "../math";
 import { Vec3 } from "../math/Vec3";
 import type { Segment } from "../segment/Segment";
 import { LRUCache } from "../utils/LRUCache";
+import { NetworkMonitor } from "../utils/NetworkMonitor";
 import { getRasterWorker, RasterWorker } from "../utils/RasterWorker";
 import type { TypedArray } from "../utils/shared";
 
@@ -155,6 +156,10 @@ class ProceduralTerrain extends EmptyTerrain {
             return;
         }
 
+        if (!tile.heights && !NetworkMonitor.getDefault().isOnline) {
+            return;
+        }
+
         if (this.events.load!.handlers.length) {
             this.events.dispatch(this.events.load!, { elevations: tile.heights, segment: segment });
         }
@@ -286,10 +291,13 @@ class ProceduralTerrain extends EmptyTerrain {
             .then((h) => this._toGridHeights(segment, h, getRasterWorker()))
             .then(
                 (h) => this._setHeights(segment, extent, h),
-                (err) => {
-                    console.error(err);
-                    return { heights: null, extent: extent };
-                }
+                (err) =>
+                    NetworkMonitor.getDefault()
+                        .reportNetworkError()
+                        .then((lost) => {
+                            if (!lost) console.error(err);
+                            return { heights: null, extent: extent };
+                        })
             )
             .then((tile) => {
                 delete this._pendingHeights[tileIndex];

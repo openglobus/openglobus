@@ -6,6 +6,7 @@ import type { Planet } from "../scene/Planet";
 import type { Segment } from "../segment/Segment";
 import type { TypedArray } from "../utils/shared";
 import { RENDERING } from "../quadTree/quadTree";
+import { NetworkMonitor } from "../utils/NetworkMonitor";
 import {
     createImageData,
     getFastNoDataChecker,
@@ -156,11 +157,28 @@ export class GeoTIFFLayer extends BaseTileMaterialLayer {
         }
 
         promise.catch(() => {
-            //empty
+            if (typeof src !== "string" && !options.sources?.length) {
+                return;
+            }
+
+            NetworkMonitor.getDefault()
+                .reportNetworkError()
+                .then((lost) => {
+                    if (lost && this._readyPromise === promise && !this._readerDestroyed) {
+                        NetworkMonitor.getDefault().events.on("connectionrestored", this._onConnectionRestored);
+                    }
+                });
         });
 
         return promise;
     }
+
+    protected _onConnectionRestored = () => {
+        NetworkMonitor.getDefault().events.off("connectionrestored", this._onConnectionRestored);
+        if (!this._readerDestroyed) {
+            this._readyPromise = this._initReader();
+        }
+    };
 
     public static async fromUrl(name: string, url: string, options: IGeoTIFFLayerParams = {}): Promise<GeoTIFFLayer> {
         const layer = new GeoTIFFLayer(name, { ...options, src: url });
@@ -770,11 +788,19 @@ export class GeoTIFFLayer extends BaseTileMaterialLayer {
 
                 this._dequeueRequest();
 
-                if (material.isLoading) {
-                    material.texture = this._isBaseLayer ? seg.getDefaultTexture() : seg.planet.transparentTexture;
-                    material.textureNotExists();
-                    console.error("[GeoTIFFLayer] Error loading tile:", err);
-                }
+                if (!material.isLoading) return;
+
+                return NetworkMonitor.getDefault()
+                    .reportNetworkError()
+                    .then((lost) => {
+                        if (!lost && material.isLoading) {
+                            material.texture = this._isBaseLayer
+                                ? seg.getDefaultTexture()
+                                : seg.planet.transparentTexture;
+                            material.textureNotExists();
+                            console.error("[GeoTIFFLayer] Error loading tile:", err);
+                        }
+                    });
             })
             .finally(() => this._onTileRequestEnd(material));
     }
@@ -991,6 +1017,7 @@ export class GeoTIFFLayer extends BaseTileMaterialLayer {
     }
 
     public override remove(): this {
+        NetworkMonitor.getDefault().events.off("connectionrestored", this._onConnectionRestored);
         this.abortLoading();
         this.clearCache();
         this._reader.destroy();
