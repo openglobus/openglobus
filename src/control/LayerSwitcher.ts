@@ -30,7 +30,14 @@ const TEMPLATE = `<div class="og-layerSwitcher">
          
     </div>`;
 
-const LAYER_BUTTON_TEMPLATE = `<button title={title} class="og-layerSwitcher__layerButton">{icon}<div class="og-layerSwitcher__name">{name}</div></button>`;
+const LAYER_BUTTON_TEMPLATE = `<button title="{title}" class="og-layerSwitcher__layerButton">{icon}<div class="og-layerSwitcher__name">{name}</div></button>`;
+
+function updateButtonName(view: View<Layer> | View<EmptyTerrain>) {
+    if (view.el) {
+        view.el.title = view.model.name;
+        view.select(".og-layerSwitcher__name")!.innerHTML = view.model.name;
+    }
+}
 
 class LayerButtonView extends View<Layer> {
     constructor(params: IViewParams) {
@@ -47,11 +54,16 @@ class LayerButtonView extends View<Layer> {
     public override render(params?: any): this {
         super.render(params);
         this.model.events.on("visibilitychange", this._onVisibilityChange);
+        this.model.events.on("changename", this._onChangeName);
         this._onVisibilityChange(this.model);
         this.el!.addEventListener("click", this._onClick);
         this.el!.addEventListener("dblclick", this._onDblClick);
         return this;
     }
+
+    protected _onChangeName = () => {
+        updateButtonName(this);
+    };
 
     protected _onVisibilityChange = (layer: Layer) => {
         if (this.el) {
@@ -78,6 +90,7 @@ class LayerButtonView extends View<Layer> {
     public override remove() {
         super.remove();
         this.model.events.off("visibilitychange", this._onVisibilityChange);
+        this.model.events.off("changename", this._onChangeName);
     }
 }
 
@@ -104,6 +117,7 @@ class TerrainButtonView extends View<EmptyTerrain> {
 
     public override render(params?: any): this {
         super.render(params);
+        this.model.events.on("changename", this._onChangeName);
         this.el!.addEventListener("click", this._onClick);
         this.el!.addEventListener("dblclick", this._onDblClick);
         return this;
@@ -119,6 +133,10 @@ class TerrainButtonView extends View<EmptyTerrain> {
         }
     }
 
+    protected _onChangeName = () => {
+        updateButtonName(this);
+    };
+
     protected _onClick = () => {
         this._onClickCallback(this.model);
     };
@@ -126,6 +144,11 @@ class TerrainButtonView extends View<EmptyTerrain> {
     protected _onDblClick = () => {
         this.model.flyExtent();
     };
+
+    public override remove() {
+        super.remove();
+        this.model.events.off("changename", this._onChangeName);
+    }
 }
 
 /**
