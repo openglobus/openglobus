@@ -3,11 +3,12 @@ import { Globe, GlobusRgbTerrain, Bing, Vector, Entity, Object3d, LonLat, Vec3, 
 const MOON_RADIUS = 1737400;
 const MOON_DISTANCE = 384400000;
 
-// Keeps the Moon behind the mountains that stand beyond the horizon
-const HORIZON_MARGIN = 500000;
+// Pulls the Moon in depth just behind the horizon, it is too far for the depth buffer near the ground
+const MOON_DEPTH_OFFSET = -381500000;
 
 const moonLayer = new Vector("Moon", {
     pickingEnabled: false,
+    depthOffset: MOON_DEPTH_OFFSET,
     shadeMode: "phong",
     receiveShadows: false
 });
@@ -18,7 +19,6 @@ const globe = new Globe({
     terrain: new GlobusRgbTerrain(),
     layers: [new Bing(), moonLayer],
     atmosphereEnabled: true,
-    maxAltitude: 500000000,
     fontsSrc: "../../res/fonts",
     resourcesSrc: "../../res",
     sun: {
@@ -50,20 +50,6 @@ moonLayer.add(
         }
     })
 );
-
-/**
- * At its true distance the Moon falls out of the depth buffer, so the layer is pulled
- * towards the camera: right behind the horizon, where the Earth still covers it.
- */
-function updateMoonDepth() {
-    const eye = planet.camera.eye;
-    const horizon = Math.sqrt(Math.max(eye.length2() - planet.ellipsoid.getPolarSize() ** 2, 0));
-    const depthDistance = horizon + HORIZON_MARGIN + MOON_RADIUS;
-
-    moonLayer.depthOffset = Math.min(depthDistance - eye.distance(moonPosition), 0);
-}
-
-planet.renderer.events.on("predraw", updateMoonDepth);
 
 planet.addControls([new control.TimelineControl(), new control.LayerSwitcher()]);
 
