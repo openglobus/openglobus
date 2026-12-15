@@ -2,6 +2,7 @@
 precision highp float;
 
 #include "../common/qrot.glsl"
+#include "../common/getDepthOffsetScale.glsl"
 
 in vec3 aVertexPosition;
 in vec3 aVertexNormal;
@@ -20,6 +21,8 @@ in vec3 aLocalPosition;
 
 uniform vec4 uScaleByDistance;
 uniform float uFocusDistance;
+uniform float depthOffset;
+uniform float depthOffsetNear;
 uniform mat4 projectionMatrix;
 uniform mat4 viewMatrix;
 
@@ -74,6 +77,12 @@ void main(void) {
     vec4 viewPos = viewMatrixRTE * vec4(highDiff + lowDiff + vert, 1.0);
     v_viewPosition = viewPos.xyz;
     gl_Position = projectionMatrix * viewPos;
+
+    if (depthOffset != 0.0) {
+        float depthOffsetScale = getDepthOffsetScale(depthOffset, viewPos.xyz, depthOffsetNear);
+        vec4 offsetPos = projectionMatrix * vec4(viewPos.xyz + viewPos.xyz * depthOffsetScale, 1.0);
+        gl_Position.z = offsetPos.z * gl_Position.w / offsetPos.w;
+    }
 
     v_rtcPos = rtcWorldOffset + vert;
     v_vertex = rtcWorldOffset + cameraPosition + vert;

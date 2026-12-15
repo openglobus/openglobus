@@ -1,6 +1,7 @@
 precision highp float;
 
 #include "../common/qrot.glsl"
+#include "../common/getDepthOffsetScale.glsl"
 
 attribute vec3 aVertexPosition;
 attribute vec3 aRTCPositionHigh;
@@ -18,6 +19,8 @@ uniform vec3 rtcEyePositionLow;
 
 uniform vec4 uScaleByDistance;
 uniform float uFocusDistance;
+uniform float depthOffset;
+uniform float depthOffsetNear;
 uniform mat4 projectionMatrix;
 uniform mat4 viewMatrix;
 uniform vec3 pickingScale;
@@ -47,12 +50,18 @@ void main(void) {
     float distMetric = uFocusDistance > 0.0 ? uFocusDistance : lookLength;
     float scd = clamp(distMetric, uScaleByDistance[0], uScaleByDistance[1]) / uScaleByDistance[0];
     scd *= uScaleByDistance[2] > uScaleByDistance[1]
-        ? 1.0 - smoothstep(uScaleByDistance[1], uScaleByDistance[2], distMetric)
-        : 1.0;
+    ? 1.0 - smoothstep(uScaleByDistance[1], uScaleByDistance[2], distMetric)
+    : 1.0;
     scd *= uScaleByDistance[3];
 
     vec3 vert = qRotate(qRot, scd * pickingScale * (aVertexPosition * aScale + aTranslate)) + scd * aLocalPosition;
 
     vec4 viewPos = viewMatrixRTE * vec4(highDiff + lowDiff + vert, 1.0);
     gl_Position = projectionMatrix * viewPos;
+
+    if (depthOffset != 0.0) {
+        float depthOffsetScale = getDepthOffsetScale(depthOffset, viewPos.xyz, depthOffsetNear);
+        vec4 offsetPos = projectionMatrix * vec4(viewPos.xyz + viewPos.xyz * depthOffsetScale, 1.0);
+        gl_Position.z = offsetPos.z * gl_Position.w / offsetPos.w;
+    }
 }

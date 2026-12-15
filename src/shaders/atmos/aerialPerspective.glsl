@@ -16,6 +16,8 @@ void getAerialPerspective(in vec3 worldVertex, in vec3 rtcPos, out vec3 inscatte
     float dist = length(ray);
     vec3 q = (ray / max(dist, 1e-6)) * aerialPerspectiveFrame;
 
+    dist = min(dist, aerialPerspectiveParams.x + 1.0 / aerialPerspectiveParams.y);
+
     float zenithHorizonAngle;
     float beta;
     getAerialPerspectiveHorizon(aerialPerspectiveParams.w, zenithHorizonAngle, beta);
