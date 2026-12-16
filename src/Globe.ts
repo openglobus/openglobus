@@ -48,6 +48,7 @@ export interface IGlobeParams {
     pixelRatio?: number;
     msaa?: number;
     hdrFormat?: HdrFormat;
+    floatDepth?: boolean;
     deferredDisabled?: boolean;
     name?: string;
     frustums?: NumberArray2[];
@@ -180,6 +181,7 @@ const PLANET_NAME_PREFIX = "globus_planet_";
  * @param {string} [options.hdrFormat="RGBA16F"] - Format of the forward and HDR render targets: "RGBA16F",
  * "SRGB8_ALPHA8" or "RGBA8". The 8-bit ones halve their memory traffic but clip colors above 1.0, so they
  * suit scenes without the atmosphere.
+ * @param {boolean} [options.floatDepth=false] - Uses 32-bit float depth buffer, keeps very distant objects visible.
  * @param {boolean} [options.deferredDisabled=false] - Disables deferred and WOIT pipelines and renders objects with forward shaders.
  * @param {number} [options.pixelRatio] - Device pixel ratio. Default is current screen DPI.
  * @param {boolean} [options.atmosphereEnabled] - Enables atmosphere effect.
@@ -296,6 +298,7 @@ class Globe {
                 idleMode: options.idleMode,
                 msaa: options.msaa,
                 hdrFormat: options.hdrFormat,
+                depthComponent: options.floatDepth ? "DEPTH_COMPONENT32F" : "DEPTH_COMPONENT24",
                 deferredDisabled: options.deferredDisabled,
                 fontsSrc: options.fontsSrc,
                 gamma: options.gamma,

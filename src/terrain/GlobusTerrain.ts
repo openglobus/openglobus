@@ -128,7 +128,7 @@ class GlobusTerrain extends EmptyTerrain {
 
         this.equalizeNormals = true;
 
-        this.name = name || "openglobus";
+        this._name = name || "openglobus";
 
         this.url = options.url || "https://{s}.srtm3.openglobus.org/{z}/{y}/{x}.ddm";
 

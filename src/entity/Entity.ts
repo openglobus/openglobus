@@ -410,6 +410,11 @@ class Entity {
         this.strip = this._createOptionFeature<Strip, IStripParams>("strip", options.strip);
     }
 
+    /**
+     * Entity name. The setter triggers `entitychangename` on the layer or the collection of the entity.
+     * @public
+     * @type {string}
+     */
     public get name(): string {
         return this._name;
     }
@@ -417,7 +422,9 @@ class Entity {
     public set name(name: string) {
         if (name !== this._name) {
             this._name = name;
-            //ec && ec.events.dispatch(ec.events.entityname, this);
+            // Child entities have no layer reference
+            const events = this.rootEntity.rendererEvents;
+            events?.dispatch(events.entitychangename, this);
         }
     }
 

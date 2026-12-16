@@ -3,16 +3,21 @@ import type { IProceduralTerrainCommon, ProceduralHeights } from "./ProceduralTe
 import { TERRAIN_GRID_SIZE_BY_ZOOM } from "./terrainUtils";
 import { GeoTIFFReader } from "../layer/geotiff/GeoTIFFReader";
 import { MultiGeoTIFFReader } from "../layer/geotiff/MultiGeoTIFFReader";
-import type { IGeoTIFFSourceCommon, IGeoTIFFSourceItem } from "../layer/geotiff/types";
+import type { IGeoTIFFSourceCommon, IGeoTIFFSourceItem, ProjFunc } from "../layer/geotiff/types";
+import type { Pool } from "geotiff";
 import type { Extent } from "../Extent";
 import type { LonLat } from "../LonLat";
 import type { Planet } from "../scene/Planet";
 import type { Segment } from "../segment/Segment";
+import { NetworkMonitor } from "../utils/NetworkMonitor";
 
 export interface IGeoTiffTerrainParams extends IProceduralTerrainCommon, IGeoTIFFSourceCommon {
     sources?: IGeoTIFFSourceItem[];
     sampleSize?: number;
     band?: number;
+    projFunc?: ProjFunc;
+    workerPoolSize?: number;
+    geotiffWorkerPool?: Pool;
 }
 
 /**
@@ -40,6 +45,11 @@ export interface IGeoTiffTerrainParams extends IProceduralTerrainCommon, IGeoTIF
  * @param {number | null} [options.nodata] - GeoTIFF nodata value, from the GeoTIFF by default.
  * @param {number | string} [options.crs] - GeoTIFF CRS, when the GeoTIFF has another one or none: 2193, "EPSG:2193",
  * "+proj=..." or WKT.
+ * @param {ProjFunc} [options.projFunc] - Returns { project, unproject } functions of a CRS code, for a projection
+ * that crs can not define.
+ * @param {number} [options.workerPoolSize] - Number of decompression workers of the terrain own pool, by default,
+ * the pool is shared with other GeoTIFF terrains and layers.
+ * @param {Pool} [options.geotiffWorkerPool] - geotiff.js worker pool to use, the terrain does not destroy it.
  */
 class GeoTiffTerrain extends ProceduralTerrain {
     protected _reader: GeoTIFFReader | MultiGeoTIFFReader;
@@ -98,10 +108,31 @@ class GeoTiffTerrain extends ProceduralTerrain {
                 this._sourceReady = true;
             });
 
-        promise.catch((err) => console.error(err));
+        promise.catch((err) => {
+            console.error(err);
+
+            if (typeof options.src !== "string" && !options.sources?.length) {
+                return;
+            }
+
+            NetworkMonitor.getDefault()
+                .reportNetworkError()
+                .then((lost) => {
+                    if (lost && this._readyPromise === promise && !this._readerClosed) {
+                        NetworkMonitor.getDefault().events.on("connectionrestored", this._onConnectionRestored);
+                    }
+                });
+        });
 
         return promise;
     }
+
+    protected _onConnectionRestored = () => {
+        NetworkMonitor.getDefault().events.off("connectionrestored", this._onConnectionRestored);
+        if (!this._readerClosed) {
+            this._readyPromise = this._openReader();
+        }
+    };
 
     public get reader(): GeoTIFFReader | MultiGeoTIFFReader {
         return this._reader;
@@ -131,6 +162,7 @@ class GeoTiffTerrain extends ProceduralTerrain {
 
         const close = () => {
             if (!this._planet && !this._readerClosed && this._readyPromise === open) {
+                NetworkMonitor.getDefault().events.off("connectionrestored", this._onConnectionRestored);
                 this._readerClosed = true;
                 this._reader.destroy();
             }

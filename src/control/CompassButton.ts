@@ -65,12 +65,12 @@ const ICON_BUTTON_SVG = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
              id="_Path_7"
              data-name="&lt;Path&gt;"
              points="55.2,97.6 55.3,97.4 55.3,97.6 55.3,97.2 65.3,55.1 55.3,55.1 55.2,55.1 45.3,55.1 55.2,97.2 "
-             style="fill:#ff2b45" />
+             class="og-compass-needle__north" />
           <polygon
              id="_Path_8"
              data-name="&lt;Path&gt;"
              points="55.3,12.7 55.3,12.9 55.2,12.7 55.2,13.1 45.3,55.1 55.2,55.1 55.3,55.1 65.3,55.1 55.3,13.1 "
-             style="fill:#cecece;" />
+             class="og-compass-needle__south" />
         </g>
       </g>
     </g>

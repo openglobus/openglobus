@@ -78,6 +78,7 @@ interface IEntityCollectionParams {
  * @fires remove
  * @fires entityadd
  * @fires entityremove
+ * @fires entitychangename
  * @fires visibilitychange
  * @fires mousemove
  * @fires mouseenter
@@ -996,6 +997,7 @@ type EntityCollectionEventList = [
     "remove",
     "entityadd",
     "entityremove",
+    "entitychangename",
     "visibilitychange",
     "mousemove",
     "mouseenter",
@@ -1066,6 +1068,12 @@ const ENTITYCOLLECTION_EVENTS: EntityCollectionEventList = [
      * @event EntityCollection#entityremove
      */
     "entityremove",
+
+    /**
+     * Triggered when entity name changes.
+     * @event EntityCollection#entitychangename
+     */
+    "entitychangename",
 
     /**
      * Triggered when visibility changes.

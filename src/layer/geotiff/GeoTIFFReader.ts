@@ -341,8 +341,9 @@ export class GeoTIFFReader extends RasterReader<IGeoTIFFReaderParams> implements
 
         // Concurrent reads may lose their blocks when the block cache is full, geotiff throws AggregateError then,
         // the second read loads them again. Other errors go to the caller, a failed tile is not taken as empty.
+        // geotiff has its own AggregateError class, it is found by the name.
         const [rasters, maskRasters] = await read().catch((err) => {
-            if (err instanceof AggregateError) {
+            if (err?.name === "AggregateError") {
                 return read();
             }
             throw err;
