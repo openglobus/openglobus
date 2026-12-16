@@ -1,5 +1,6 @@
 import { Plane } from "../../src/math/Plane";
 import { Vec3 } from "../../src/math/Vec3";
+import { Line3 } from "../../src/math/Line3";
 
 describe("Plane.getProjectionPoint", () => {
     test("lands on the plane when the normal is not unit length", () => {
@@ -59,5 +60,45 @@ describe("Plane.distance", () => {
         const plane = Plane.fromPoints(new Vec3(0, 0, 1), new Vec3(2, 0, 1), new Vec3(0, 1, 1));
 
         expect(plane.distance(new Vec3(5, -3, 4))).toBe(3);
+    });
+});
+
+describe("Plane.getIntersection", () => {
+    const DISJOINT = 0;
+    const COINCIDE = 1;
+    const INTERSECT = 2;
+
+    test("finds the line where two planes from small triangles cross", () => {
+        // fromPoints keeps the cross product as the normal, so these normals are 1e-6 long
+        const xy = Plane.fromPoints(new Vec3(0, 0, 0), new Vec3(1e-3, 0, 0), new Vec3(0, 1e-3, 0));
+        const yz = Plane.fromPoints(new Vec3(0, 0, 0), new Vec3(0, 1e-3, 0), new Vec3(0, 0, 1e-3));
+        const line = new Line3();
+
+        expect(xy.getIntersection(xy, yz, line)).toBe(INTERSECT);
+        const dir = line.p1.sub(line.p0).normalize();
+        expect(Math.abs(dir.y)).toBeCloseTo(1, 12);
+        expect(line.p0.x).toBeCloseTo(0, 12);
+        expect(line.p0.z).toBeCloseTo(0, 12);
+    });
+
+    test("tells parallel planes apart from coinciding ones", () => {
+        const n = new Vec3(1, 1, 1);
+        const a = new Plane(new Vec3(1, 0, 0), n);
+        const same = new Plane(new Vec3(0.1, 0.7, 0.2), n);
+        const shifted = new Plane(new Vec3(2, 0, 0), n);
+        const line = new Line3();
+
+        expect(a.getIntersection(a, same, line)).toBe(COINCIDE);
+        expect(a.getIntersection(a, shifted, line)).toBe(DISJOINT);
+    });
+
+    test("still intersects unit-normal planes", () => {
+        const a = new Plane(new Vec3(0, 0, 3), new Vec3(0, 0, 1));
+        const b = new Plane(new Vec3(2, 0, 0), new Vec3(1, 0, 0));
+        const line = new Line3();
+
+        expect(a.getIntersection(a, b, line)).toBe(INTERSECT);
+        expect(line.p0.x).toBeCloseTo(2, 12);
+        expect(line.p0.z).toBeCloseTo(3, 12);
     });
 });

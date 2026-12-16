@@ -70,12 +70,14 @@ class Plane {
         let ay = u.y >= 0 ? u.y : -u.y;
         let az = u.z >= 0 ? u.z : -u.z;
 
-        // test if the two planes are parallel
-        if (ax + ay + az < EPS5) {
+        // test if the two planes are parallel; the normals don't have to be
+        // unit length (fromPoints keeps the cross product), so compare against them
+        let n1Length = Pn1.n.length();
+        if (ax + ay + az < EPS5 * n1Length * Pn2.n.length()) {
             // Pn1 and Pn2 are near parallel
             // test if disjoint or coincide
             let v = Pn2.p.sub(Pn1.p);
-            if (Pn1.n.dot(v) == 0) {
+            if (Math.abs(Pn1.n.dot(v)) < EPS5 * n1Length * Math.max(1, v.length())) {
                 // Pn2.V0 lies in Pn1
                 return COINCIDE; // Pn1 and Pn2 coincide
             } else {
