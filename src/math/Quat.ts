@@ -193,7 +193,11 @@ export class Quat {
             w = Math.abs(u.x) > Math.abs(u.z) ? new Vec3(-u.y, u.x, 0.0) : new Vec3(0.0, -u.z, u.y);
             return res.setFromAxisAngle(w, Math.PI);
         }
-        res.set(w.x, w.y, w.z, 1.0 + dot);
+        // |u||v| + dot, not 1 + dot, so the vectors don't need to be unit length
+        res.set(w.x, w.y, w.z, Math.sqrt(u.length2() * v.length2()) + dot);
+        if (res.isZero()) {
+            return res.setIdentity();
+        }
         return res.normalize();
     }
 
