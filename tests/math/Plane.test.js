@@ -92,6 +92,27 @@ describe("Plane.getIntersection", () => {
         expect(a.getIntersection(a, shifted, line)).toBe(DISJOINT);
     });
 
+    test("does not intersect a plane from three collinear points", () => {
+        // the cross product of collinear points is zero, so this plane has no normal
+        const flat = Plane.fromPoints(new Vec3(0, 0, 0), new Vec3(1, 1, 1), new Vec3(2, 2, 2));
+        const xy = new Plane(new Vec3(0, 0, 0), new Vec3(0, 0, 1));
+        const line = new Line3();
+
+        expect(flat.getIntersection(flat, xy, line)).not.toBe(INTERSECT);
+        expect(line.p0.x).not.toBeNaN();
+        expect(line.p1.x).not.toBeNaN();
+    });
+
+    test("keeps parallel planes 1 m apart disjoint when their points are far apart", () => {
+        const n = new Vec3(0, 0, 1);
+        const a = new Plane(new Vec3(0, 0, 0), n);
+        const b = new Plane(new Vec3(200000, 0, 1), n);
+        const line = new Line3();
+
+        expect(a.getIntersection(a, b, line)).toBe(DISJOINT);
+        expect(a.getIntersection(a, new Plane(new Vec3(200000, 0, 0), n), line)).toBe(COINCIDE);
+    });
+
     test("still intersects unit-normal planes", () => {
         const a = new Plane(new Vec3(0, 0, 3), new Vec3(0, 0, 1));
         const b = new Plane(new Vec3(2, 0, 0), new Vec3(1, 0, 0));
