@@ -566,10 +566,10 @@ export class Mat4 {
     }
 
     /**
-     * Gets the rotation matrix from one vector to another.
+     * Gets the rotation matrix from one unit vector to another.
      * @public
-     * @param {Vec3} a - First vector.
-     * @param {Vec3} b - Second vector.
+     * @param {Vec3} a - First vector, unit length.
+     * @param {Vec3} b - Second vector, unit length.
      * @returns {Mat4} -
      */
     public rotateBetweenVectors(a: Vec3, b: Vec3): Mat4 {
