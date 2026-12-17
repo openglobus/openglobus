@@ -139,7 +139,6 @@ export class Line3 {
 
         let mag = this.getMagnitude();
 
-        // A segment whose ends coincide is a single point, which is the nearest one
         if (mag === 0) {
             res.copy(p0);
             return true;
