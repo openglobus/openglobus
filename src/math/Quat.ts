@@ -168,10 +168,11 @@ export class Quat {
     }
 
     /**
-     * Computes rotation between two vectors.
+     * Computes rotation between two unit vectors.
+     * Use getRotationBetweenVectorsExt for vectors of any length.
      * @static
-     * @param {Vec3} u - First vector.
-     * @param {Vec3} v - Second vector.
+     * @param {Vec3} u - First vector, unit length.
+     * @param {Vec3} v - Second vector, unit length.
      * @returns {Quat} -
      */
     static getRotationBetweenVectors(u: Vec3, v: Vec3): Quat {
@@ -179,10 +180,11 @@ export class Quat {
     }
 
     /**
-     * Computes rotation between two vectors.
+     * Computes rotation between two unit vectors.
+     * Use getRotationBetweenVectorsExtRes for vectors of any length.
      * @static
-     * @param {Vec3} u - First vector.
-     * @param {Vec3} v - Second vector.
+     * @param {Vec3} u - First vector, unit length.
+     * @param {Vec3} v - Second vector, unit length.
      * @param {Quat} res - Output quaternion.
      * @returns {Quat} -
      */
@@ -193,7 +195,36 @@ export class Quat {
             w = Math.abs(u.x) > Math.abs(u.z) ? new Vec3(-u.y, u.x, 0.0) : new Vec3(0.0, -u.z, u.y);
             return res.setFromAxisAngle(w, Math.PI);
         }
-        // |u||v| + dot, not 1 + dot, so the vectors don't need to be unit length
+        res.set(w.x, w.y, w.z, 1.0 + dot);
+        return res.normalize();
+    }
+
+    /**
+     * Computes rotation between two vectors of any length.
+     * @static
+     * @param {Vec3} u - First vector.
+     * @param {Vec3} v - Second vector.
+     * @returns {Quat} -
+     */
+    static getRotationBetweenVectorsExt(u: Vec3, v: Vec3): Quat {
+        return Quat.getRotationBetweenVectorsExtRes(u, v, new Quat());
+    }
+
+    /**
+     * Computes rotation between two vectors of any length.
+     * @static
+     * @param {Vec3} u - First vector.
+     * @param {Vec3} v - Second vector.
+     * @param {Quat} res - Output quaternion.
+     * @returns {Quat} -
+     */
+    static getRotationBetweenVectorsExtRes(u: Vec3, v: Vec3, res: Quat): Quat {
+        let w = u.cross(v);
+        let dot = u.dot(v);
+        if (w.isZero() && dot < 0.0) {
+            w = Math.abs(u.x) > Math.abs(u.z) ? new Vec3(-u.y, u.x, 0.0) : new Vec3(0.0, -u.z, u.y);
+            return res.setFromAxisAngle(w, Math.PI);
+        }
         res.set(w.x, w.y, w.z, Math.sqrt(u.length2() * v.length2()) + dot);
         if (res.isZero()) {
             return res.setIdentity();
