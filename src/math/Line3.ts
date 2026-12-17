@@ -139,6 +139,11 @@ export class Line3 {
 
         let mag = this.getMagnitude();
 
+        if (mag === 0) {
+            res.copy(p0);
+            return true;
+        }
+
         let u =
             ((point.x - p0.x) * (p1.x - p0.x) + (point.y - p0.y) * (p1.y - p0.y) + (point.z - p0.z) * (p1.z - p0.z)) /
             (mag * mag);
