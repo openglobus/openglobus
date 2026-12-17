@@ -38,7 +38,7 @@ class QueueArray<T> {
             let res = this._array[--this._popIndex]!;
             // @ts-ignore
             this._array[this._popIndex] = null;
-            if (!this._array[this._popIndex - 1]) {
+            if (this.length === 0) {
                 this._popIndex = Math.floor(this._size * 0.5);
                 this._shiftIndex = this._popIndex;
             }
@@ -58,7 +58,7 @@ class QueueArray<T> {
             let res = this._array[this._shiftIndex]!;
             // @ts-ignore
             this._array[this._shiftIndex++] = null;
-            if (!this._array[this._shiftIndex]) {
+            if (this.length === 0) {
                 this._popIndex = Math.floor(this._size * 0.5);
                 this._shiftIndex = this._popIndex;
             }
