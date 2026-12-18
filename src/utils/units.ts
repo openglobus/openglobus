@@ -67,7 +67,7 @@ export function convert(from: number, to: number, val: number): number {
 
 export function convertExt(isNotNaN: boolean, unitFrom: number, unitTo: number, val: number, fixed?: number): string {
     if (isNotNaN) {
-        return convert(unitFrom, unitTo, val).toFixed(fixed || _tenth[unitTo]);
+        return convert(unitFrom, unitTo, val).toFixed(fixed ?? _tenth[unitTo]);
     }
     return DEFAULT_NAN;
 }
