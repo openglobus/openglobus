@@ -140,3 +140,96 @@ describe("QueueArray with zero, falsy values and overflow", () => {
         expect(q.pop()).toBeUndefined();
     });
 });
+
+describe("QueueArray without negative indexes", () => {
+    const negativeKeys = (q) => Object.keys(q._array).filter((k) => k < 0);
+
+    test("more items than the half of the size can be unshifted", () => {
+        for (const size of [0, 1, 2, 5, 16]) {
+            const q = new QueueArray(size);
+            for (let i = 0; i < 100; i++) q.unshift(i);
+            expect(q.length).toBe(100);
+            expect(negativeKeys(q)).toEqual([]);
+            for (let i = 0; i < 100; i++) expect(q.pop()).toBe(i);
+            expect(q.length).toBe(0);
+        }
+    });
+
+    test("the order is kept and the array does not grow when a few items are always waiting", () => {
+        const q = new QueueArray(16);
+        for (let i = 0; i < 3; i++) q.unshift(i);
+        for (let i = 3; i < 1000; i++) {
+            q.unshift(i);
+            expect(q.pop()).toBe(i - 3);
+        }
+        expect(toArray(q)).toEqual([999, 998, 997]);
+        expect(negativeKeys(q)).toEqual([]);
+        expect(q._array.length).toBeLessThan(32);
+    });
+});
+
+describe("QueueArray with a million items", () => {
+    const N = 1000000;
+
+    // Counts the wrong items, an expect for every item is too slow
+    const fillAndTake = (add, take, expected) => {
+        const q = new QueueArray();
+        for (let i = 0; i < N; i++) q[add](i);
+        expect(q.length).toBe(N);
+        let wrong = 0;
+        for (let i = 0; i < N; i++) {
+            if (q[take]() !== expected(i)) wrong++;
+        }
+        expect(wrong).toBe(0);
+        expect(q.length).toBe(0);
+        expect(q[take]()).toBeUndefined();
+    };
+
+    test("every item comes back in the right order", () => {
+        const same = (i) => i,
+            reverse = (i) => N - 1 - i;
+        fillAndTake("push", "shift", same);
+        fillAndTake("unshift", "pop", same);
+        fillAndTake("push", "pop", reverse);
+        fillAndTake("unshift", "shift", reverse);
+    });
+
+    test("random operations give the same items as a simple model", () => {
+        const q = new QueueArray(),
+            OPS = 3 * N,
+            // The items are in [first, last), there is place for all the operations on both sides
+            model = new Int32Array(2 * OPS);
+        let first = OPS,
+            last = OPS,
+            seed = 1,
+            wrong = 0;
+
+        const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+
+        for (let i = 0; i < OPS; i++) {
+            // Adds more often in the first half and takes more often in the second one
+            const add = random() < (i < OPS / 2 ? 0.8 : 0.3),
+                back = random() < 0.5;
+            if (add) {
+                if (back) {
+                    q.push(i);
+                    model[last++] = i;
+                } else {
+                    q.unshift(i);
+                    model[--first] = i;
+                }
+            } else {
+                const expected = first === last ? undefined : back ? model[--last] : model[first++];
+                if ((back ? q.pop() : q.shift()) !== expected) wrong++;
+            }
+            if (q.length !== last - first) wrong++;
+        }
+
+        let i = first;
+        q.forEach((item) => {
+            if (item !== model[i++]) wrong++;
+        });
+        expect(i).toBe(last);
+        expect(wrong).toBe(0);
+    });
+});

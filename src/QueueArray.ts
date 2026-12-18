@@ -48,6 +48,9 @@ class QueueArray<T> {
     }
 
     public unshift(data: T) {
+        if (this._shiftIndex === 0) {
+            this._moveToMiddle();
+        }
         this.length++;
         this._array[--this._shiftIndex] = data;
     }
@@ -70,6 +73,22 @@ class QueueArray<T> {
         for (let i = this._shiftIndex; i < this._popIndex; i++) {
             callback(this._array[i]);
         }
+    }
+
+    /**
+     * Moves the items to the middle of a new array when there is no place before the first one, a negative index
+     * is not an array element and it is slow. The place before the items is not less than they take.
+     * @protected
+     */
+    protected _moveToMiddle() {
+        const offset = Math.max(Math.floor(this._size * 0.5), this.length, 1),
+            array: T[] = new Array(2 * offset + this.length);
+        for (let i = 0; i < this.length; i++) {
+            array[offset + i] = this._array[this._shiftIndex + i];
+        }
+        this._array = array;
+        this._shiftIndex = offset;
+        this._popIndex = offset + this.length;
     }
 }
 
