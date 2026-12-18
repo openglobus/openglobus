@@ -16,7 +16,6 @@
 import type { Vector } from "../../layer/Vector";
 import { ShadowMap } from "../../renderer/shadows/ShadowMap";
 import { Control, type IControlParams } from "../Control";
-import { PlanetCascadeShadowMapView } from "./PlanetCascadeShadowMapView";
 import { ShadowCascadeDebug } from "./ShadowCascadeDebug";
 import { ShadowCascadeFit, type IShadowCascadeFitParams } from "./ShadowCascadeFit";
 
@@ -29,7 +28,6 @@ export interface IPlanetCascadeShadowMapParams extends IControlParams, IShadowCa
     excludeLayers?: Vector[];
     debug?: boolean;
     showFrustums?: boolean;
-    panel?: boolean;
 }
 
 /**
@@ -46,7 +44,6 @@ export interface IPlanetCascadeShadowMapParams extends IControlParams, IShadowCa
  * @param {Array.<Vector>} [params.excludeLayers] - Vector layers that cast no shadow.
  * @param {boolean} [params.debug=false] - Draws the slice borders and the map frames over the globe.
  * @param {boolean} [params.showFrustums=false] - Shows the frustums of the shadow cameras.
- * @param {boolean} [params.panel=false] - Shows the settings panel.
  */
 export class PlanetCascadeShadowMap extends Control {
     public readonly footprintCascadeCount: number;
@@ -58,7 +55,6 @@ export class PlanetCascadeShadowMap extends Control {
     protected _maxFootprintCascades: number;
     protected _showFrustums: boolean;
     protected _debug: ShadowCascadeDebug | null;
-    protected _panel: PlanetCascadeShadowMapView | null;
 
     constructor(params: IPlanetCascadeShadowMapParams = {}) {
         super({
@@ -76,7 +72,6 @@ export class PlanetCascadeShadowMap extends Control {
         this._maxFootprintCascades = this.footprintCascadeCount;
         this._showFrustums = params.showFrustums ?? false;
         this._debug = params.debug ? new ShadowCascadeDebug(this.fit) : null;
-        this._panel = params.panel ? new PlanetCascadeShadowMapView(this) : null;
     }
 
     public get size(): number {
@@ -135,8 +130,8 @@ export class PlanetCascadeShadowMap extends Control {
         super.onactivate();
 
         this._createShadowMaps();
-        this._panel?.appendTo(this.renderer!.getUIContainer());
         this.renderer!.events.on("predraw", this._onPreDraw, null, -1);
+        this.renderer!.events.on("depthrange", this._onDepthRange);
         this.renderer!.requestRedraw();
     }
 
@@ -144,10 +139,9 @@ export class PlanetCascadeShadowMap extends Control {
         super.ondeactivate();
 
         this.renderer!.events.off("predraw", this._onPreDraw);
-        this._panel?.remove();
+        this.renderer!.events.off("depthrange", this._onDepthRange);
         this._debug?.remove();
         this._removeShadowMaps();
-        this.renderer!.depthRangeEnabled = false;
         this.renderer!.requestRedraw();
     }
 
@@ -188,7 +182,12 @@ export class PlanetCascadeShadowMap extends Control {
     protected _onPreDraw = () => {
         this._fitShadowMaps();
         this._debug?.draw(this.shadowMaps, this.planet!.camera);
-        this._panel?.update();
+    };
+
+    protected _onDepthRange = () => {
+        if (this.fit.isOutdated) {
+            this.renderer!.requestRedraw();
+        }
     };
 
     protected _fitShadowMaps() {

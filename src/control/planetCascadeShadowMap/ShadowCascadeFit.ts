@@ -104,6 +104,10 @@ export class ShadowCascadeFit {
         this._texelSize = 0.0;
     }
 
+    public get isOutdated(): boolean {
+        return this._tiles.isOutdated;
+    }
+
     /**
      * Fits the shadow maps, finest first, and enables as many of them as the view needs.
      *
@@ -122,6 +126,7 @@ export class ShadowCascadeFit {
 
         this.depths.length = 0;
         this.cascadeCount = 0;
+        this._tiles.isOutdated = false;
 
         if (maxCount > 0 && footprint.update(camera) && this.fits[0].updateTiles(this._tiles, footprint, sunPos)) {
             this._camera = camera;

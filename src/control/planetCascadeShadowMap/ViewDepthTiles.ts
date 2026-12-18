@@ -20,10 +20,6 @@ import { Vec3 } from "../../math/Vec3";
 /** Share by which the seen depths are widened, for the view having moved since they were read. */
 const DEPTH_MARGIN = 0.1;
 
-/** Heights the terrain lies between, for the distance it is seen at. */
-const MIN_TERRAIN_HEIGHT = -500;
-const MAX_TERRAIN_HEIGHT = 9000;
-
 export interface ILightSpaceBounds {
     minX: number;
     maxX: number;
@@ -39,6 +35,9 @@ export interface ILightSpaceBounds {
  */
 export class ViewDepthTiles {
     public camera: PlanetCamera | null;
+
+    /** The depths are not read yet, or were read in another view. */
+    public isOutdated: boolean;
 
     /** View depths of everything seen. */
     public near: number;
@@ -62,6 +61,7 @@ export class ViewDepthTiles {
 
     constructor() {
         this.camera = null;
+        this.isOutdated = false;
         this.near = 0.0;
         this.far = 0.0;
         this.right = new Vec3();
@@ -91,22 +91,15 @@ export class ViewDepthTiles {
             return false;
         }
 
-        let isFirstFrame = !renderer.depthRangeEnabled;
+        let depthRange = renderer.depthRange;
+        let step = depthRange.eye.distance(camera.eye);
+        let turn = getAngle(depthRange.forward, camera.getForward()) + getAngle(depthRange.up, camera.getUp());
 
-        renderer.depthRangeEnabled = true;
-        renderer.depthRangeMaxDistance = getMaxTerrainDistance(camera);
-
-        let step = renderer.depthRangeEye.distance(camera.eye);
-        let turn =
-            getAngle(renderer.depthRangeForward, camera.getForward()) + getAngle(renderer.depthRangeUp, camera.getUp());
-
-        if (isFirstFrame || step > 0.0 || turn > 0.0) {
-            renderer.requestRedraw();
-        }
+        this.isOutdated = step > 0.0 || turn > 0.0;
 
         let range = [0.0, 0.0];
 
-        if (!renderer.getDepthRange(range)) {
+        if (!depthRange.getRange(range)) {
             return false;
         }
 
@@ -181,9 +174,7 @@ export class ViewDepthTiles {
     protected _updateDepths(step: number, turn: number): void {
         let camera = this.camera!;
         let renderer = camera.planet.renderer!;
-        let tiles = renderer.depthRangeTiles;
-        let columns = renderer.depthRangeColumns;
-        let rows = renderer.depthRangeRows;
+        let { tiles, columns, rows } = renderer.depthRange;
         let count = (columns + 1) * (rows + 1);
 
         if (this._near.length !== count) {
@@ -229,8 +220,7 @@ export class ViewDepthTiles {
     protected _updateRays(screenMargin: number): void {
         let camera = this.camera!;
         let renderer = camera.planet.renderer!;
-        let columns = renderer.depthRangeColumns;
-        let rows = renderer.depthRangeRows;
+        let { columns, rows, tileSize } = renderer.depthRange;
         let frustum = camera.frustums[0];
         let p = frustum.projectionMatrix._m;
         let r = camera.getRight();
@@ -239,8 +229,8 @@ export class ViewDepthTiles {
         let axes = [this.right, this.up, this.forward];
         let marginX = (2.0 * screenMargin) / camera.width;
         let marginY = (2.0 * screenMargin) / camera.height;
-        let tileX = (2.0 * renderer.depthRangeTileSize) / renderer.depthFramebuffer!.width;
-        let tileY = (2.0 * renderer.depthRangeTileSize) / renderer.depthFramebuffer!.height;
+        let tileX = (2.0 * tileSize) / renderer.depthFramebuffer!.width;
+        let tileY = (2.0 * tileSize) / renderer.depthFramebuffer!.height;
 
         for (let a = 0; a < 3; a++) {
             let ar = axes[a].dot(r);
@@ -264,15 +254,6 @@ export class ViewDepthTiles {
             }
         }
     }
-}
-
-function getMaxTerrainDistance(camera: PlanetCamera): number {
-    let radius = camera.planet.ellipsoid.equatorialSize;
-    let low = radius + MIN_TERRAIN_HEIGHT;
-    let eye = radius + Math.max(camera.getHeight(), MIN_TERRAIN_HEIGHT);
-    let high = radius + MAX_TERRAIN_HEIGHT;
-
-    return Math.sqrt(eye * eye - low * low) + Math.sqrt(high * high - low * low);
 }
 
 function getAngle(a: Vec3, b: Vec3): number {
