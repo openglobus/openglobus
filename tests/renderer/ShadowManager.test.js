@@ -8,7 +8,7 @@ import { DepthCamera } from "../../src/renderer/depthCamera/DepthCamera";
 function createManager() {
     const renderer = {
         handler: {
-            gl: { FRAMEBUFFER_COMPLETE: 1 },
+            gl: { FRAMEBUFFER_COMPLETE: 1, deleteTexture: vi.fn() },
             floatTextureFilter: "NEAREST",
             createEmptyTexture2DArrayExt: () => ({})
         },
@@ -61,6 +61,17 @@ describe("ShadowManager.add", () => {
         expect(renderer.depthCameraHandler.add).toHaveBeenCalledTimes(1);
         expect(shadowMap.slot).not.toBe(-1);
         expect(manager.active).toEqual([shadowMap]);
+    });
+
+    test("frees the own texture of the camera once it is drawn into the layer", () => {
+        const { renderer, manager } = createManager();
+        const shadowMap = createShadowMap();
+        const texture = shadowMap.depthTexture;
+
+        manager.add(shadowMap);
+
+        expect(renderer.handler.gl.deleteTexture).toHaveBeenCalledWith(texture);
+        expect(shadowMap.depthTexture).toBeNull();
     });
 
     test("before the renderer is initialized the camera is not registered", () => {
@@ -128,5 +139,47 @@ describe("ShadowManager.add", () => {
         expect(renderer.depthCameraHandler.add).not.toHaveBeenCalled();
         expect(renderer.depthCameraHandler.remove).not.toHaveBeenCalled();
         expect(shadowMap.depthCamera._handlerIndex).toBe(3);
+        expect(shadowMap.depthTexture).not.toBeNull();
+    });
+});
+
+describe("ShadowManager.setSize", () => {
+    function createSizedShadowMap(size) {
+        const shadowMap = createShadowMap({ width: size, height: size });
+        shadowMap.depthCamera.setSize = vi.fn((width, height) => {
+            shadowMap.depthCamera.width = width;
+            shadowMap.depthCamera.height = height;
+        });
+        return shadowMap;
+    }
+
+    test("resizes all the maps and gives each its own layer", () => {
+        const { renderer, manager } = createManager();
+        const maps = [0, 1, 2, 3].map(() => createSizedShadowMap(512));
+        maps.forEach((shadowMap) => manager.add(shadowMap));
+        manager.remove(maps[1]);
+        const texture = manager.depthArrayTexture;
+
+        manager.setSize(1024);
+
+        const left = [maps[0], maps[2], maps[3]];
+        left.forEach((shadowMap) => expect(shadowMap.depthCamera.setSize).toHaveBeenCalledWith(1024, 1024));
+        expect(renderer.handler.gl.deleteTexture).toHaveBeenCalledWith(texture);
+        expect(manager.depthArrayTexture).not.toBe(texture);
+
+        const added = createSizedShadowMap(1024);
+        expect(manager.add(added)).toBe(added.id);
+        expect(new Set([...left, added].map((shadowMap) => shadowMap.slot)).size).toBe(4);
+    });
+
+    test("an empty manager takes maps of another size", () => {
+        const { manager } = createManager();
+        const shadowMap = createSizedShadowMap(512);
+        manager.add(shadowMap);
+        manager.remove(shadowMap);
+
+        const other = createSizedShadowMap(1024);
+
+        expect(manager.add(other)).toBe(other.id);
     });
 });
