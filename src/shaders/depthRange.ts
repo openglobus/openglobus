@@ -1,6 +1,6 @@
 import { ShaderProgram } from "../webgl/ShaderProgram";
 
-export const DEPTH_RANGE_STEP = 16;
+export const DEPTH_RANGE_TILES = 32;
 export const DEPTH_RANGE_MAX_FRUSTUMS = 4;
 
 export function depthRange(): ShaderProgram {
@@ -12,9 +12,11 @@ export function depthRange(): ShaderProgram {
             inverseProjections: "mat4",
             frustumCount: "int",
             sourceSize: "ivec2",
+            tileSize: "int",
             axis: "int",
             depthSize: "vec2",
             fromDepth: "int",
+            maxDistance: "float",
             depthZeroToOne: "int"
         },
         attributes: {
@@ -32,7 +34,6 @@ export function depthRange(): ShaderProgram {
             precision highp float;
             precision highp int;
 
-            const int STEP = ${DEPTH_RANGE_STEP};
             const int MAX_FRUSTUMS = ${DEPTH_RANGE_MAX_FRUSTUMS};
 
             uniform sampler2D sourceTexture;
@@ -41,9 +42,11 @@ export function depthRange(): ShaderProgram {
             uniform mat4 inverseProjections[MAX_FRUSTUMS];
             uniform int frustumCount;
             uniform ivec2 sourceSize;
+            uniform int tileSize;
             uniform int axis;
             uniform vec2 depthSize;
             uniform int fromDepth;
+            uniform float maxDistance;
             uniform int depthZeroToOne;
 
             layout(location = 0) out vec4 fragColor;
@@ -53,8 +56,8 @@ export function depthRange(): ShaderProgram {
                 float minDepth = 1e30;
                 float maxDepth = -1.0;
 
-                for (int i = 0; i < STEP; i++) {
-                    ivec2 s = axis == 0 ? ivec2(p.x * STEP + i, p.y) : ivec2(p.x, p.y * STEP + i);
+                for (int i = 0; i < tileSize; i++) {
+                    ivec2 s = axis == 0 ? ivec2(p.x * tileSize + i, p.y) : ivec2(p.x, p.y * tileSize + i);
 
                     if (s.x >= sourceSize.x || s.y >= sourceSize.y) {
                         break;
@@ -71,6 +74,10 @@ export function depthRange(): ShaderProgram {
                         vec2 ndcXY = (vec2(s) + 0.5) / depthSize * 2.0 - 1.0;
                         vec4 v = inverseProjections[k] * vec4(ndcXY, depthZeroToOne == 1 ? z : z * 2.0 - 1.0, 1.0);
                         float d = -v.z / v.w;
+
+                        if (!(length(v.xyz / v.w) <= maxDistance)) {
+                            continue;
+                        }
 
                         minDepth = min(minDepth, d);
                         maxDepth = max(maxDepth, d);

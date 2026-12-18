@@ -5,7 +5,7 @@ import { createRendererEvents } from "./RendererEvents";
 import type { IBaseInputState, RendererEventsHandler } from "./RendererEvents";
 import { depth } from "../shaders/depth";
 import { depthPack } from "../shaders/depthPack";
-import { depthRange, DEPTH_RANGE_MAX_FRUSTUMS, DEPTH_RANGE_STEP } from "../shaders/depthRange";
+import { depthRange, DEPTH_RANGE_MAX_FRUSTUMS, DEPTH_RANGE_TILES } from "../shaders/depthRange";
 import { EntityCollection } from "../entity/EntityCollection";
 import { Framebuffer, Multisample, ShaderProgram } from "../webgl/index";
 import { FontAtlas } from "../utils/FontAtlas";
@@ -15,7 +15,7 @@ import { input } from "../input/input";
 import { isEmpty } from "../utils/shared";
 import { linearToSrgbArr, srgbToLinearArr } from "../utils/colorSpace";
 import { LabelWorker } from "../entity/label/LabelWorker";
-import { MAX_FLOAT, randomi } from "../math";
+import { MAX32, MAX_FLOAT, randomi } from "../math";
 import { Scene } from "../scene/Scene";
 import { screenFrame } from "../shaders/screenFrame";
 import { toneMappingProgram } from "../shaders/tone_mapping/toneMapping";
@@ -272,15 +272,26 @@ class Renderer {
     public depthFramebuffer: Framebuffer | null;
     public depthPackFramebuffer: Framebuffer | null;
 
-    /** Reads back, each frame, the nearest and farthest view depth of the drawn geometry. */
+    /** Reads back, each frame, the nearest and farthest view depth of the drawn geometry in each screen tile. */
     public depthRangeEnabled: boolean;
+
+    /** Geometry farther from the camera is left out of the depth range. */
+    public depthRangeMaxDistance: number;
 
     /** Camera position and direction of the frame the depth range was read in. */
     public readonly depthRangeEye: Vec3;
     public readonly depthRangeForward: Vec3;
+    public readonly depthRangeUp: Vec3;
+
+    /** Nearest and farthest view depth of each tile, 4 numbers a tile, row by row from the bottom; farthest < 0 when empty. */
+    public depthRangeTiles: Float32Array;
+    public depthRangeColumns: number;
+    public depthRangeRows: number;
+
+    /** Side of a tile, in depth buffer pixels. */
+    public depthRangeTileSize: number;
 
     protected _depthRangeFramebuffers: Framebuffer[];
-    protected _depthRangeValue: Float32Array;
     protected _depthRangeValid: boolean;
     protected _depthRangeInverseProjections: Float32Array;
 
@@ -454,10 +465,15 @@ class Renderer {
         this.depthPackFramebuffer = null;
 
         this.depthRangeEnabled = false;
+        this.depthRangeMaxDistance = MAX32;
         this.depthRangeEye = new Vec3();
         this.depthRangeForward = new Vec3();
+        this.depthRangeUp = new Vec3();
+        this.depthRangeTiles = new Float32Array(0);
+        this.depthRangeColumns = 0;
+        this.depthRangeRows = 0;
+        this.depthRangeTileSize = 1;
         this._depthRangeFramebuffers = [];
-        this._depthRangeValue = new Float32Array(4);
         this._depthRangeValid = false;
         this._depthRangeInverseProjections = new Float32Array(DEPTH_RANGE_MAX_FRUSTUMS * 16);
 
@@ -2196,19 +2212,26 @@ class Renderer {
      * @param {number[]} out - Receives [nearest, farthest].
      */
     public getDepthRange(out: number[]): boolean {
-        let value = this._depthRangeValue;
-
-        if (!this._depthRangeValid || value[1] < 0.0) {
+        if (!this._depthRangeValid) {
             return false;
         }
 
-        out[0] = value[0];
-        out[1] = value[1];
+        let tiles = this.depthRangeTiles;
 
-        return true;
+        out[0] = Infinity;
+        out[1] = -Infinity;
+
+        for (let i = 0; i < tiles.length; i += 4) {
+            if (tiles[i + 1] >= 0.0) {
+                out[0] = Math.min(out[0], tiles[i]);
+                out[1] = Math.max(out[1], tiles[i + 1]);
+            }
+        }
+
+        return out[0] <= out[1];
     }
 
-    /** Folds the depth buffer down to its nearest and farthest view depth and reads them back. */
+    /** Folds the depth buffer down to the nearest and farthest view depth of the screen tiles and reads them back. */
     protected _readDepthRange() {
         const h = this.handler,
             gl = h.gl!,
@@ -2247,6 +2270,8 @@ class Renderer {
         gl.uniform1i(p.uniforms.depthTexture, 1);
 
         gl.uniform1i(p.uniforms.sourceTexture, 2);
+        gl.uniform1i(p.uniforms.tileSize, this.depthRangeTileSize);
+        gl.uniform1f(p.uniforms.maxDistance, this.depthRangeMaxDistance);
 
         let sourceWidth = d.width;
         let sourceHeight = d.height;
@@ -2261,7 +2286,7 @@ class Renderer {
             }
 
             gl.uniform1i(p.uniforms.fromDepth, i === 0 ? 1 : 0);
-            gl.uniform1i(p.uniforms.axis, fb.height < sourceHeight ? 1 : 0);
+            gl.uniform1i(p.uniforms.axis, i);
             gl.uniform2i(p.uniforms.sourceSize, sourceWidth, sourceHeight);
 
             fb.activate();
@@ -2274,41 +2299,35 @@ class Renderer {
 
         gl.enable(gl.BLEND);
 
-        framebuffers[framebuffers.length - 1].readAllPixels(this._depthRangeValue);
+        framebuffers[framebuffers.length - 1].readAllPixels(this.depthRangeTiles);
         this._depthRangeValid = true;
         this.depthRangeEye.copy(camera.eye);
         this.depthRangeForward.copy(camera.getForward());
+        this.depthRangeUp.copy(camera.getUp());
     }
 
     protected _ensureDepthRangeFramebuffers(width: number, height: number) {
         let framebuffers = this._depthRangeFramebuffers;
+        let tileSize = Math.ceil(Math.max(width, height) / DEPTH_RANGE_TILES);
+        let columns = Math.ceil(width / tileSize);
+        let rows = Math.ceil(height / tileSize);
 
-        if (
-            framebuffers.length &&
-            framebuffers[0].height === height &&
-            framebuffers[0].width === Math.ceil(width / DEPTH_RANGE_STEP)
-        ) {
+        this.depthRangeTileSize = tileSize;
+
+        if (framebuffers.length && framebuffers[0].height === height && framebuffers[0].width === columns) {
             return;
         }
 
-        for (let i = 0; i < framebuffers.length; i++) {
-            framebuffers[i].destroy();
-        }
-
+        framebuffers.forEach((fb) => fb.destroy());
         framebuffers.length = 0;
 
-        let w = width;
-        let h = height;
+        this.depthRangeColumns = columns;
+        this.depthRangeRows = rows;
+        this.depthRangeTiles = new Float32Array(columns * rows * 4);
 
-        while (w > 1 || h > 1) {
-            if (w > 1) {
-                w = Math.ceil(w / DEPTH_RANGE_STEP);
-            } else {
-                h = Math.ceil(h / DEPTH_RANGE_STEP);
-            }
-
+        for (let h of [height, rows]) {
             let fb = new Framebuffer(this.handler, {
-                width: w,
+                width: columns,
                 height: h,
                 targets: [{ internalFormat: "RGBA32F", filter: "NEAREST" }],
                 useDepth: false
