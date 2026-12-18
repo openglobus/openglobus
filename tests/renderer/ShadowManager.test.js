@@ -183,3 +183,19 @@ describe("ShadowManager.setSize", () => {
         expect(manager.add(other)).toBe(other.id);
     });
 });
+
+describe("ShadowManager.remove", () => {
+    test("frees the shared texture with the last map", () => {
+        const { renderer, manager } = createManager();
+        const maps = [createShadowMap(), createShadowMap()];
+        maps.forEach((shadowMap) => manager.add(shadowMap));
+        const texture = manager.depthArrayTexture;
+
+        manager.remove(maps[0]);
+        expect(manager.depthArrayTexture).toBe(texture);
+
+        manager.remove(maps[1]);
+        expect(manager.depthArrayTexture).toBeNull();
+        expect(renderer.handler.gl.deleteTexture).toHaveBeenCalledWith(texture);
+    });
+});

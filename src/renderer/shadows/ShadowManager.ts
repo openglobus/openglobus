@@ -225,6 +225,10 @@ export class ShadowManager {
 
         this._renderer.depthCameraHandler.remove(shadowMap.depthCamera);
 
+        if (!this._shadowMaps.length) {
+            this._deleteDepthArrayTexture();
+        }
+
         return true;
     }
 
@@ -242,6 +246,7 @@ export class ShadowManager {
         this._shadowMaps.length = 0;
         this._activeShadowMaps.length = 0;
         this._updateActiveShadowMaps = false;
+        this._deleteDepthArrayTexture();
 
         this._freeSlots.length = 0;
         for (let i = MAX_SHADOW_MAPS - 1; i >= 0; i--) {
@@ -251,7 +256,6 @@ export class ShadowManager {
 
     public dispose(): void {
         this.clear();
-        this._deleteDepthArrayTexture();
         const gl = this._renderer.handler.gl;
         if (gl && this._varianceBlurArrayTexture) {
             gl.deleteTexture(this._varianceBlurArrayTexture);
