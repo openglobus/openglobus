@@ -138,6 +138,9 @@ export class ShadowManager {
             return false;
         }
 
+        gl.deleteTexture(shadowMap.depthTexture);
+        fb.textures = [];
+
         return true;
     }
 
@@ -164,6 +167,31 @@ export class ShadowManager {
         this._shadowMaps[index] = shadowMap;
         this._updateActiveShadowMaps = true;
         return true;
+    }
+
+    /**
+     * Sets the size of all the shadow maps, they share one texture.
+     * @param {number} size - Side of a shadow map, in texels.
+     */
+    public setSize(size: number): void {
+        if (!this._shadowMaps.length || size === this._depthSize) {
+            return;
+        }
+
+        this._deleteDepthArrayTexture();
+
+        if (!this._createDepthArrayTexture(size)) {
+            return;
+        }
+
+        for (let i = 0; i < this._shadowMaps.length; i++) {
+            const shadowMap = this._shadowMaps[i];
+            shadowMap._slot = i;
+            shadowMap.depthCamera.setSize(size, size);
+            this._rebindFramebufferToLayer(shadowMap);
+        }
+
+        this._renderer.requestRedraw();
     }
 
     public getByDepthCamera(depthCamera: DepthCamera): ShadowMap | null {
@@ -223,15 +251,11 @@ export class ShadowManager {
 
     public dispose(): void {
         this.clear();
+        this._deleteDepthArrayTexture();
         const gl = this._renderer.handler.gl;
-        if (gl && this._depthArrayTexture) {
-            gl.deleteTexture(this._depthArrayTexture);
-        }
         if (gl && this._varianceBlurArrayTexture) {
             gl.deleteTexture(this._varianceBlurArrayTexture);
         }
-        this._depthArrayTexture = null;
-        this._depthSize = 0;
         this._varianceBlurArrayTexture = null;
         this._varianceBlurArraySize = 0;
         this._freeSlots.length = 0;
@@ -414,7 +438,19 @@ export class ShadowManager {
         return 1;
     }
 
+    protected _deleteDepthArrayTexture(): void {
+        if (this._depthArrayTexture) {
+            this._renderer.handler.gl?.deleteTexture(this._depthArrayTexture);
+        }
+        this._depthArrayTexture = null;
+        this._depthSize = 0;
+    }
+
     protected _ensureDepthArrayTexture(size: number): boolean {
+        if (!this._shadowMaps.length && this._depthSize !== size) {
+            this._deleteDepthArrayTexture();
+        }
+
         if (this._depthArrayTexture) {
             if (this._depthSize !== size) {
                 cons.logWrn(
@@ -452,6 +488,7 @@ export class ShadowManager {
                   "CLAMP_TO_EDGE",
                   1
               );
+
         if (!tex) return false;
 
         this._depthArrayTexture = tex;

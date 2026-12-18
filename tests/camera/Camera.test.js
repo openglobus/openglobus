@@ -111,3 +111,24 @@ describe("Camera orthographic flight", () => {
         expect(camera.focusDistance).toBe(777);
     });
 });
+
+describe("Camera orthographic unproject", () => {
+    test.each([
+        ["centered", [-50, 50, -50, 50]],
+        ["off-center", [20, 120, -90, 10]]
+    ])("returns the projected point of a %s frustum", (name, [left, right, bottom, top]) => {
+        const camera = new Camera({ width: 200, height: 200, isOrthographic: true, reverseDepth: false });
+        camera.set(new Vec3(0, 0, 1000), Vec3.ZERO);
+        camera.frustum.setOrthoProjection(left, right, bottom, top, 1, 5000);
+        camera.update();
+
+        const point = new Vec3(30, -20, 400);
+        const pixel = camera.project3v(point);
+        const unprojected = new Vec3();
+        camera.unproject(pixel.x, pixel.y, 600, unprojected);
+        const ray = camera.getRay(pixel.x, pixel.y);
+
+        expect(unprojected.distance(point)).toBeLessThan(1e-3);
+        expect(ray.getPoint(600).distance(point)).toBeLessThan(1e-3);
+    });
+});

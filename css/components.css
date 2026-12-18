@@ -1332,3 +1332,30 @@ DOCK
     background-clip: padding-box;
     pointer-events: none;
 }
+
+.og-cascade-shadow-panel {
+    position: absolute;
+    right: 10px;
+    bottom: 40px;
+    z-index: 10;
+    width: 400px;
+    padding: 8px 10px;
+    background: var(--og-surface);
+    color: var(--og-text);
+    font: 12px monospace;
+    line-height: 1.6;
+}
+
+.og-cascade-shadow-panel label {
+    display: block;
+}
+
+.og-cascade-shadow-panel input[type="number"] {
+    width: 70px;
+}
+
+.og-cascade-shadow-panel__stats {
+    height: calc(8 * 1.6em);
+    white-space: pre;
+    overflow: hidden;
+}

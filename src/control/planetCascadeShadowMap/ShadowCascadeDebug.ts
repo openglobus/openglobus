@@ -1,8 +1,8 @@
-import type { PlanetCamera } from "../camera/PlanetCamera";
-import type { ShadowMap } from "../renderer/shadows/ShadowMap";
-import type { ShadowCascadeFit } from "./shadowCascadeFit";
-import { Vec2 } from "../math/Vec2";
-import { Vec3 } from "../math/Vec3";
+import type { PlanetCamera } from "../../camera/PlanetCamera";
+import type { ShadowMap } from "../../renderer/shadows/ShadowMap";
+import type { ShadowCascadeFit } from "./ShadowCascadeFit";
+import { Vec2 } from "../../math/Vec2";
+import { Vec3 } from "../../math/Vec3";
 
 export const SHADOW_CASCADE_DEBUG_COLORS = ["#ff4040", "#40ff40", "#4080ff", "#ffd000", "#ff40ff", "#40ffff"];
 
@@ -12,7 +12,7 @@ const FRAME_EDGE_STEPS = 16;
 
 /**
  * Screen overlay of the cascades: solid lines where the terrain crosses a slice border, in the color of the farther
- * slice, and each map rectangle cast along the sunlight onto the mid height of its slice, dashed.
+ * slice, and each map rectangle cast along the sunlight onto the height of the terrain under the camera, dashed.
  */
 export class ShadowCascadeDebug {
     protected _fit: ShadowCascadeFit;
@@ -214,7 +214,7 @@ export class ShadowCascadeDebug {
     protected _drawMapFrames(shadowMaps: ShadowMap[], camera: PlanetCamera, count: number): void {
         let canvas = this._canvas!;
         let context = this._context!;
-        let ellipsoid = camera.planet.ellipsoid;
+        let ellipsoid = this._fit.footprint.ellipsoid!;
         let forward = camera.getForward();
         let scaleX = canvas.width / camera.width;
         let scaleY = canvas.height / camera.height;
@@ -234,8 +234,8 @@ export class ShadowCascadeDebug {
             let right = shadowCamera.getRight();
             let up = shadowCamera.getUp();
             let direction = shadowCamera.getForward();
-            let a = ellipsoid.equatorialSize + (stats.minHeight + stats.maxHeight) * 0.5;
-            let c = ellipsoid.polarSize + (stats.minHeight + stats.maxHeight) * 0.5;
+            let a = ellipsoid.equatorialSize;
+            let c = ellipsoid.polarSize;
             let corners = [b.left, b.bottom, b.right, b.bottom, b.right, b.top, b.left, b.top];
             let drawing = false;
 

@@ -145,8 +145,8 @@ export class DepthCamera {
 
     public readonly id: number;
 
-    public readonly width: number;
-    public readonly height: number;
+    public width: number;
+    public height: number;
     public readonly near: number;
     public readonly far: number;
     public readonly verticalViewAngle: number;
@@ -417,6 +417,21 @@ export class DepthCamera {
 
         this._renderer = null;
         this._initialized = false;
+    }
+
+    /**
+     * Sets the depth frame size.
+     * @param {number} width - Frame width in pixels.
+     * @param {number} height - Frame height in pixels.
+     */
+    public setSize(width: number, height: number): void {
+        this.width = width;
+        this.height = height;
+
+        if (this._initialized) {
+            this.camera.setViewportSize(width, height);
+            this.framebuffer.setSize(width, height, true);
+        }
     }
 
     /**

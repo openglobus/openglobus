@@ -64,15 +64,6 @@ export { ShadowManager } from "./renderer/shadows/ShadowManager";
 export { SHADE_UNLIT, SHADE_PHONG, SHADE_PBR, type ShadeMode, type ShadeModeInput } from "./shadeModeConstants";
 export type { CameraFootprintCorners, ICameraFootprintParams } from "./utils/cameraFootprint";
 export { CameraFootprint, getCameraFootprint } from "./utils/cameraFootprint";
-export type {
-    ILightSpaceBounds,
-    IOrthoBounds,
-    IShadowCameraFitParams,
-    IShadowCameraFitStats
-} from "./utils/shadowCameraFit";
-export { ShadowCameraFit } from "./utils/shadowCameraFit";
-export type { IShadowCascadeFitParams } from "./utils/shadowCascadeFit";
-export { ShadowCascadeFit } from "./utils/shadowCascadeFit";
 export type { ITimeZoneData, ITimeZoneFeature, ITimeZoneProviderParams } from "./utils/tz";
 export { TimeZoneProvider, tzOffsetMinutes } from "./utils/tz";
 export { setTheme, getTheme } from "./theme";

@@ -46,9 +46,13 @@ function viewNode(qts, params = {}) {
             _nw: corner,
             _ne: corner,
             _se: corner,
-            lodCenter: { projected: params.projected !== undefined ? params.projected : 0 },
+            lodCenter: {
+                projected: params.projected !== undefined ? params.projected : 0,
+                viewProjected: params.viewProjected
+            },
             _plainRadius: 1,
             checkZoom: () => true,
+            gridSize: 32,
             initialize: vi.fn(),
             createPlainSegmentAsync: vi.fn(),
             loadTerrain: vi.fn()
@@ -70,7 +74,7 @@ function viewNode(qts, params = {}) {
 }
 
 const mainCamera = { projectedSize: (center) => center.projected };
-const viewCamera = { eye: new Vec3(0, 0, 0) };
+const viewCamera = { eye: new Vec3(0, 0, 0), projectedSize: (center) => center.viewProjected };
 
 function walk(qts, root, { frustumMask = 1, horizonDist2 = Infinity, mainState = true } = {}) {
     root.renderViewCameraTree(0, viewCamera, frustumMask, mainCamera, horizonDist2, mainState, null);
@@ -204,6 +208,27 @@ describe("Node.renderViewCameraTree", () => {
         expect(leaf.segment.loadTerrain).toHaveBeenCalledWith(true);
     });
 
+    test("stops at the first node with the cells not larger than a view camera pixel, above the main rendered ones", () => {
+        const qts = createStrategy();
+        const rf = openSlot(qts);
+
+        const mainRendered = viewNode(qts, { state: RENDERING, viewProjected: 10 });
+        const merged = viewNode(qts, { state: WALKTHROUGH, ready: true, viewProjected: 20, children: [mainRendered] });
+        const root = viewNode(qts, { state: WALKTHROUGH, ready: true, viewProjected: 40, children: [merged] });
+
+        root.renderViewCameraTree(0, viewCamera, 1, mainCamera, Infinity, true, null, true);
+
+        expect(rf[0]).toEqual([merged]);
+        expect(merged._viewShadowMergedMark).toBe(qts._viewShadowMergedMark);
+        expect(qts._isUnderViewShadowMergedNode({ _viewShadowMergedMark: -1, parentNode: merged })).toBe(true);
+        expect(qts._isUnderViewShadowMergedNode({ _viewShadowMergedMark: -1, parentNode: null })).toBe(false);
+
+        // A main rendered node is never replaced by itself, it comes from the main list
+        rf[0].length = 0;
+        mainRendered.renderViewCameraTree(0, viewCamera, 1, mainCamera, Infinity, true, null, true);
+        expect(rf[0]).toEqual([]);
+    });
+
     test("leaves the terrain flag alone when its nodes have the terrain", () => {
         const qts = createStrategy();
         openSlot(qts);
@@ -334,6 +359,29 @@ describe("QuadTreeStrategy._collectViewCamerasRenderNodes", () => {
         qts._collectViewCamerasRenderNodes(mainCamera);
 
         expect(qts.getViewCameraRenderedNodes(0)).toEqual([justOpaque, fadingOut]);
+    });
+
+    test("leaves out the main nodes under the ones a shadow map has taken", () => {
+        const dc = depthCamera();
+        dc.shadowMap = {};
+        const qts = createScene([dc]);
+
+        const merged = { _viewShadowMergedMark: -1, parentNode: null };
+        const under = { ...renderedNode(1.0), _viewShadowMergedMark: -1, parentNode: merged };
+        const beside = { ...renderedNode(1.0), _viewShadowMergedMark: -1, parentNode: null };
+        const renderViewCameraTree = vi.fn((slot) => qts._addViewShadowMergedNode(slot, merged, 1));
+        qts._quadTreeList = [{ renderViewCameraTree }];
+        qts._renderedNodes = [under, beside];
+
+        qts._collectViewCamerasRenderNodes(mainCamera);
+
+        expect(renderViewCameraTree.mock.calls[0][7]).toBe(true);
+        expect(qts.getViewCameraRenderedNodes(0)).toEqual([merged, beside]);
+
+        // Only a shadow map bears the merged nodes, a projector compares the depth with the main ones
+        dc.shadowMap = null;
+        qts._collectViewCamerasRenderNodes(mainCamera);
+        expect(renderViewCameraTree.mock.calls[1][7]).toBe(false);
     });
 
     test("takes every main node when the transition opacity is off", () => {

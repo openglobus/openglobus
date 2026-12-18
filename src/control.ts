@@ -23,3 +23,4 @@ export * from "./control/entityGizmo/EntityGizmoScene";
 export * from "./control/CameraLock";
 export * from "./control/FramebufferPreview";
 export * from "./control/SimpleTouchNavigation";
+export * from "./control/planetCascadeShadowMap/PlanetCascadeShadowMap";

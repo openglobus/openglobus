@@ -34,6 +34,7 @@ interface ITarget {
 interface IPixelBuffer {
     buffer: WebGLBuffer | null;
     data: TypedArray | null;
+    TypeArrayConstructor: TypedArrayConstructor;
     glType: number;
     glAttachment: number;
 }
@@ -271,8 +272,9 @@ export class Framebuffer extends BaseFramebuffer {
 
         for (let i = 0; i < pb.length; i++) {
             let pbi = pb[i];
+            let data = this._ensurePixelBufferData(pbi);
             gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbi.buffer);
-            gl.bufferData(gl.PIXEL_PACK_BUFFER, pbi.data!.byteLength, gl.STREAM_READ);
+            gl.bufferData(gl.PIXEL_PACK_BUFFER, data.byteLength, gl.STREAM_READ);
             gl.readBuffer(pbi.glAttachment);
             gl.readPixels(0, 0, w, h, gl.RGBA, pbi.glType, 0);
             gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
@@ -326,13 +328,13 @@ export class Framebuffer extends BaseFramebuffer {
 
         for (let i = 0; i < pb.length; i++) {
             let pbi = pb[i];
-            if (!pbi.data) continue;
+            let data = this._ensurePixelBufferData(pbi);
 
             gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pbi.buffer);
-            gl.bufferData(gl.PIXEL_PACK_BUFFER, pbi.data.byteLength, gl.STREAM_READ);
+            gl.bufferData(gl.PIXEL_PACK_BUFFER, data.byteLength, gl.STREAM_READ);
             gl.readBuffer(pbi.glAttachment);
             gl.readPixels(0, 0, w, h, gl.RGBA, pbi.glType, 0);
-            gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, pbi.data);
+            gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, data);
         }
 
         gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
@@ -346,32 +348,19 @@ export class Framebuffer extends BaseFramebuffer {
 
     protected _createPixelBuffer(target: ITarget) {
         let gl = this.handler.gl!;
-        let pbInd = target.pixelBufferIndex;
-        let pb = this.pixelBuffers[pbInd];
 
-        if (!pb) {
-            pb = this.pixelBuffers[pbInd] = {
-                buffer: null,
-                data: null,
-                glType: -1,
-                glAttachment: -1
-            };
-        }
+        this.pixelBuffers[target.pixelBufferIndex] = {
+            buffer: gl.createBuffer(),
+            data: null,
+            TypeArrayConstructor: target.TypeArrayConstructor,
+            glType: (gl as any)[target.pixelType],
+            glAttachment: (gl as any)[target.attachment]
+        };
+    }
 
-        let size = this.width * this.height * 4;
-
-        // clear current pixel buffer
-        pb.data = null;
-        pb.data = new target.TypeArrayConstructor(size);
-
-        //gl.deleteBuffer(pb.buffer);
-        pb.buffer = gl.createBuffer();
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pb.buffer);
-        gl.bufferData(gl.PIXEL_PACK_BUFFER, size, gl.STREAM_READ);
-        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-
-        pb.glType = (gl as any)[target.pixelType];
-        pb.glAttachment = (gl as any)[target.attachment];
+    /** Pixels are allocated by the first read. */
+    protected _ensurePixelBufferData(pb: IPixelBuffer): TypedArray {
+        return (pb.data = pb.data || new pb.TypeArrayConstructor(this.width * this.height * 4));
     }
 
     /**

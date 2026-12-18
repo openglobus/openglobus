@@ -83,10 +83,9 @@ float getShadowMapTexelWorld(int index, vec3 rtcPos) {
 #define SHADOW_MAP_EDGE_FADE_TEXELS 4.0
 #endif
 
-// Above this nothing was rendered along the ray.
-// Needs the map cleared to far, see DepthCamera.frame.
+// Nothing was rendered along the ray. Exactly far: less drops the casters near the far plane.
 #ifndef SHADOW_MAP_EMPTY_DEPTH
-#define SHADOW_MAP_EMPTY_DEPTH 0.999
+#define SHADOW_MAP_EMPTY_DEPTH 1.0
 #endif
 
 float getShadowMapEdgeFade(vec2 uv) {
@@ -106,6 +105,17 @@ vec3 getShadowMapLightDirection(int index, vec3 rtcPos) {
     ));
     vec3 orthographicDirection = -orthographicForward;
     return normalize(mix(perspectiveDirection, orthographicDirection, isOrthographic));
+}
+
+// Texel size the surface crosses along its slope: an orthographic map may be much finer one way than the other.
+float getShadowMapSlopeTexelWorld(int index, vec3 N, float texelWorld) {
+    mat4 m = u_shadowMapViewProjRTE[index];
+    vec3 u = vec3(m[0].x, m[1].x, m[2].x);
+    vec3 v = vec3(m[0].y, m[1].y, m[2].y);
+    vec2 texSize = vec2(textureSize(u_shadowMapDepthArray, 0).xy);
+    float slopeTexel = 2.0 * (abs(dot(N, u)) / (dot(u, u) * texSize.x) + abs(dot(N, v)) / (dot(v, v) * texSize.y));
+
+    return mix(texelWorld, min(slopeTexel, texelWorld), getShadowMapIsOrthographic(index));
 }
 
 float getShadowMapSlopeBias(float ndotl, float texelWorld) {
@@ -148,10 +158,11 @@ vec2 getShadowMapVisibilityData(int shadowMapIndex, vec3 rtcPos, vec3 normal) {
     vec3 lightDir = getShadowMapLightDirection(shadowMapIndex, rtcPos);
     float ndotl = max(dot(N, lightDir), 0.0);
     float texelWorld = getShadowMapTexelWorld(shadowMapIndex, rtcPos);
-    float slopeBiasWorld = getShadowMapSlopeBias(ndotl, texelWorld);
+    float slopeTexelWorld = getShadowMapSlopeTexelWorld(shadowMapIndex, N, texelWorld);
+    float slopeBiasWorld = getShadowMapSlopeBias(ndotl, slopeTexelWorld);
     float depthThresholdWorld = depthBiasWorld + slopeBiasWorld;
 
-    vec3 biasedRtcPos = rtcPos + N * (normalBiasWorld + texelWorld * SHADOW_MAP_NORMAL_TEXEL_BIAS);
+    vec3 biasedRtcPos = rtcPos + N * (normalBiasWorld + slopeTexelWorld * SHADOW_MAP_NORMAL_TEXEL_BIAS);
     vec3 shadowRelPos = biasedRtcPos - u_shadowMapEyeRel[shadowMapIndex];
 
     vec4 clip = u_shadowMapViewProjRTE[shadowMapIndex] * vec4(shadowRelPos, 1.0);
@@ -193,10 +204,11 @@ vec2 getShadowMapVisibilityData(int shadowMapIndex, vec3 rtcPos, vec3 normal) {
     vec3 lightDir = getShadowMapLightDirection(shadowMapIndex, rtcPos);
     float ndotl = max(dot(N, lightDir), 0.0);
     float texelWorld = getShadowMapTexelWorld(shadowMapIndex, rtcPos);
-    float slopeBiasWorld = getShadowMapSlopeBias(ndotl, texelWorld);
+    float slopeTexelWorld = getShadowMapSlopeTexelWorld(shadowMapIndex, N, texelWorld);
+    float slopeBiasWorld = getShadowMapSlopeBias(ndotl, slopeTexelWorld);
     float depthThresholdWorld = depthBiasWorld + slopeBiasWorld;
 
-    vec3 biasedRtcPos = rtcPos + N * (normalBiasWorld + texelWorld * SHADOW_MAP_NORMAL_TEXEL_BIAS);
+    vec3 biasedRtcPos = rtcPos + N * (normalBiasWorld + slopeTexelWorld * SHADOW_MAP_NORMAL_TEXEL_BIAS);
     vec3 shadowRelPos = biasedRtcPos - u_shadowMapEyeRel[shadowMapIndex];
 
     vec4 clip = u_shadowMapViewProjRTE[shadowMapIndex] * vec4(shadowRelPos, 1.0);
@@ -251,7 +263,7 @@ vec2 getShadowMapVisibilityData(int shadowMapIndex, vec3 rtcPos, vec3 normal) {
 
             vec2 safeUv = clamp(uvOffset, vec2(0.0), vec2(1.0));
             float mapDepth = sampleShadowMapDepth(shadowMapIndex, safeUv);
-            float sampleCoverage = step(mapDepth, SHADOW_MAP_EMPTY_DEPTH);
+            float sampleCoverage = 1.0 - step(SHADOW_MAP_EMPTY_DEPTH, mapDepth);
             float tapReceiverDepth = getShadowMapReceiverPlaneDepth(receiverDepth, tapOffset, uvDx, uvDy, zDx, zDy);
             float tapReceiverLinear = linearizeShadowMapDepth(shadowMapIndex, tapReceiverDepth);
             float mapLinear = linearizeShadowMapDepth(shadowMapIndex, mapDepth);
@@ -275,7 +287,7 @@ vec2 getShadowMapVisibilityData(int shadowMapIndex, vec3 rtcPos, vec3 normal) {
     float mapDepth = sampleShadowMapDepth(shadowMapIndex, uv);
     // Empty texel means lit, not unknown - see the PCF branch.
     float mapLinear = linearizeShadowMapDepth(shadowMapIndex, mapDepth);
-    float visibility = mapDepth > SHADOW_MAP_EMPTY_DEPTH
+    float visibility = mapDepth >= SHADOW_MAP_EMPTY_DEPTH
         ? 1.0
         : step(receiverLinear, mapLinear + depthThresholdWorld);
     return vec2(visibility, getShadowMapEdgeFade(uv));
