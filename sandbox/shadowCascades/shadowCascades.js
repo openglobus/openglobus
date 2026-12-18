@@ -76,8 +76,9 @@ for (let i = 0; i < towerSizes.length; i++) {
     }
 }
 
-const shadows = new control.PlanetCascadeShadowMap({ debug: true, panel: true });
+const shadows = new control.PlanetCascadeShadowMap();
 globus.planet.addControl(shadows);
+globus.planet.addControl(new control.PlanetCascadeShadowMapConfig());
 
 function getView() {
     let camera = globus.planet.camera;
