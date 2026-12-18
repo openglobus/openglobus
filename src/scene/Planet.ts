@@ -1774,6 +1774,7 @@ export class Planet extends Scene {
         this.camera.checkTerrainCollision();
         this.applyNear(this.camera);
         this.camera.update();
+        this.renderer!.depthRange.maxDistance = Math.sqrt(this.quadTreeStrategy._getHorizonDist2(this.camera));
 
         // Here is the planet node dispatches a draw event before
         // rendering begins, and we have got render nodes.
