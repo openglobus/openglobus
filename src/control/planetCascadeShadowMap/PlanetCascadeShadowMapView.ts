@@ -1,19 +1,18 @@
+import { Checkbox } from "../../ui/Checkbox";
+import { Input } from "../../ui/Input";
 import { View } from "../../ui/View";
 import type { PlanetCascadeShadowMap } from "./PlanetCascadeShadowMap";
 
 const SIZES = [512, 1024, 2048, 4096];
 
-const TEMPLATE = `<div class="og-cascade-shadow-panel">
-    <label><input type="checkbox" name="frustums"/> frustums</label>
-    <label><input type="checkbox" name="debug"/> debug (slices &amp; map frames)</label>
-    <label><input type="checkbox" name="wireframe"/> wireframe</label>
-    <label><input type="checkbox" name="viewAligned"/> view-aligned maps</label>
-    <label>max footprint cascades <select name="maxFootprintCascades"></select></label>
-    <label>map size <select name="size"></select></label>
-    <label>min texels/px <input type="number" name="minTexels" step="0.05"/></label>
-    <label>min texel, m <input type="number" name="minTexelSize" step="0.01"/></label>
-    <label>bias offset, m <input type="number" name="biasOffset" step="1"/></label>
-    <div class="og-cascade-shadow-panel__stats"></div>
+const TEMPLATE = `<div class="og-cascade-shadow">
+    <div class="og-cascade-shadow__options"></div>
+    <div class="og-cascade-shadow__stats"></div>
+</div>`;
+
+const SELECT_TEMPLATE = `<div class="og-input">
+    <div class="og-input-label">{label}</div>
+    <select>{options}</select>
 </div>`;
 
 function formatDepth(depth: number): string {
@@ -22,10 +21,12 @@ function formatDepth(depth: number): string {
 
 /** Settings and readouts of PlanetCascadeShadowMap. */
 export class PlanetCascadeShadowMapView extends View<PlanetCascadeShadowMap> {
+    protected _activeCheckbox: Checkbox | null;
     protected _statsText: string;
 
     constructor(control: PlanetCascadeShadowMap) {
         super({ model: control, template: TEMPLATE });
+        this._activeCheckbox = null;
         this._statsText = "";
     }
 
@@ -35,25 +36,39 @@ export class PlanetCascadeShadowMapView extends View<PlanetCascadeShadowMap> {
         let control = this.model;
         let fit = control.fit;
 
-        this._bindCheckbox("frustums", control.showFrustums, (v) => (control.showFrustums = v));
-        this._bindCheckbox("debug", control.debug, (v) => (control.debug = v));
-        this._bindCheckbox("wireframe", false, (v) => this._setWireframe(v));
-        this._bindCheckbox("viewAligned", fit.viewAlignedLightUp, (v) => (fit.viewAlignedLightUp = v));
-        this._bindSelect(
-            "maxFootprintCascades",
+        this._activeCheckbox = this._addCheckbox("Enabled", control.isActive(), (v) =>
+            v ? control.activate() : control.deactivate()
+        );
+        this._addCheckbox("Frustums", control.showFrustums, (v) => (control.showFrustums = v));
+        this._addCheckbox("Debug (slices and map frames)", control.debug, (v) => (control.debug = v));
+        this._addCheckbox("Wireframe", false, (v) => this._setWireframe(v));
+        this._addCheckbox("View-aligned maps", fit.viewAlignedLightUp, (v) => (fit.viewAlignedLightUp = v));
+        this._addSelect(
+            "Max footprint cascades",
             Array.from({ length: control.footprintCascadeCount }, (_, i) => i + 1),
             control.maxFootprintCascades,
             (v) => (control.maxFootprintCascades = v)
         );
-        this._bindSelect("size", SIZES, control.size, (v) => control.setSize(v));
-        this._bindNumber("minTexels", fit.minTexelsPerPixel, (v) => (fit.minTexelsPerPixel = v));
-        this._bindNumber("minTexelSize", fit.minTexelSize, (v) => (fit.minTexelSize = v));
-        this._bindNumber("biasOffset", fit.depthBiasOffset, (v) => (fit.depthBiasOffset = v));
+        this._addSelect("Map size", SIZES, control.size, (v) => control.setSize(v));
+        this._addNumber("Min texels per pixel", fit.minTexelsPerPixel, 0.05, (v) => (fit.minTexelsPerPixel = v));
+        this._addNumber("Min texel size, m", fit.minTexelSize, 0.01, (v) => (fit.minTexelSize = v));
+        this._addNumber("Bias offset, m", fit.depthBiasOffset, 1, (v) => (fit.depthBiasOffset = v));
 
         return this;
     }
 
     public update() {
+        this._activeCheckbox!.checked = this.model.isActive();
+
+        let text = this.model.isActive() ? this._getStats() : "";
+
+        if (text !== this._statsText) {
+            this._statsText = text;
+            this.select(".og-cascade-shadow__stats")!.textContent = text;
+        }
+    }
+
+    protected _getStats(): string {
         let fit = this.model.fit;
         let lines = [
             `cascades: ${fit.cascadeCount}`,
@@ -67,37 +82,39 @@ export class PlanetCascadeShadowMapView extends View<PlanetCascadeShadowMap> {
             );
         }
 
-        let text = lines.join("\n");
-
-        if (text !== this._statsText) {
-            this._statsText = text;
-            this.select(".og-cascade-shadow-panel__stats")!.textContent = text;
-        }
+        return lines.join("\n");
     }
 
-    protected _bindCheckbox(name: string, value: boolean, onChange: (value: boolean) => void) {
-        let input = this.select<HTMLInputElement>(`[name="${name}"]`)!;
-        input.checked = value;
-        input.addEventListener("change", () => {
-            onChange(input.checked);
+    protected get $options(): HTMLElement {
+        return this.select(".og-cascade-shadow__options")!;
+    }
+
+    protected _addCheckbox(label: string, checked: boolean, onChange: (value: boolean) => void): Checkbox {
+        let checkbox = new Checkbox({ label, checked });
+        checkbox.appendTo(this.$options);
+        checkbox.events.on("change", (value: boolean) => {
+            onChange(value);
+            this.model.renderer?.requestRedraw();
+        });
+        return checkbox;
+    }
+
+    protected _addNumber(label: string, value: number, step: number, onChange: (value: number) => void) {
+        let input = new Input({ label, type: "number", value: String(value), step });
+        input.appendTo(this.$options);
+        input.events.on("change", (value: string) => {
+            onChange(Number(value));
             this.model.renderer?.requestRedraw();
         });
     }
 
-    protected _bindSelect(name: string, options: number[], value: number, onChange: (value: number) => void) {
-        let select = this.select<HTMLSelectElement>(`[name="${name}"]`)!;
-        select.innerHTML = options.map((option) => `<option value="${option}">${option}</option>`).join("");
+    protected _addSelect(label: string, values: number[], value: number, onChange: (value: number) => void) {
+        let options = values.map((v) => `<option value="${v}">${v}</option>`).join("");
+        let el = View.parseHTML(View.getHTML(SELECT_TEMPLATE, { label, options }))[0];
+        let select = el.querySelector("select")!;
         select.value = String(value);
         select.addEventListener("change", () => onChange(Number(select.value)));
-    }
-
-    protected _bindNumber(name: string, value: number, onChange: (value: number) => void) {
-        let input = this.select<HTMLInputElement>(`[name="${name}"]`)!;
-        input.value = String(value);
-        input.addEventListener("change", () => {
-            onChange(Number(input.value) || 0.0);
-            this.model.renderer?.requestRedraw();
-        });
+        this.$options.appendChild(el);
     }
 
     protected _setWireframe(enabled: boolean) {

@@ -91,6 +91,8 @@ export class ViewDepthTiles {
             return false;
         }
 
+        let isFirstFrame = !renderer.depthRangeEnabled;
+
         renderer.depthRangeEnabled = true;
         renderer.depthRangeMaxDistance = getMaxTerrainDistance(camera);
 
@@ -98,7 +100,7 @@ export class ViewDepthTiles {
         let turn =
             getAngle(renderer.depthRangeForward, camera.getForward()) + getAngle(renderer.depthRangeUp, camera.getUp());
 
-        if (step > 0.0 || turn > 0.0) {
+        if (isFirstFrame || step > 0.0 || turn > 0.0) {
             renderer.requestRedraw();
         }
 
