@@ -75,11 +75,6 @@ class QueueArray<T> {
         }
     }
 
-    /**
-     * Moves the items to the middle of a new array when there is no place before the first one, a negative index
-     * is not an array element and it is slow. The place before the items is not less than they take.
-     * @protected
-     */
     protected _moveToMiddle() {
         const offset = Math.max(Math.floor(this._size * 0.5), this.length, 1),
             array: T[] = new Array(2 * offset + this.length);
