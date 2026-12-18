@@ -188,7 +188,7 @@ class Clock {
             }
 
             if (this._intervalCallback) {
-                if (this.currentDate - this._intervalStart >= this._intervalDelay) {
+                if (Math.abs(this.currentDate - this._intervalStart) >= this._intervalDelay) {
                     this._intervalStart = this.currentDate;
                     this._intervalCallback(this);
                 }
