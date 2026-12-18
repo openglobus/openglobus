@@ -83,9 +83,6 @@ export class QuadTreeStrategy {
     public minTerrainRadius: number = 0;
     public maxTerrainRadius: number = 0;
 
-    /** Changes every time the rendered nodes are collected. */
-    public renderedNodesVersion: number = 0;
-
     public _minTerrainRadiusAcc: number = Infinity;
     public _maxTerrainRadiusAcc: number = -Infinity;
 
@@ -155,6 +152,12 @@ export class QuadTreeStrategy {
      * @public
      */
     public _viewWalkFrame: number = 0;
+
+    /**
+     * Shadow map collection, marks the nodes it took in place of all the ones under them.
+     */
+    public _viewShadowMergedMark: number = 0;
+    protected _viewShadowMergedTaken: boolean = false;
 
     /**
      * Neighbor search counter, an opaque node of the current frame is marked with it.
@@ -410,15 +413,39 @@ export class QuadTreeStrategy {
     }
 
     protected _addViewCameraOpaqueNode(slot: number, camera: Camera, frustumMask: number, node: Node) {
+        if (this._viewShadowMergedTaken && this._isUnderViewShadowMergedNode(node)) {
+            return;
+        }
+
         const inFrustum = node.getFrustumMask(camera) & frustumMask;
         if (inFrustum) {
             this._addViewCameraNode(slot, node, inFrustum);
         }
     }
 
+    /** Whether the view camera has taken the node, or one above it, as fine enough for its shadow map. */
+    protected _isUnderViewShadowMergedNode(node: Node): boolean {
+        let n: Node | null = node;
+        while (n) {
+            if (n._viewShadowMergedMark === this._viewShadowMergedMark) {
+                return true;
+            }
+            n = n.parentNode;
+        }
+        return false;
+    }
+
+    /** Takes a node in place of the ones under it. */
+    public _addViewShadowMergedNode(slot: number, node: Node, inFrustum: number) {
+        node._viewShadowMergedMark = this._viewShadowMergedMark;
+        this._viewShadowMergedTaken = true;
+        this._addViewCameraNode(slot, node, inFrustum);
+    }
+
     /**
-     * Runs after the main collection is complete. Takes the opaque main nodes the view camera sees, then walks
-     * the tree for the parts the main camera has not rendered, never going under a main rendered node.
+     * Collects nodes for the depth cameras, after the main camera nodes are collected.
+     * Takes the nodes the main camera has not rendered, then its opaque ones.
+     * Shadow maps replace small nodes with a bigger one when its detail is enough.
      * @protected
      */
     protected _collectViewCamerasRenderNodes(mainCamera: PlanetCamera) {
@@ -457,6 +484,13 @@ export class QuadTreeStrategy {
             rf.length = camera.frustums.length;
             this._clearViewCameraRenderedNodes(slot);
 
+            this._viewShadowMergedMark++;
+            this._viewShadowMergedTaken = false;
+
+            const merge = !!dc.shadowMap && camera.isOrthographic;
+
+            this._collectViewRenderNodes(slot, camera, frustumMask, mainCamera, mainState, merge);
+
             if (mainState) {
                 const rn = this._renderedNodes;
 
@@ -475,8 +509,6 @@ export class QuadTreeStrategy {
                     }
                 }
             }
-
-            this._collectViewRenderNodes(slot, camera, frustumMask, mainCamera, mainState);
         }
     }
 
@@ -569,8 +601,6 @@ export class QuadTreeStrategy {
             this._updateHorizonDist(cam);
 
             this._collectRenderNodes(cam);
-
-            this.renderedNodesVersion++;
 
             if (this._minTerrainRadiusAcc <= this._maxTerrainRadiusAcc) {
                 this.minTerrainRadius = this._minTerrainRadiusAcc;
@@ -733,7 +763,8 @@ export class QuadTreeStrategy {
         camera: Camera,
         frustumMask: number,
         mainCamera: PlanetCamera,
-        mainState: boolean
+        mainState: boolean,
+        merge: boolean
     ) {
         const horizonDist2 = camera.isOrthographic ? Infinity : this._getHorizonDist2(camera);
 
@@ -745,7 +776,8 @@ export class QuadTreeStrategy {
                 mainCamera,
                 horizonDist2,
                 mainState,
-                null
+                null,
+                merge
             );
         }
     }

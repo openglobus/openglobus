@@ -115,6 +115,11 @@ class Node {
     public _viewWalkFrame: number;
 
     /**
+     * Shadow map collection that took the node in place of the ones under it, see QuadTreeStrategy._viewShadowMergedMark.
+     */
+    public _viewShadowMergedMark: number;
+
+    /**
      * Neighbor search the node was last taken into as an opaque node, see QuadTreeStrategy._neighborFrame.
      */
     public _neighborFrame: number;
@@ -155,6 +160,7 @@ class Node {
         this.inFrustum = 0;
         this._fadingNodes = [];
         this._viewWalkFrame = -1;
+        this._viewShadowMergedMark = -1;
         this._neighborFrame = -1;
         this.rootNeighbors = null;
         this.createBounds();
@@ -432,10 +438,10 @@ class Node {
     }
 
     /**
-     * Tree traversal of a view (depth) camera, after the main camera one. While mainState is true the node state
-     * was set by the main traversal in this frame: it stops at the main rendered nodes (the strategy takes them)
-     * and goes down where the main camera went down. Elsewhere the nodes are chosen by the main camera LOD and the
-     * node state is not read anymore. It never changes the node state.
+     * Collects nodes for a depth camera, after the main camera traversal.
+     * Does not change the node state.
+     * mainState - follow the main camera nodes, otherwise choose by its LOD.
+     * merge - stop at nodes as detailed as the camera pixels.
      * @public
      */
     public renderViewCameraTree(
@@ -445,7 +451,8 @@ class Node {
         mainCamera: PlanetCamera,
         horizonDist2: number,
         mainState: boolean,
-        terrainReadySegment: Segment | null
+        terrainReadySegment: Segment | null,
+        merge: boolean = false
     ) {
         const qts = this.quadTreeStrategy;
 
@@ -464,7 +471,18 @@ class Node {
 
         if (mainState && this.state === RENDERING) {
             return;
-        } else if (mainState && this.state === WALKTHROUGH) {
+        }
+
+        if (
+            merge &&
+            seg.terrainReady &&
+            cam.projectedSize(seg.lodCenter, seg._plainRadius) * Math.SQRT2 <= seg.gridSize
+        ) {
+            qts._addViewShadowMergedNode(slot, this, inFrustum);
+            return;
+        }
+
+        if (mainState && this.state === WALKTHROUGH) {
             goDown = true;
         } else {
             mainState = false;
@@ -501,7 +519,7 @@ class Node {
                 trs = seg.terrainReady ? seg : terrainReadySegment;
 
             for (let i = 0; i < n.length; i++) {
-                n[i].renderViewCameraTree(slot, cam, frustumMask, mainCamera, horizonDist2, mainState, trs);
+                n[i].renderViewCameraTree(slot, cam, frustumMask, mainCamera, horizonDist2, mainState, trs, merge);
             }
         } else {
             // Terrain loading part of renderNode. Forced, because the terrain loader drops the requests of the nodes
