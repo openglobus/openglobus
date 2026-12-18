@@ -94,6 +94,49 @@ test("setting checked clears indeterminate, and fires change only for a new valu
     expect(fired).toEqual([true]);
 });
 
+test("a silent setChecked checks the checkbox and fires nothing", () => {
+    const { checkbox, fired, input } = addCheckbox();
+
+    checkbox.setChecked(true, true);
+
+    expect(checkbox.checked).toBe(true);
+    expect(input.checked).toBe(true);
+    expect(fired).toEqual([]);
+});
+
+test.each([true, false])("a silent setChecked(false) clears indeterminate, checked=%s underneath", (checked) => {
+    const { checkbox, fired, input } = addCheckbox({ checked, indeterminate: true });
+
+    checkbox.setChecked(false, true);
+
+    expect(checkbox.indeterminate).toBe(false);
+    expect(input.indeterminate).toBe(false);
+    expect(checkbox.checked).toBe(false);
+    expect(input.checked).toBe(false);
+    expect(fired).toEqual([]);
+});
+
+test("setChecked without silent fires change once for a new value and not for the same one", () => {
+    const { checkbox, fired } = addCheckbox();
+
+    checkbox.setChecked(true);
+    expect(fired).toEqual([true]);
+
+    checkbox.setChecked(true);
+    expect(fired).toEqual([true]);
+});
+
+test("a click after a silent setChecked fires change once", () => {
+    const { checkbox, fired, input } = addCheckbox();
+
+    checkbox.setChecked(true, true);
+    input.click();
+
+    expect(checkbox.checked).toBe(false);
+    expect(input.checked).toBe(false);
+    expect(fired).toEqual([false]);
+});
+
 test.each([
     { checked: false, indeterminate: false },
     { checked: true, indeterminate: false },

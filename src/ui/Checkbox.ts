@@ -26,6 +26,7 @@ const TEMPLATE = `<div class="og-checkbox">
  *
  * A click on a mixed checkbox always makes it checked. Setting `checked` clears the mixed state,
  * setting `indeterminate` leaves `checked` as it is and fires no `change`.
+ * `setChecked(v, true)` is how a program shows a state without it reading as a user's click.
  *
  * @param {ICheckboxParams} [options]
  * @param {string} [options.label] - Label text.
@@ -111,18 +112,29 @@ class Checkbox extends View<null> {
      * Checked state. Setting it clears the mixed state, also when the value stays the same.
      */
     public set checked(isChecked: boolean) {
+        this.setChecked(isChecked);
+    }
+
+    public get checked(): boolean {
+        return this._checked;
+    }
+
+    /**
+     * Sets the checked state and clears the mixed state. Fires `change` only when the value changes.
+     * @param {boolean} isChecked - Checked state.
+     * @param {boolean} [silent=false] - Do not fire "change".
+     */
+    public setChecked(isChecked: boolean, silent: boolean = false): void {
         this.indeterminate = false;
         if (isChecked !== this._checked) {
             this._checked = isChecked;
             if (this.$input) {
                 this.$input.checked = this._checked;
             }
-            this.events.dispatch(this.events.change, this._checked, this);
+            if (!silent) {
+                this.events.dispatch(this.events.change, this._checked, this);
+            }
         }
-    }
-
-    public get checked(): boolean {
-        return this._checked;
     }
 
     /**
