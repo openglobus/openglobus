@@ -5,7 +5,6 @@ import { createRendererEvents } from "./RendererEvents";
 import type { IBaseInputState, RendererEventsHandler } from "./RendererEvents";
 import { depth } from "../shaders/depth";
 import { depthPack } from "../shaders/depthPack";
-import { depthRange, DEPTH_RANGE_MAX_FRUSTUMS, DEPTH_RANGE_TILES } from "../shaders/depthRange";
 import { EntityCollection } from "../entity/EntityCollection";
 import { Framebuffer, Multisample, ShaderProgram } from "../webgl/index";
 import { FontAtlas } from "../utils/FontAtlas";
@@ -15,7 +14,7 @@ import { input } from "../input/input";
 import { isEmpty } from "../utils/shared";
 import { linearToSrgbArr, srgbToLinearArr } from "../utils/colorSpace";
 import { LabelWorker } from "../entity/label/LabelWorker";
-import { MAX32, MAX_FLOAT, randomi } from "../math";
+import { MAX_FLOAT, randomi } from "../math";
 import { Scene } from "../scene/Scene";
 import { screenFrame } from "../shaders/screenFrame";
 import { toneMappingProgram } from "../shaders/tone_mapping/toneMapping";
@@ -31,6 +30,7 @@ import { ProjectorManager } from "./projectors/ProjectorManager";
 import { CascadeShadowManager } from "./cascadeShadows/CascadeShadowManager";
 import { ShadowManager } from "./shadows/ShadowManager";
 import { DepthCameraHandler } from "./depthCamera/DepthCameraHandler";
+import { DepthRange } from "./depthRange/DepthRange";
 import { TextureResourceManager } from "../utils/TextureResourceManager";
 import type { RendererTextureRequest } from "../utils/TextureResourceManager";
 import { WOITPass } from "./WOITPass";
@@ -272,29 +272,6 @@ class Renderer {
     public depthFramebuffer: Framebuffer | null;
     public depthPackFramebuffer: Framebuffer | null;
 
-    /** Reads back, each frame, the nearest and farthest view depth of the drawn geometry in each screen tile. */
-    public depthRangeEnabled: boolean;
-
-    /** Geometry farther from the camera is left out of the depth range. */
-    public depthRangeMaxDistance: number;
-
-    /** Camera position and direction of the frame the depth range was read in. */
-    public readonly depthRangeEye: Vec3;
-    public readonly depthRangeForward: Vec3;
-    public readonly depthRangeUp: Vec3;
-
-    /** Nearest and farthest view depth of each tile, 4 numbers a tile, row by row from the bottom; farthest < 0 when empty. */
-    public depthRangeTiles: Float32Array;
-    public depthRangeColumns: number;
-    public depthRangeRows: number;
-
-    /** Side of a tile, in depth buffer pixels. */
-    public depthRangeTileSize: number;
-
-    protected _depthRangeFramebuffers: Framebuffer[];
-    protected _depthRangeValid: boolean;
-    protected _depthRangeInverseProjections: Float32Array;
-
     protected _msaa: number;
 
     protected _internalFormat: string;
@@ -376,6 +353,8 @@ class Renderer {
     public shadows: ShadowManager;
     public depthCameraHandler: DepthCameraHandler;
 
+    public depthRange: DepthRange;
+
     //public lightColor: Float32Array;
     //public lightIntensity: number;
 
@@ -412,6 +391,7 @@ class Renderer {
         this.cascadeShadowManager = new CascadeShadowManager(this);
         this.shadows = new ShadowManager(this);
         this.depthCameraHandler = new DepthCameraHandler(this);
+        this.depthRange = new DepthRange(this);
 
         this.lightAmbient = params.lightAmbient || [0.2, 0.2, 0.2];
         this.lightDiffuse = params.lightDiffuse || [1, 1, 1];
@@ -463,19 +443,6 @@ class Renderer {
 
         this.depthFramebuffer = null;
         this.depthPackFramebuffer = null;
-
-        this.depthRangeEnabled = false;
-        this.depthRangeMaxDistance = MAX32;
-        this.depthRangeEye = new Vec3();
-        this.depthRangeForward = new Vec3();
-        this.depthRangeUp = new Vec3();
-        this.depthRangeTiles = new Float32Array(0);
-        this.depthRangeColumns = 0;
-        this.depthRangeRows = 0;
-        this.depthRangeTileSize = 1;
-        this._depthRangeFramebuffers = [];
-        this._depthRangeValid = false;
-        this._depthRangeInverseProjections = new Float32Array(DEPTH_RANGE_MAX_FRUSTUMS * 16);
 
         this._depthRefreshRequired = false;
 
@@ -1110,7 +1077,7 @@ class Renderer {
         this.depthFramebuffer.init();
 
         this.handler.addProgram(depthPack());
-        this.handler.addProgram(depthRange());
+        this.depthRange.init();
 
         this.depthPackFramebuffer = new Framebuffer(this.handler, {
             width: this.depthFramebuffer.width,
@@ -1928,11 +1895,7 @@ class Renderer {
             this._readDepthBuffer();
         }
 
-        if (this.depthRangeEnabled) {
-            this._readDepthRange();
-        } else {
-            this._depthRangeValid = false;
-        }
+        this.depthRange.frame();
 
         // Tone mapping followed by rendering on the screen
         this._screenFrame();
@@ -2206,138 +2169,6 @@ class Renderer {
         this.depthPackFramebuffer!.deactivate();
     }
 
-    /**
-     * Nearest and farthest view depth, along the camera forward, of the geometry drawn in the last frame. Needs
-     * depthRangeEnabled. False when nothing is drawn or no frame was read yet.
-     * @param {number[]} out - Receives [nearest, farthest].
-     */
-    public getDepthRange(out: number[]): boolean {
-        if (!this._depthRangeValid) {
-            return false;
-        }
-
-        let tiles = this.depthRangeTiles;
-
-        out[0] = Infinity;
-        out[1] = -Infinity;
-
-        for (let i = 0; i < tiles.length; i += 4) {
-            if (tiles[i + 1] >= 0.0) {
-                out[0] = Math.min(out[0], tiles[i]);
-                out[1] = Math.max(out[1], tiles[i + 1]);
-            }
-        }
-
-        return out[0] <= out[1];
-    }
-
-    /** Folds the depth buffer down to the nearest and farthest view depth of the screen tiles and reads them back. */
-    protected _readDepthRange() {
-        const h = this.handler,
-            gl = h.gl!,
-            sh = h.programs.depthRange,
-            p = sh,
-            d = this.depthFramebuffer!,
-            camera = this.activeCamera,
-            frustums = camera.frustums;
-
-        this._ensureDepthRangeFramebuffers(d.width, d.height);
-
-        let frustumCount = Math.min(frustums.length, DEPTH_RANGE_MAX_FRUSTUMS);
-        let inverseProjections = this._depthRangeInverseProjections;
-
-        for (let i = 0; i < frustumCount; i++) {
-            inverseProjections.set(frustums[i].inverseProjectionMatrix._m, i * 16);
-        }
-
-        gl.disable(gl.BLEND);
-        gl.bindBuffer(gl.ARRAY_BUFFER, this.screenFramePositionBuffer!);
-        gl.vertexAttribPointer(p.attributes.corners, 2, gl.FLOAT, false, 0, 0);
-
-        sh.activate();
-
-        gl.uniformMatrix4fv(p.uniforms.inverseProjections, false, inverseProjections);
-        gl.uniform1i(p.uniforms.frustumCount, frustumCount);
-        gl.uniform2f(p.uniforms.depthSize, d.width, d.height);
-        gl.uniform1i(p.uniforms.depthZeroToOne, camera.depthZeroToOne ? 1 : 0);
-
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, d.textures[0]);
-        gl.uniform1i(p.uniforms.frustumTexture, 0);
-
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, d.textures[1]);
-        gl.uniform1i(p.uniforms.depthTexture, 1);
-
-        gl.uniform1i(p.uniforms.sourceTexture, 2);
-        gl.uniform1i(p.uniforms.tileSize, this.depthRangeTileSize);
-        gl.uniform1f(p.uniforms.maxDistance, this.depthRangeMaxDistance);
-
-        let sourceWidth = d.width;
-        let sourceHeight = d.height;
-        let framebuffers = this._depthRangeFramebuffers;
-
-        for (let i = 0; i < framebuffers.length; i++) {
-            let fb = framebuffers[i];
-
-            if (i > 0) {
-                gl.activeTexture(gl.TEXTURE2);
-                gl.bindTexture(gl.TEXTURE_2D, framebuffers[i - 1].textures[0]);
-            }
-
-            gl.uniform1i(p.uniforms.fromDepth, i === 0 ? 1 : 0);
-            gl.uniform1i(p.uniforms.axis, i);
-            gl.uniform2i(p.uniforms.sourceSize, sourceWidth, sourceHeight);
-
-            fb.activate();
-            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-            fb.deactivate();
-
-            sourceWidth = fb.width;
-            sourceHeight = fb.height;
-        }
-
-        gl.enable(gl.BLEND);
-
-        framebuffers[framebuffers.length - 1].readAllPixels(this.depthRangeTiles);
-        this._depthRangeValid = true;
-        this.depthRangeEye.copy(camera.eye);
-        this.depthRangeForward.copy(camera.getForward());
-        this.depthRangeUp.copy(camera.getUp());
-    }
-
-    protected _ensureDepthRangeFramebuffers(width: number, height: number) {
-        let framebuffers = this._depthRangeFramebuffers;
-        let tileSize = Math.ceil(Math.max(width, height) / DEPTH_RANGE_TILES);
-        let columns = Math.ceil(width / tileSize);
-        let rows = Math.ceil(height / tileSize);
-
-        this.depthRangeTileSize = tileSize;
-
-        if (framebuffers.length && framebuffers[0].height === height && framebuffers[0].width === columns) {
-            return;
-        }
-
-        framebuffers.forEach((fb) => fb.destroy());
-        framebuffers.length = 0;
-
-        this.depthRangeColumns = columns;
-        this.depthRangeRows = rows;
-        this.depthRangeTiles = new Float32Array(columns * rows * 4);
-
-        for (let h of [height, rows]) {
-            let fb = new Framebuffer(this.handler, {
-                width: columns,
-                height: h,
-                targets: [{ internalFormat: "RGBA32F", filter: "NEAREST" }],
-                useDepth: false
-            });
-
-            fb.init();
-            framebuffers.push(fb);
-        }
-    }
-
     protected _readPickingBuffer() {
         this.pickingFramebuffer!.readPixelBuffersAsync();
     }
@@ -2550,8 +2381,7 @@ class Renderer {
 
         this.depthFramebuffer = null;
         this.depthPackFramebuffer = null;
-        this._depthRangeFramebuffers.forEach((fb) => fb.destroy());
-        this._depthRangeFramebuffers = [];
+        this.depthRange.destroy();
         this.forwardFramebuffer = null;
         this.hdrFramebuffer = null;
         this.toneMappingFramebuffer = null;
