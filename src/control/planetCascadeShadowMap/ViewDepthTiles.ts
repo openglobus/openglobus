@@ -81,10 +81,9 @@ export class ViewDepthTiles {
      * @param {PlanetCamera} camera - Main camera.
      * @param {Vec3} forward - Light direction.
      * @param {Vec3} up - Light space up axis.
-     * @param {number} [screenMargin=0] - Border of the screen, in screen pixels, left out.
      * @returns {boolean} - False when nothing was seen.
      */
-    public update(camera: PlanetCamera, forward: Vec3, up: Vec3, screenMargin: number = 0): boolean {
+    public update(camera: PlanetCamera, forward: Vec3, up: Vec3): boolean {
         let renderer = camera.planet.renderer;
 
         if (!renderer) {
@@ -111,7 +110,7 @@ export class ViewDepthTiles {
         this.right.copy(forward.cross(up));
 
         this._updateDepths(step, turn);
-        this._updateRays(screenMargin);
+        this._updateRays();
 
         return true;
     }
@@ -217,7 +216,7 @@ export class ViewDepthTiles {
         }
     }
 
-    protected _updateRays(screenMargin: number): void {
+    protected _updateRays(): void {
         let camera = this.camera!;
         let renderer = camera.planet.renderer!;
         let { columns, rows, tileSize } = renderer.depthRange;
@@ -227,8 +226,6 @@ export class ViewDepthTiles {
         let u = camera.getUp();
         let f = camera.getForward();
         let axes = [this.right, this.up, this.forward];
-        let marginX = (2.0 * screenMargin) / camera.width;
-        let marginY = (2.0 * screenMargin) / camera.height;
         let tileX = (2.0 * tileSize) / renderer.depthFramebuffer!.width;
         let tileY = (2.0 * tileSize) / renderer.depthFramebuffer!.height;
 
@@ -238,10 +235,10 @@ export class ViewDepthTiles {
             let af = axes[a].dot(f);
 
             for (let j = 0, k = a; j <= rows; j++) {
-                let y = Math.min(Math.max(j * tileY - 1.0, marginY - 1.0), 1.0 - marginY);
+                let y = Math.min(j * tileY - 1.0, 1.0);
 
                 for (let i = 0; i <= columns; i++, k += 6) {
-                    let x = Math.min(Math.max(i * tileX - 1.0, marginX - 1.0), 1.0 - marginX);
+                    let x = Math.min(i * tileX - 1.0, 1.0);
 
                     if (camera.isOrthographic) {
                         this._rays[k] = (ar * (x - p[12])) / p[0] + (au * (y - p[13])) / p[5];

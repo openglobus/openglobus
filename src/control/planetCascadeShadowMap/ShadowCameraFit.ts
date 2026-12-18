@@ -14,26 +14,10 @@
  */
 
 import type { DepthCamera } from "../../renderer/depthCamera/DepthCamera";
-import type { Planet } from "../../scene/Planet";
-import type { CameraFootprint } from "../../utils/cameraFootprint";
-import type { Ellipsoid } from "../../ellipsoid/Ellipsoid";
+import type { PlanetCamera } from "../../camera/PlanetCamera";
 import { Vec3 } from "../../math/Vec3";
 import { EPS12 } from "../../math";
-import { ViewDepthTiles, type ILightSpaceBounds } from "./ViewDepthTiles";
-
-/**
- * How high above the footprint a caster may stand and still reach the shadow map.
- * Raising it is cheap. It only moves the camera sunward.
- */
-const SHADOW_CASTER_HEIGHT_FACTOR = 0.25;
-const MIN_SHADOW_CASTER_HEIGHT = 100;
-const MAX_SHADOW_CASTER_HEIGHT = 10000;
-
-/**
- * Controls shadow camera height snapping.
- * A value of 1 uses 128, 256, 512 m, etc., preventing small movements every frame.
- */
-const SHADOW_CASTER_HEIGHT_STEPS = 1;
+import type { ILightSpaceBounds, ViewDepthTiles } from "./ViewDepthTiles";
 
 /**
  * Sun elevation of about 1 degree, the lowest the caster distance toward the Sun is computed for.
@@ -61,28 +45,18 @@ export interface IOrthoBounds {
 
 export interface IShadowCameraFitParams {
     orthoMarginFactor?: number;
-    minCasterHeight?: number;
+    casterHeight?: number;
     snapToTexelGrid?: boolean;
-    horizonAlignedLightUp?: boolean;
     viewAlignedLightUp?: boolean;
-    motionMarginFrames?: number;
     depthBiasTexels?: number;
     depthBiasOffset?: number;
 }
 
-/**Fit measurements, for readouts and debugging. */
+/** Fit measurements, for readouts and debugging. */
 export interface IShadowCameraFitStats {
     texelWorldSize: number;
-    footprintRadius: number;
-    casterHeight: number;
-    cameraStep: number;
     orthoWidth: number;
-    orthoHeight: number;
     orthoBounds: IOrthoBounds;
-    near: number;
-    far: number;
-    nearDepth: number;
-    farDepth: number;
 }
 
 const MIN_VIEW_ALIGNED_LENGTH2 = 0.01;
@@ -111,9 +85,8 @@ function getLeastAlignedAxis(direction: Vec3): Vec3 {
  * Up vector of the light space basis, that is, how the shadow rectangle
  * is turned around the sun direction.
  */
-function getStableLightUp(center: Vec3, ellipsoid: Ellipsoid, lightDirection: Vec3, horizonAligned: boolean): Vec3 {
-    let seed = horizonAligned ? ellipsoid.getSurfaceNormal3v(center) : Vec3.NORTH;
-    let projected = projPerp(seed, lightDirection);
+function getStableLightUp(lightDirection: Vec3): Vec3 {
+    let projected = projPerp(Vec3.NORTH, lightDirection);
 
     if (projected.length2() <= EPS12) {
         projected = projPerp(getLeastAlignedAxis(lightDirection), lightDirection);
@@ -135,75 +108,45 @@ function quantizeUp(value: number, stepsPerOctave: number): number {
 }
 
 /**
- * Places and sizes an orthographic depth camera over a camera footprint.
+ * Places and sizes an orthographic depth camera over what a camera sees.
  * @class
  * @param {Object} [params] - Fit parameters:
  * @param {number} [params.orthoMarginFactor=0.01] - Padding of each side of the map, as a share of its size.
- * @param {number} [params.minCasterHeight=20000] - Height above the ground casters are taken up to, in meters. A large
- * footprint can raise it.
+ * @param {number} [params.casterHeight=20000] - Height above the ground casters are taken up to, in meters.
  * @param {boolean} [params.snapToTexelGrid=true] - Keeps the map on a world texel grid, so that the shadow edges do not
  * crawl while the camera moves.
- * @param {boolean} [params.horizonAlignedLightUp=false] - Turns the map along the local horizon instead of the world
- * axes.
- * @param {boolean} [params.viewAlignedLightUp=false] - Turns the map along the view, it wastes fewer texels. Overrides
- * horizonAlignedLightUp.
- * @param {number} [params.motionMarginFrames=0] - Padding of each side of the map, in camera steps per frame.
+ * @param {boolean} [params.viewAlignedLightUp=false] - Turns the map along the view instead of the world axes, it
+ * wastes fewer texels.
  * @param {number} [params.depthBiasTexels=1] - Depth bias in shadow texels.
  * @param {number} [params.depthBiasOffset=0] - Depth bias added to it, in meters.
  */
 export class ShadowCameraFit {
     public orthoMarginFactor: number;
-    public minCasterHeight: number;
+    public casterHeight: number;
     public snapToTexelGrid: boolean;
-    public horizonAlignedLightUp: boolean;
     public viewAlignedLightUp: boolean;
-    public motionMarginFrames: number;
     public depthBiasTexels: number;
     public depthBiasOffset: number;
 
     public readonly stats: IShadowCameraFitStats;
-
-    protected _tiles: ViewDepthTiles;
-    protected _lastCameraEye: Vec3;
-    protected _cameraStep: number;
 
     protected _orthoTexelSizeX: number;
     protected _orthoTexelSizeY: number;
 
     constructor(params: IShadowCameraFitParams = {}) {
         this.orthoMarginFactor = params.orthoMarginFactor ?? 0.01;
-        this.minCasterHeight = params.minCasterHeight ?? 20000;
+        this.casterHeight = params.casterHeight ?? 20000;
         this.snapToTexelGrid = params.snapToTexelGrid ?? true;
-        this.horizonAlignedLightUp = params.horizonAlignedLightUp ?? false;
         this.viewAlignedLightUp = params.viewAlignedLightUp ?? false;
-        this.motionMarginFrames = params.motionMarginFrames ?? 0.0;
         this.depthBiasTexels = params.depthBiasTexels ?? 1.0;
         this.depthBiasOffset = params.depthBiasOffset ?? 0;
 
         this.stats = {
             texelWorldSize: 0.0,
-            footprintRadius: 0.0,
-            casterHeight: 0.0,
-            cameraStep: 0.0,
             orthoWidth: 0.0,
-            orthoHeight: 0.0,
-            orthoBounds: { left: 0.0, right: 0.0, bottom: 0.0, top: 0.0 },
-            near: 0.0,
-            far: 0.0,
-            nearDepth: 0.0,
-            farDepth: 0.0
+            orthoBounds: { left: 0.0, right: 0.0, bottom: 0.0, top: 0.0 }
         };
 
-        this._tiles = new ViewDepthTiles();
-        this._lastCameraEye = new Vec3();
-        this._cameraStep = 0.0;
-        this._orthoTexelSizeX = 0.0;
-        this._orthoTexelSizeY = 0.0;
-    }
-
-    public reset(): void {
-        this._lastCameraEye.set(0.0, 0.0, 0.0);
-        this._cameraStep = 0.0;
         this._orthoTexelSizeX = 0.0;
         this._orthoTexelSizeY = 0.0;
     }
@@ -211,21 +154,12 @@ export class ShadowCameraFit {
     /**
      * Takes what the camera saw in the last frame, for fit() and getTexelSize().
      *
-     * @returns {boolean} - False when the footprint is incomplete or nothing was seen.
+     * @returns {boolean} - False when nothing was seen.
      */
-    public updateTiles(tiles: ViewDepthTiles, footprint: CameraFootprint, sunPos: Vec3): boolean {
-        if (!footprint.isValid || !footprint.camera) {
-            return false;
-        }
-
+    public updateTiles(tiles: ViewDepthTiles, camera: PlanetCamera, sunPos: Vec3): boolean {
         let lightDirection = sunPos.normal().scale(-1.0);
 
-        return tiles.update(
-            footprint.camera,
-            lightDirection,
-            this._getLightUp(footprint, lightDirection),
-            footprint.screenMargin
-        );
+        return tiles.update(camera, lightDirection, this._getLightUp(camera, lightDirection));
     }
 
     /**
@@ -233,33 +167,21 @@ export class ShadowCameraFit {
      * projection and depth biases.
      *
      * @param {DepthCamera} depthCamera - Orthographic depth camera to fit.
-     * @param {CameraFootprint} footprint - Footprint of the main camera this frame.
-     * @param {Vec3} sunPos - Sun position.
-     * @param {number} [nearDepth=0] - Nearest view depth to cover.
-     * @param {number} [farDepth=Infinity] - Farthest view depth to cover.
-     * @param {ViewDepthTiles} [tiles] - What the view sees, when updateTiles() has taken it already.
+     * @param {PlanetCamera} camera - Main camera.
+     * @param {number} nearDepth - Nearest view depth to cover.
+     * @param {number} farDepth - Farthest view depth to cover.
+     * @param {ViewDepthTiles} tiles - What the view sees, taken with updateTiles().
      * @returns {boolean} - False when nothing is seen between the depths.
      */
     public fit(
         depthCamera: DepthCamera,
-        footprint: CameraFootprint,
-        sunPos: Vec3,
-        nearDepth: number = 0.0,
-        farDepth: number = Infinity,
-        tiles?: ViewDepthTiles
+        camera: PlanetCamera,
+        nearDepth: number,
+        farDepth: number,
+        tiles: ViewDepthTiles
     ): boolean {
-        let camera = footprint.camera;
-
-        if (!camera || !depthCamera.initialized) {
+        if (!depthCamera.initialized) {
             return false;
-        }
-
-        if (!tiles) {
-            tiles = this._tiles;
-
-            if (!this.updateTiles(tiles, footprint, sunPos)) {
-                return false;
-            }
         }
 
         // 1. Box what the view sees along the sunlight, from the camera eye.
@@ -271,9 +193,6 @@ export class ShadowCameraFit {
         let shadowCamera = depthCamera.camera;
         let textureWidth = depthCamera.framebuffer.width;
         let textureHeight = depthCamera.framebuffer.height;
-
-        this._cameraStep = this._lastCameraEye.isZero() ? 0.0 : camera.eye.distance(this._lastCameraEye);
-        this._lastCameraEye.copy(camera.eye);
 
         // 2. Pad that box and round it onto the world texel grid.
         let orthoBounds = this._snapOrthographicBounds(
@@ -291,7 +210,6 @@ export class ShadowCameraFit {
 
         // 3. Move the eye sunward, until the whole caster volume stands in front of the near plane. Along
         // forward only, so the box stays exactly as it was fitted.
-        let casterHeight = Math.max(this._getCasterHeight(camera.planet, footprint.radius), this.minCasterHeight);
         let center = camera.eye
             .add(right.scaleTo((bounds.minX + bounds.maxX) * 0.5))
             .addA(up.scaleTo((bounds.minY + bounds.maxY) * 0.5))
@@ -301,7 +219,7 @@ export class ShadowCameraFit {
             MIN_SUN_ELEVATION_SIN
         );
         let near = depthCamera.near;
-        let eyeOffset = bounds.minZ - casterHeight / sinElevation - near;
+        let eyeOffset = bounds.minZ - this.casterHeight / sinElevation - near;
         let eye = camera.eye.add(forward.scaleTo(eyeOffset));
 
         // 4. Push the far plane past the deepest receiver.
@@ -323,16 +241,8 @@ export class ShadowCameraFit {
 
         let stats = this.stats;
 
-        stats.footprintRadius = footprint.radius;
-        stats.casterHeight = casterHeight;
-        stats.cameraStep = this._cameraStep;
         stats.orthoWidth = orthoBounds.right - orthoBounds.left;
-        stats.orthoHeight = orthoBounds.top - orthoBounds.bottom;
         stats.orthoBounds = orthoBounds;
-        stats.near = near;
-        stats.far = far;
-        stats.nearDepth = Math.max(nearDepth, tiles.near);
-        stats.farDepth = Math.min(farDepth, tiles.far);
 
         return true;
     }
@@ -356,10 +266,8 @@ export class ShadowCameraFit {
      * view lies along the rectangle whatever the camera roll, or along the screen up when the view looks along the
      * sunlight.
      */
-    protected _getLightUp(footprint: CameraFootprint, lightDirection: Vec3): Vec3 {
-        let camera = footprint.camera;
-
-        if (this.viewAlignedLightUp && camera) {
+    protected _getLightUp(camera: PlanetCamera, lightDirection: Vec3): Vec3 {
+        if (this.viewAlignedLightUp) {
             let along = projPerp(camera.getForward(), lightDirection);
 
             if (along.length2() <= MIN_VIEW_ALIGNED_LENGTH2) {
@@ -371,18 +279,7 @@ export class ShadowCameraFit {
             }
         }
 
-        return getStableLightUp(footprint.center, footprint.ellipsoid!, lightDirection, this.horizonAlignedLightUp);
-    }
-
-    /**
-     * Returns the caster height, rounded to a coarse step. It decides where the shadow camera stands, and a
-     * camera that jumps every time the terrain range is revised makes the whole map blink.
-     */
-    protected _getCasterHeight(planet: Planet, footprintRadius: number): number {
-        let height = footprintRadius * SHADOW_CASTER_HEIGHT_FACTOR * (planet._heightFactor || 1.0);
-        let clamped = Math.min(MAX_SHADOW_CASTER_HEIGHT, Math.max(MIN_SHADOW_CASTER_HEIGHT, height));
-
-        return Math.min(MAX_SHADOW_CASTER_HEIGHT, quantizeUp(clamped, SHADOW_CASTER_HEIGHT_STEPS));
+        return getStableLightUp(lightDirection);
     }
 
     protected _expandOrthographicBounds(
@@ -392,13 +289,12 @@ export class ShadowCameraFit {
     ): IOrthoBounds {
         let width = bounds.maxX - bounds.minX;
         let height = bounds.maxY - bounds.minY;
-        let motionPadding = this._cameraStep * this.motionMarginFrames;
         let paddingX = Math.max(
-            width * this.orthoMarginFactor + (width / textureWidth) * SHADOW_ORTHO_TEXEL_PADDING + motionPadding,
+            width * this.orthoMarginFactor + (width / textureWidth) * SHADOW_ORTHO_TEXEL_PADDING,
             MIN_SHADOW_ORTHO_SIZE
         );
         let paddingY = Math.max(
-            height * this.orthoMarginFactor + (height / textureHeight) * SHADOW_ORTHO_TEXEL_PADDING + motionPadding,
+            height * this.orthoMarginFactor + (height / textureHeight) * SHADOW_ORTHO_TEXEL_PADDING,
             MIN_SHADOW_ORTHO_SIZE
         );
 

@@ -17,7 +17,6 @@ import type { PlanetCamera } from "../../camera/PlanetCamera";
 import type { ShadowMap } from "../../renderer/shadows/ShadowMap";
 import { RADIANS_HALF } from "../../math";
 import type { Vec3 } from "../../math/Vec3";
-import { CameraFootprint } from "../../utils/cameraFootprint";
 import { ShadowCameraFit, type IShadowCameraFitParams } from "./ShadowCameraFit";
 import { ViewDepthTiles } from "./ViewDepthTiles";
 
@@ -40,7 +39,6 @@ const NEAR_QUALITY_SHARE = 0.8;
 export interface IShadowCascadeFitParams extends IShadowCameraFitParams {
     minTexelsPerPixel?: number;
     minTexelSize?: number;
-    screenMargin?: number;
 }
 
 /**
@@ -51,19 +49,16 @@ export interface IShadowCascadeFitParams extends IShadowCameraFitParams {
  * @param {number} [params.minTexelsPerPixel=0.75] - Shadow texels per screen pixel, along one side, the nearest slice
  * keeps at its nearest terrain.
  * @param {number} [params.minTexelSize=0.1] - Shadow texel size, in meters, fine enough at any distance.
- * @param {number} [params.screenMargin=0] - Border of the screen, in screen pixels, the slices are taken inside of.
  * @param {boolean} [params.viewAlignedLightUp=true] - Turns the maps along the view, on by default here.
  */
 export class ShadowCascadeFit {
     public minTexelsPerPixel: number;
     public minTexelSize: number;
     public qualityFalloff: number;
-    public screenMargin: number;
     public depthBiasOffset: number;
     public viewAlignedLightUp: boolean;
 
     public readonly fits: ShadowCameraFit[];
-    public readonly footprint: CameraFootprint;
 
     public readonly depths: number[];
     public cascadeCount: number;
@@ -83,12 +78,10 @@ export class ShadowCascadeFit {
         this.minTexelsPerPixel = params.minTexelsPerPixel ?? 0.75;
         this.minTexelSize = params.minTexelSize ?? 0.1;
         this.qualityFalloff = 1.0;
-        this.screenMargin = params.screenMargin ?? 0;
         this.depthBiasOffset = params.depthBiasOffset ?? 0.0;
         this.viewAlignedLightUp = params.viewAlignedLightUp ?? true;
 
         this.fits = [];
-        this.footprint = new CameraFootprint({ screenMargin: this.screenMargin });
         this.depths = [];
         this.cascadeCount = 0;
         this.texelsPerPixel = 0;
@@ -114,21 +107,18 @@ export class ShadowCascadeFit {
      * @param {ShadowMap[]} shadowMaps - Maps in the order the shadow manager holds them.
      * @param {PlanetCamera} camera - Main camera.
      * @param {Vec3} sunPos - Sun position.
-     * @returns {number} - Number of maps in use, 0 when the screen misses the planet.
+     * @returns {number} - Number of maps in use, 0 when nothing is seen.
      */
     public fit(shadowMaps: ShadowMap[], camera: PlanetCamera, sunPos: Vec3): number {
         let maxCount = shadowMaps.length;
 
         this._ensureCascades(maxCount);
 
-        let footprint = this.footprint;
-        footprint.screenMargin = this.screenMargin;
-
         this.depths.length = 0;
         this.cascadeCount = 0;
         this._tiles.isOutdated = false;
 
-        if (maxCount > 0 && footprint.update(camera) && this.fits[0].updateTiles(this._tiles, footprint, sunPos)) {
+        if (maxCount > 0 && this.fits[0].updateTiles(this._tiles, camera, sunPos)) {
             this._camera = camera;
             this._resolution = shadowMaps[0].depthCamera.width;
             this._near = Math.max(this._tiles.near, MIN_SLICE_DEPTH);
@@ -141,14 +131,7 @@ export class ShadowCascadeFit {
             let shadowMap = shadowMaps[i];
             let enabled =
                 i < this.cascadeCount &&
-                this.fits[i].fit(
-                    shadowMap.depthCamera,
-                    footprint,
-                    sunPos,
-                    this.depths[i],
-                    this.depths[i + 1],
-                    this._tiles
-                );
+                this.fits[i].fit(shadowMap.depthCamera, camera, this.depths[i], this.depths[i + 1], this._tiles);
 
             shadowMap.enabled = enabled;
             shadowMap.depthCamera.enabled = enabled;

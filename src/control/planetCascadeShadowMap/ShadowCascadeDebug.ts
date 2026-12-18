@@ -214,7 +214,8 @@ export class ShadowCascadeDebug {
     protected _drawMapFrames(shadowMaps: ShadowMap[], camera: PlanetCamera, count: number): void {
         let canvas = this._canvas!;
         let context = this._context!;
-        let ellipsoid = this._fit.footprint.ellipsoid!;
+        let ellipsoid = camera.planet.ellipsoid;
+        let terrainHeight = camera.getHeight() - camera.getAltitude();
         let forward = camera.getForward();
         let scaleX = canvas.width / camera.width;
         let scaleY = canvas.height / camera.height;
@@ -234,8 +235,8 @@ export class ShadowCascadeDebug {
             let right = shadowCamera.getRight();
             let up = shadowCamera.getUp();
             let direction = shadowCamera.getForward();
-            let a = ellipsoid.equatorialSize;
-            let c = ellipsoid.polarSize;
+            let a = ellipsoid.equatorialSize + terrainHeight;
+            let c = ellipsoid.polarSize + terrainHeight;
             let corners = [b.left, b.bottom, b.right, b.bottom, b.right, b.top, b.left, b.top];
             let drawing = false;
 
