@@ -734,7 +734,7 @@ export class QuadTreeStrategy {
         this._horizonDist2 = this._getHorizonDist2(cam);
     }
 
-    protected _getHorizonDist2(cam: Camera): number {
+    public _getHorizonDist2(cam: Camera): number {
         let planet = this.planet,
             r = planet.ellipsoid.polarSize,
             h = (planet.terrain ? planet.terrain.getMaxHeight() : 0) * planet._heightFactor,
