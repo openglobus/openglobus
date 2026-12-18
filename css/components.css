@@ -1166,8 +1166,19 @@ TIMELINE
     border-color: var(--og-text-muted);
 }
 
-.og-checkbox input[type="checkbox"]:checked {
+.og-checkbox input[type="checkbox"]:checked,
+.og-checkbox input[type="checkbox"]:indeterminate {
     background: var(--og-surface-selected);
+}
+
+.og-checkbox input[type="checkbox"]:indeterminate::before {
+    width: 8px;
+    height: 0;
+    border-width: 0 0 2px 0;
+    transform: none;
+    top: 5px;
+    left: 2px;
+    opacity: 1;
 }
 
 .og-checkbox .og-input-label {
@@ -1181,6 +1192,16 @@ TIMELINE
 .og-input-disabled {
     pointer-events: none;
     opacity: 0.7;
+}
+
+/* Takes the hover, so that a title shows on a disabled checkbox */
+.og-checkbox.og-input-disabled {
+    pointer-events: auto;
+    cursor: default;
+}
+
+.og-checkbox.og-input-disabled input {
+    pointer-events: none;
 }
 
 .og-input-disabled input[type="checkbox"] {

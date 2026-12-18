@@ -156,6 +156,22 @@ describe('Quat getRotationBetweenVectors', () => {
             }
         }
     });
+
+    test('getRotationBetweenVectorsExt rotates by the angle between vectors that are not unit length', () => {
+        const cases = [
+            [new Vec3(2, 0, 0), new Vec3(0, 1, 0)],
+            [new Vec3(0, 0, 5), new Vec3(3, 0, 3)],
+            [new Vec3(1, 2, 3), new Vec3(-4, 0.5, 2)]
+        ];
+        for (const [u, v] of cases) {
+            const q = Quat.getRotationBetweenVectorsExt(u, v);
+            const r = q.mulVec3(u.getNormal());
+            const n = v.getNormal();
+            expect(r.x).toBeCloseTo(n.x, 12);
+            expect(r.y).toBeCloseTo(n.y, 12);
+            expect(r.z).toBeCloseTo(n.z, 12);
+        }
+    });
 });
 
 describe('Quat spherical coordinates', () => {

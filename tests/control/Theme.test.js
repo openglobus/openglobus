@@ -44,6 +44,20 @@ test("the button switches the theme of the body, and the icon is the theme it sw
     expect(iconOf(button)).toBe("sun");
 });
 
+test("the control fires themechange when its button switches the theme", () => {
+    const { control, button } = addTheme();
+    const fired = [];
+    control.events.on("themechange", (...args) => fired.push(args));
+
+    button.dispatchEvent(new MouseEvent("click"));
+    button.dispatchEvent(new MouseEvent("click"));
+
+    expect(fired).toEqual([
+        ["og-theme-light", "og-theme-dark", control],
+        ["og-theme-dark", "og-theme-light", control]
+    ]);
+});
+
 test("the theme the page is already in is the one the control starts from", () => {
     setTheme("og-theme-light");
 

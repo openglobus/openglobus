@@ -1,6 +1,12 @@
+import { createEvents } from "../Events";
+import type { EventsHandler } from "../Events";
 import { Button } from "../ui/Button";
 import { Control, type IControlParams } from "./Control";
 import { getTheme, setTheme } from "../theme";
+
+export type ThemeEventsList = ["themechange"];
+
+const THEME_EVENTS: ThemeEventsList = ["themechange"];
 
 const ICON_SUN_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M12 7c-2.76 0-5 2.24-5 5s2.24 5 5 5 5-2.24 5-5-2.24-5-5-5zM2 13h2c.55 0 1-.45 1-1s-.45-1-1-1H2c-.55 0-1 .45-1 1s.45 1 1 1zm18 0h2c.55 0 1-.45 1-1s-.45-1-1-1h-2c-.55 0-1 .45-1 1s.45 1 1 1zM11 2v2c0 .55.45 1 1 1s1-.45 1-1V2c0-.55-.45-1-1-1s-1 .45-1 1zm0 18v2c0 .55.45 1 1 1s1-.45 1-1v-2c0-.55-.45-1-1-1s-1 .45-1 1zM5.99 4.58c-.39-.39-1.03-.39-1.41 0-.39.39-.39 1.03 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0s.39-1.03 0-1.41L5.99 4.58zm12.37 12.37c-.39-.39-1.03-.39-1.41 0-.39.39-.39 1.03 0 1.41l1.06 1.06c.39.39 1.03.39 1.41 0 .39-.39.39-1.03 0-1.41l-1.06-1.06zm1.06-10.96c.39-.39.39-1.03 0-1.41-.39-.39-1.03-.39-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06zM7.05 18.36c.39-.39.39-1.03 0-1.41-.39-.39-1.03-.39-1.41 0l-1.06 1.06c-.39.39-.39 1.03 0 1.41s1.03.39 1.41 0l1.06-1.06z"/></svg>`;
 
@@ -15,10 +21,16 @@ const LIGHT = "og-theme-light";
  *
  * A theme of your own is a class of its own, see setTheme, and needs no control.
  *
+ * Fires `themechange` with the new and the previous class names when its button switches the theme.
+ *
  * @example
- * planet.addControl(new control.Theme());
+ * const theme = new control.Theme();
+ * theme.events.on("themechange", (themeName, previous) => console.log(themeName, previous));
+ * planet.addControl(theme);
  */
 export class Theme extends Control {
+    public events: EventsHandler<ThemeEventsList>;
+
     protected _btn: Button;
 
     constructor(options: IControlParams = {}) {
@@ -26,6 +38,8 @@ export class Theme extends Control {
             name: "theme",
             ...options
         });
+
+        this.events = createEvents<ThemeEventsList>(THEME_EVENTS, this);
 
         this._btn = new Button({
             classList: ["og-map-button", "og-theme-button"],
@@ -57,7 +71,10 @@ export class Theme extends Control {
     }
 
     protected _onClick = () => {
-        setTheme(getTheme() === LIGHT ? DARK : LIGHT);
+        const previous = getTheme();
+
+        setTheme(previous === LIGHT ? DARK : LIGHT);
         this._syncButton();
+        this.events.dispatch(this.events.themechange, getTheme(), previous, this);
     };
 }

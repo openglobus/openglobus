@@ -283,7 +283,7 @@ export function defaultString(str?: string, def: string = ""): string {
 }
 
 export function createVec2(v?: number | Vec2 | NumberArray2 | null, def?: Vec2): Vec2 {
-    if (v) {
+    if (v != null) {
         if (isNumber(v)) {
             return new Vec2(v as number, v as number);
         } else if (v instanceof Vec2) {
@@ -323,7 +323,7 @@ export function createScaleByDistance(v: NumberArray3 | NumberArray4 | undefined
 }
 
 export function createVec3(v?: number | Vec3 | Vec2 | NumberArray3 | NumberArray2 | null, def?: Vec3): Vec3 {
-    if (v) {
+    if (v != null) {
         if (isNumber(v)) {
             return new Vec3(v as number, v as number, v as number);
         } else if (v instanceof Vec3) {

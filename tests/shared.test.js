@@ -1,4 +1,6 @@
 import * as shared from '../src/utils/shared';
+import { Vec2 } from '../src/math/Vec2';
+import { Vec3 } from '../src/math/Vec3';
 
 test('Test for extractElevationTiles 4 function', () => {
 
@@ -187,6 +189,21 @@ test('Test stringTemplate2 replaces escaped placeholders', () => {
 
 test('Test stringTemplate keeps zero values', () => {
     expect(shared.stringTemplate('{z}/{y}/{x}', { x: 0, y: 0, z: 0 })).toBe('0/0/0');
+});
+
+test('Test createVec2 and createVec3 keep zero values', () => {
+    const v3 = shared.createVec3(0, new Vec3(1, 1, 1));
+    expect([v3.x, v3.y, v3.z]).toEqual([0, 0, 0]);
+    const v2 = shared.createVec2(0, new Vec2(5, 5));
+    expect([v2.x, v2.y]).toEqual([0, 0]);
+
+    const d3 = shared.createVec3(undefined, new Vec3(1, 1, 1));
+    expect([d3.x, d3.y, d3.z]).toEqual([1, 1, 1]);
+    const d2 = shared.createVec2(null, new Vec2(5, 5));
+    expect([d2.x, d2.y]).toEqual([5, 5]);
+
+    const n3 = shared.createVec3(2, new Vec3(1, 1, 1));
+    expect([n3.x, n3.y, n3.z]).toEqual([2, 2, 2]);
 });
 
 test('Test spliceTypedArray', () => {
