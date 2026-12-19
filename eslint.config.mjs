@@ -39,6 +39,16 @@ export default [
     },
 
     {
+        files: ["**/*.ts"],
+        rules: {
+            "no-undef": 0,
+            "no-redeclare": 0,
+            "getter-return": 0,
+            "@typescript-eslint/no-unused-vars": ["error", { args: "none", caughtErrors: "none" }],
+        },
+    },
+
+    {
         files: ["**/*.worker.js", "**/*.worker.ts"],
         languageOptions: {
             parser: tsParser,

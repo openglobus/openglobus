@@ -30,7 +30,7 @@ type LabelWorkerCallbackData = {
 };
 
 const PICKINGCOLOR_BUFFER = 0;
-const POSITION_BUFFER = 1;
+const POSITION_BUFFER = 1; // eslint-disable-line @typescript-eslint/no-unused-vars
 const SIZE_BUFFER = 2;
 const OFFSET_BUFFER = 3;
 const RGBA_BUFFER = 4;

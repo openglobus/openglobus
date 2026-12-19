@@ -1,5 +1,5 @@
 import { MAGMA_RGBA, PLASMA_RGBA } from "./MatplotlibColorScales";
-import type { ColorScaleName, ColorStop, IMultiBandRenderOptions, ISingleBandRenderOptions } from "./types";
+import type { ColorStop, IMultiBandRenderOptions, ISingleBandRenderOptions } from "./types";
 
 export type TypedRasterArray =
     | Int8Array
