@@ -247,7 +247,7 @@ export class Obj {
             const parts = line.split(/\s+/).slice(1);
             const handler = this.keywords[keyword];
             if (!handler) {
-                console.warn(`Unknown keyword '${keyword}' in '${fileName}:${lineNo}'`); // eslint-disable-line no-console
+                console.warn(`Unknown keyword '${keyword}' in '${fileName}:${lineNo}'`);
                 continue;
             }
             handler(parts, unparsedArgs);
@@ -351,35 +351,4 @@ export class Obj {
             ) as IObjGeometryData;
         }
     }
-}
-
-function rotateObject(obj: IObjGeometryData, angle: number): { vertices: number[]; normals: number[] } {
-    const cosA = Math.cos(angle);
-    const sinA = Math.sin(angle);
-
-    const vertices = obj.vertices;
-    const normals = obj.normals;
-
-    for (let i = 0; i < vertices.length; i += 3) {
-        const x = vertices[i];
-        const y = vertices[i + 1];
-        const z = vertices[i + 2];
-
-        vertices[i] = x * cosA + z * sinA;
-        vertices[i + 1] = y;
-        vertices[i + 2] = -x * sinA + z * cosA;
-
-        const nx = normals[i];
-        const ny = normals[i + 1];
-        const nz = normals[i + 2];
-
-        normals[i] = nx * cosA + nz * sinA;
-        normals[i + 1] = ny;
-        normals[i + 2] = -nx * sinA + nz * cosA;
-    }
-
-    return {
-        vertices: vertices,
-        normals: normals
-    };
 }

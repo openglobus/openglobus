@@ -495,7 +495,7 @@ class PlanetCamera extends Camera {
         params.look = Vec3.ZERO;
         const requestId = ++this._extentFitRequestId;
 
-        if (height != undefined && height != null) {
+        if (height != undefined) {
             this.flyCartesian(this.getExtentPosition(extent, height), params);
             return;
         }

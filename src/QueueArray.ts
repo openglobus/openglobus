@@ -38,7 +38,7 @@ class QueueArray<T> {
             let res = this._array[--this._popIndex]!;
             // @ts-ignore
             this._array[this._popIndex] = null;
-            if (!this._array[this._popIndex - 1]) {
+            if (this.length === 0) {
                 this._popIndex = Math.floor(this._size * 0.5);
                 this._shiftIndex = this._popIndex;
             }
@@ -48,6 +48,9 @@ class QueueArray<T> {
     }
 
     public unshift(data: T) {
+        if (this._shiftIndex === 0) {
+            this._moveToMiddle();
+        }
         this.length++;
         this._array[--this._shiftIndex] = data;
     }
@@ -58,7 +61,7 @@ class QueueArray<T> {
             let res = this._array[this._shiftIndex]!;
             // @ts-ignore
             this._array[this._shiftIndex++] = null;
-            if (!this._array[this._shiftIndex]) {
+            if (this.length === 0) {
                 this._popIndex = Math.floor(this._size * 0.5);
                 this._shiftIndex = this._popIndex;
             }
@@ -70,6 +73,17 @@ class QueueArray<T> {
         for (let i = this._shiftIndex; i < this._popIndex; i++) {
             callback(this._array[i]);
         }
+    }
+
+    protected _moveToMiddle() {
+        const offset = Math.max(Math.floor(this._size * 0.5), this.length, 1),
+            array: T[] = new Array(2 * offset + this.length);
+        for (let i = 0; i < this.length; i++) {
+            array[offset + i] = this._array[this._shiftIndex + i];
+        }
+        this._array = array;
+        this._shiftIndex = offset;
+        this._popIndex = offset + this.length;
     }
 }
 

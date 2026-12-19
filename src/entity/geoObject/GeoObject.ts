@@ -106,7 +106,6 @@ class GeoObject {
         this._position = utils.createVec3(options.position);
 
         this._rtcPositionHigh = new Vec3();
-        ``;
         this._rtcPositionLow = new Vec3();
 
         this._scale = utils.createVec3(options.scale, new Vec3(1, 1, 1));

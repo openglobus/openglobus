@@ -74,7 +74,7 @@ export interface ISingleBandRenderOptions {
     /** If true, custom colors use true data domain values instead of normalized 0..1 */
     useRealValue?: boolean;
 
-    /** Math expression evaluated across bands, e.g. '(b4 - b3) / (b4 + b3)' */
+    /** Math expression evaluated across bands, e.g. '(b4 - b3) / (b4 + b3)'. Runs as JavaScript, do not pass user input. */
     expression?: string;
 }
 

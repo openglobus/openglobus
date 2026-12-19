@@ -41,5 +41,6 @@ export type {
     GetHeightsFunc,
     IProceduralTerrainCommon,
     IProceduralTerrainParams,
+    ProceduralHeights,
     IGeoTiffTerrainParams
 };

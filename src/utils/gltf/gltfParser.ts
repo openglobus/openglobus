@@ -418,7 +418,7 @@ export class Gltf {
     }
 
     private _buildPrimitive(meshData: GltfMesh, primitiveData: GltfPrimitive, index: string): Primitive {
-        let primitive: Primitive | null = null;
+        let primitive: Primitive;
         const material = this._materials[primitiveData.material ?? 0];
         const materialName = material?.name ?? "material";
         const texcoord = material?.baseColorTexture?.texCoord
@@ -494,7 +494,8 @@ export class Gltf {
             };
         } else {
             const texcoordAccessorKey = texcoord ? primitiveData.attributes[texcoord] : undefined;
-            const texcoordAccessor = texcoordAccessorKey ? this.gltf.gltf.accessors[texcoordAccessorKey] : undefined;
+            const texcoordAccessor =
+                texcoordAccessorKey !== undefined ? this.gltf.gltf.accessors[texcoordAccessorKey] : undefined;
             primitive = {
                 name: `${meshData.name}/${materialName}/${index}`,
                 indices:
@@ -510,9 +511,6 @@ export class Gltf {
                         : undefined,
                 texCoords: texcoordAccessor ? Gltf._access(texcoordAccessor, this.gltf) : undefined
             };
-        }
-        if (primitive === null) {
-            throw new Error("Unable to build primitive");
         }
         primitive.object3d = Gltf._toObject3d(primitive);
         return primitive;

@@ -212,7 +212,7 @@ class ImageCanvas {
      */
     public openImage() {
         let img = this.getImage();
-        let dataUrl = img.src;
+        let dataUrl = this._canvas.toDataURL("image/png");
 
         let windowContent = "<!DOCTYPE html>";
         windowContent += "<html>";
