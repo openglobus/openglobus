@@ -1996,7 +1996,6 @@ export class Planet extends Scene {
         transparentSurface: boolean = false
     ) => {
         let isFirstPass = sliceIndex === 0;
-        let isEq = this.terrain!.equalizeVertices;
 
         for (let j = 0, len = currentNode._fadingNodes.length; j < len; j++) {
             let f = currentNode._fadingNodes[j].segment;
@@ -2009,7 +2008,6 @@ export class Planet extends Scene {
                 // blink over the current LOD. Draw fading terrain inline before current LOD.
                 if (transparentSurface) {
                     if (isFirstPass) {
-                        isEq && f.equalize();
                         f.readyToEngage && f.engage();
                         f.updateRTCEyePosition(camera);
                         f.screenRendering(sh, sl, sliceIndex, undefined, false, forcedOpacity);
@@ -2028,7 +2026,6 @@ export class Planet extends Scene {
                     outTransparentSegments!.push(f);
                 } else {
                     if (isFirstPass) {
-                        isEq && f.equalize();
                         f.readyToEngage && f.engage();
                         f.updateRTCEyePosition(camera);
                         f.screenRendering(sh, sl, sliceIndex, undefined, false, forcedOpacity);
@@ -2172,7 +2169,6 @@ export class Planet extends Scene {
 
         let nodes = new Map<number, boolean>();
 
-        let isEq = this.terrain!.equalizeVertices;
         let i = renderedNodes.length;
         const transparentSurface = this.renderer!.frameOpacity < 1.0;
 
@@ -2208,7 +2204,6 @@ export class Planet extends Scene {
             if (s._transitionOpacity < 1) {
                 quadTreeStrategy._transparentSegments.push(s);
             } else {
-                isEq && s.equalize();
                 s.readyToEngage && s.engage();
                 s.updateRTCEyePosition(cam);
                 s.screenRendering(sh, sl[0], 0);

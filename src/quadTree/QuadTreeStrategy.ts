@@ -647,6 +647,7 @@ export class QuadTreeStrategy {
             }
 
             this._linkOpaqueNodes(opaqueNodes);
+            this._equalizeOpaqueNodes(opaqueNodes);
 
             this._collectViewCamerasRenderNodes(cam);
         }
@@ -695,6 +696,21 @@ export class QuadTreeStrategy {
 
         this._cornersChanged = changed;
         this._cornerMoved = false;
+    }
+
+    /**
+     * Joins the edges of the opaque nodes with their neighbors, once a frame and before any pass, so that the depth
+     * cameras and the screen draw the same surface.
+     * @protected
+     */
+    protected _equalizeOpaqueNodes(opaqueNodes: Node[]) {
+        const terrain = this.planet.terrain;
+
+        if (terrain && terrain.equalizeVertices) {
+            for (let i = opaqueNodes.length - 1; i >= 0; i--) {
+                opaqueNodes[i].segment.equalize();
+            }
+        }
     }
 
     public preRender() {

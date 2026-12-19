@@ -614,25 +614,11 @@ class Node {
     /**
      * Returns true if the node is drawn this frame as a fading node of a level of detail change:
      * a parent fading out after zooming in, or a child fading out after zooming out.
-     * Unlike isFading(), it also covers the fading children, whose state is NOTRENDERING.
      * @public
      * @returns {boolean} -
      */
     public isInFadingTransition(): boolean {
         return this.quadTreeStrategy._fadingNodes.has(this.__id);
-    }
-
-    public isFading(): boolean {
-        let n = this.nodes;
-        return (
-            this.state === WALKTHROUGH &&
-            this.segment._transitionOpacity > 0.0 &&
-            n.length === 4 &&
-            n[0].state === RENDERING &&
-            n[1].state === RENDERING &&
-            n[2].state === RENDERING &&
-            n[3].state === RENDERING
-        );
     }
 
     public _collectFadingNodes() {
@@ -655,19 +641,6 @@ class Node {
             if (this.parentNode) {
                 // Parent was visible the last frame, make the parent fading
                 if (this.parentNode.prevState === RENDERING) {
-                    let pn: Node | null = this.parentNode.parentNode;
-                    while (pn) {
-                        if (pn.isFading()) {
-                            for (let i = 0; i < pn.nodes.length; i++) {
-                                pn.nodes[i].segment._transitionOpacity = 1.0;
-                                pn.nodes[i]._fadingNodes = [];
-                            }
-                            pn.segment._transitionOpacity = 0.0;
-                            break;
-                        }
-                        pn = pn.parentNode;
-                    }
-
                     // not sure that it's necessary here
                     this.parentNode.whileTerrainLoading();
 

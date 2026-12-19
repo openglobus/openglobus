@@ -851,7 +851,6 @@ export class DepthCamera {
             gl.disable(gl.CULL_FACE);
         }
 
-        //const isEq = planet.terrain!.equalizeVertices;
         const baseLayerSlice = planet.visibleTileLayers.length ? [planet.visibleTileLayers[0]] : undefined;
         const rn = planet.quadTreeStrategy.getViewCameraRenderedNodes(this._handlerIndex, camera.getCurrentFrustum());
 
@@ -859,7 +858,6 @@ export class DepthCamera {
         while (i--) {
             const s = rn[i].segment;
             if (!s || !s.node) continue;
-            //isEq && s.equalize();
             s.readyToEngage && s.engage();
             s.ensureIndexBuffer();
             s.updateRTCEyePosition(camera);
