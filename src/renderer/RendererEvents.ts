@@ -1109,7 +1109,8 @@ const RENDERER_EVENTS: RendererEventsType = [
     "gbufferpass",
 
     /**
-     * Triggered after the view depths of the frame are read, they are read only while the event has handlers.
+     * Triggered when the view depths of a frame are read, a few frames after it. They are read only while the event
+     * has handlers.
      * @event depthrange
      */
     "depthrange",

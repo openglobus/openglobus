@@ -1,9 +1,11 @@
+import { MAX_SHADOW_MAPS } from "../../renderer/shadows/ShadowManager";
 import { Checkbox } from "../../ui/Checkbox";
 import { Input } from "../../ui/Input";
 import { View } from "../../ui/View";
 import type { PlanetCascadeShadowMap } from "./PlanetCascadeShadowMap";
 
 const SIZES = [512, 1024, 2048, 4096];
+const DEPTH_TILE_COUNTS = [8, 16, 24, 32, 48];
 
 const TEMPLATE = `<div class="og-cascade-shadow">
     <div class="og-cascade-shadow__options"></div>
@@ -35,6 +37,7 @@ export class PlanetCascadeShadowMapView extends View<PlanetCascadeShadowMap> {
 
         let control = this.model;
         let fit = control.fit;
+        let depthRange = control.renderer!.depthRange;
 
         this._activeCheckbox = this._addCheckbox("Enabled", control.isActive(), (v) =>
             v ? control.activate() : control.deactivate()
@@ -45,11 +48,15 @@ export class PlanetCascadeShadowMapView extends View<PlanetCascadeShadowMap> {
         this._addCheckbox("View-aligned maps", fit.viewAlignedLightUp, (v) => (fit.viewAlignedLightUp = v));
         this._addSelect(
             "Max footprint cascades",
-            Array.from({ length: control.footprintCascadeCount }, (_, i) => i + 1),
+            Array.from({ length: MAX_SHADOW_MAPS }, (_, i) => i + 1),
             control.maxFootprintCascades,
             (v) => (control.maxFootprintCascades = v)
         );
         this._addSelect("Map size", SIZES, control.size, (v) => control.setSize(v));
+        this._addSelect("Depth tiles", DEPTH_TILE_COUNTS, depthRange.tileCount, (v) => {
+            depthRange.tileCount = v;
+            control.renderer!.requestRedraw();
+        });
         this._addNumber("Min texels per pixel", fit.minTexelsPerPixel, 0.05, (v) => (fit.minTexelsPerPixel = v));
         this._addNumber("Min texel size, m", fit.minTexelSize, 0.01, (v) => (fit.minTexelSize = v));
         this._addNumber("Bias offset, m", fit.depthBiasOffset, 1, (v) => (fit.depthBiasOffset = v));

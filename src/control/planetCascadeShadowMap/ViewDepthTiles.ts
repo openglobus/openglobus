@@ -30,8 +30,10 @@ export interface ILightSpaceBounds {
 }
 
 /**
- * What the camera sees, terrain and objects alike, as screen tiles with the nearest and farthest view depth in each,
- * read by the renderer in the last frame. Boxes the part of it between two view depths along the light axes.
+ * What the camera sees, terrain and objects alike, as screen tiles with the nearest
+ * and farthest view depth in each, read by the renderer a few frames ago.
+ * Boxes the part of it between two view depths along the light axes.
+ * @class
  */
 export class ViewDepthTiles {
     public camera: PlanetCamera | null;
@@ -76,7 +78,7 @@ export class ViewDepthTiles {
     }
 
     /**
-     * Takes the tiles of the last frame for the view of the camera.
+     * Takes the last read tiles for the view of the camera.
      *
      * @param {PlanetCamera} camera - Main camera.
      * @param {Vec3} forward - Light direction.
@@ -120,6 +122,8 @@ export class ViewDepthTiles {
      * @public
      */
     public getBounds(nearDepth: number, farDepth: number): boolean {
+        let nears = this._near;
+        let fars = this._far;
         let rays = this._rays;
         let minX = Infinity;
         let maxX = -Infinity;
@@ -129,9 +133,9 @@ export class ViewDepthTiles {
         let maxZ = -Infinity;
         let nearest = Infinity;
 
-        for (let i = 0, r = 0; i < this._near.length; i++, r += 6) {
-            let near = Math.max(this._near[i], nearDepth);
-            let far = Math.min(this._far[i], farDepth);
+        for (let i = 0, r = 0; i < nears.length; i++, r += 6) {
+            let near = nears[i] > nearDepth ? nears[i] : nearDepth;
+            let far = fars[i] < farDepth ? fars[i] : farDepth;
 
             if (near > far) {
                 continue;
@@ -144,13 +148,19 @@ export class ViewDepthTiles {
             let z0 = rays[r + 2] + rays[r + 5] * near;
             let z1 = rays[r + 2] + rays[r + 5] * far;
 
-            nearest = Math.min(nearest, near);
-            minX = Math.min(minX, x0, x1);
-            maxX = Math.max(maxX, x0, x1);
-            minY = Math.min(minY, y0, y1);
-            maxY = Math.max(maxY, y0, y1);
-            minZ = Math.min(minZ, z0, z1);
-            maxZ = Math.max(maxZ, z0, z1);
+            if (near < nearest) nearest = near;
+            if (x0 < minX) minX = x0;
+            if (x1 < minX) minX = x1;
+            if (x0 > maxX) maxX = x0;
+            if (x1 > maxX) maxX = x1;
+            if (y0 < minY) minY = y0;
+            if (y1 < minY) minY = y1;
+            if (y0 > maxY) maxY = y0;
+            if (y1 > maxY) maxY = y1;
+            if (z0 < minZ) minZ = z0;
+            if (z1 < minZ) minZ = z1;
+            if (z0 > maxZ) maxZ = z0;
+            if (z1 > maxZ) maxZ = z1;
         }
 
         let bounds = this.bounds;

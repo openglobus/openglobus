@@ -36,6 +36,11 @@ const MIN_SLICE_DEPTH = 1.0;
 /** Share of the texels per pixel of its thinnest slice a slice keeps, when even that falls below minTexelsPerPixel. */
 const NEAR_QUALITY_SHARE = 0.8;
 
+interface ISliceMeasure {
+    texelSize: number;
+    texelsPerPixel: number;
+}
+
 export interface IShadowCascadeFitParams extends IShadowCameraFitParams {
     minTexelsPerPixel?: number;
     minTexelSize?: number;
@@ -74,6 +79,12 @@ export class ShadowCascadeFit {
     protected _far: number;
     protected _texelSize: number;
 
+    /**
+     * Slices measured in this frame, by near and far depth:
+     * the quality search comes back to the same ones.
+     */
+    protected _measures: Map<number, Map<number, ISliceMeasure>>;
+
     constructor(params: IShadowCascadeFitParams = {}) {
         this.minTexelsPerPixel = params.minTexelsPerPixel ?? 0.75;
         this.minTexelSize = params.minTexelSize ?? 0.1;
@@ -95,6 +106,7 @@ export class ShadowCascadeFit {
         this._near = 0.0;
         this._far = 0.0;
         this._texelSize = 0.0;
+        this._measures = new Map();
     }
 
     public get isOutdated(): boolean {
@@ -123,6 +135,7 @@ export class ShadowCascadeFit {
             this._resolution = shadowMaps[0].depthCamera.width;
             this._near = Math.max(this._tiles.near, MIN_SLICE_DEPTH);
             this._far = Math.max(this._tiles.far, this._near * MIN_SLICE_RATIO);
+            this._measures.clear();
             this.texelsPerPixel = this._split(maxCount);
             this.cascadeCount = this.depths.length - 1;
         }
@@ -182,7 +195,9 @@ export class ShadowCascadeFit {
     /**
      * Slices the view from the nearest terrain on into at most maxCount slices, slice i as deep as keeps
      * minTexelsPerPixel times scale times falloff to the power of i, or most of the texels per pixel of its thinnest
-     * part when even that falls below, or minTexelSize. Returns the lowest texels per pixel of the slices, or -1 when
+     * part when even that falls below, or minTexelSize.
+     *
+     * Returns the lowest texels per pixel of the slices, or -1 when
      * they do not reach the farthest terrain.
      */
     protected _splitWithQuality(scale: number, falloff: number, maxCount: number, outDepths: number[]): number {
@@ -248,11 +263,32 @@ export class ShadowCascadeFit {
     }
 
     protected _getTexelsPerPixel(nearDepth: number, farDepth: number): number {
+        let measures = this._measures.get(nearDepth);
+
+        if (!measures) {
+            measures = new Map();
+            this._measures.set(nearDepth, measures);
+        }
+
+        let measure = measures.get(farDepth);
+
+        if (!measure) {
+            measure = this._measureSlice(nearDepth, farDepth);
+            measures.set(farDepth, measure);
+        }
+
+        this._texelSize = measure.texelSize;
+
+        return measure.texelsPerPixel;
+    }
+
+    protected _measureSlice(nearDepth: number, farDepth: number): ISliceMeasure {
         let texelSize = this.fits[0].getTexelSize(this._tiles, this._resolution, nearDepth, farDepth);
 
-        this._texelSize = texelSize;
-
-        return texelSize > 0.0 ? this._getPixelSize(this._tiles.nearestDepth) / texelSize : Infinity;
+        return {
+            texelSize,
+            texelsPerPixel: texelSize > 0.0 ? this._getPixelSize(this._tiles.nearestDepth) / texelSize : Infinity
+        };
     }
 
     protected _getPixelSize(depth: number): number {

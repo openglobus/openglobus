@@ -12,7 +12,8 @@ function createPlanet() {
         requestRedraw: () => {},
         getUIContainer: () => container,
         topLeftContainer: () => buttons,
-        shadows: { add: () => 0, remove: () => {}, setSize: () => {} }
+        shadows: { add: () => 0, remove: () => {}, setSize: () => {} },
+        depthRange: { tileCount: 24 }
     };
     return { planet: { renderer }, renderer, container, buttons };
 }
@@ -40,7 +41,7 @@ function open(buttons) {
 }
 
 test("edits the settings of the shadow control of the renderer", () => {
-    const { planet, container, buttons } = createPlanet();
+    const { planet, renderer, container, buttons } = createPlanet();
     const shadows = addControl(planet, new PlanetCascadeShadowMap({ size: 16, minTexelsPerPixel: 0.5 }));
     addControl(planet, new PlanetCascadeShadowMapConfig());
 
@@ -54,7 +55,7 @@ test("edits the settings of the shadow control of the renderer", () => {
     expect(shadows.fit.minTexelsPerPixel).toBe(0.9);
 
     const cascades = field(container, "Max footprint cascades");
-    expect([...cascades.options].map((option) => option.value)).toEqual(["1", "2", "3", "4"]);
+    expect([...cascades.options].map((option) => option.value)).toEqual(["1", "2", "3", "4", "5", "6"]);
     expect(cascades.value).toBe("4");
     change(cascades, "2");
     expect(shadows.maxFootprintCascades).toBe(2);
@@ -63,6 +64,11 @@ test("edits the settings of the shadow control of the renderer", () => {
     expect([...size.options].map((option) => option.value)).toEqual(["512", "1024", "2048", "4096"]);
     change(size, "512");
     expect(shadows.size).toBe(512);
+
+    const depthTiles = field(container, "Depth tiles");
+    expect(depthTiles.value).toBe("24");
+    change(depthTiles, "48");
+    expect(renderer.depthRange.tileCount).toBe(48);
 });
 
 test("turns the shadow control on and off, and follows it", () => {

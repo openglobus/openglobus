@@ -152,7 +152,7 @@ export class ShadowCameraFit {
     }
 
     /**
-     * Takes what the camera saw in the last frame, for fit() and getTexelSize().
+     * Takes what the camera saw when the depths were last read, for fit() and getTexelSize().
      *
      * @returns {boolean} - False when nothing was seen.
      */

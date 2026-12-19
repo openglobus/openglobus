@@ -66,3 +66,27 @@ test("setSize resizes the shadow maps, and the ones made later", () => {
     expect(renderer.shadows.setSize).toHaveBeenCalledTimes(1);
     expect(added[0].depthCamera.width).toBe(64);
 });
+
+test("the shadow maps over the default are made once they are asked for", () => {
+    const { planet, added } = createPlanet();
+    const control = addControl(planet, { size: 16 });
+
+    expect(control.maxFootprintCascades).toBe(4);
+    expect(added.length).toBe(4);
+
+    control.maxFootprintCascades = 6;
+    expect(added.length).toBe(6);
+    expect(added).toEqual(control.shadowMaps);
+
+    control.maxFootprintCascades = 2;
+    control.maxFootprintCascades = 9;
+    expect(control.maxFootprintCascades).toBe(6);
+    expect(added.length).toBe(6);
+
+    control.deactivate();
+    control.maxFootprintCascades = 5;
+    expect(added.length).toBe(0);
+
+    control.activate();
+    expect(added.length).toBe(5);
+});

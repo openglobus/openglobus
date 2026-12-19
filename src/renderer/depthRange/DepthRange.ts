@@ -1,12 +1,12 @@
 import { MAX32 } from "../../math";
 import { Vec3 } from "../../math/Vec3";
-import { depthRange, DEPTH_RANGE_MAX_FRUSTUMS, DEPTH_RANGE_TILES } from "../../shaders/depthRange";
+import { depthRange, DEPTH_RANGE_MAX_FRUSTUMS } from "../../shaders/depthRange";
 import { Framebuffer } from "../../webgl/Framebuffer";
 import type { Renderer } from "../Renderer";
 
 /**
  * Nearest and farthest view depth, along the camera forward, of the drawn geometry in each screen tile.
- * Read at the end of a frame while the renderer "depthrange" event has handlers.
+ * Read while the renderer "depthrange" event has handlers, the depths of a frame come a few frames later.
  * @class
  *
  * @example
@@ -20,6 +20,9 @@ import type { Renderer } from "../Renderer";
 export class DepthRange {
     /** Geometry farther from the camera is left out. */
     public maxDistance: number;
+
+    /** Tiles along the longer side of the screen. */
+    public tileCount: number;
 
     /** Camera position and direction of the frame the depths were read in. */
     public readonly eye: Vec3;
@@ -40,6 +43,7 @@ export class DepthRange {
 
     constructor(renderer: Renderer) {
         this.maxDistance = MAX32;
+        this.tileCount = 24;
         this.eye = new Vec3();
         this.forward = new Vec3();
         this.up = new Vec3();
@@ -58,11 +62,8 @@ export class DepthRange {
     }
 
     public frame() {
-        let events = this._renderer.events;
-
-        if (events.depthrange!.handlers.length > 0) {
+        if (this._renderer.events.depthrange!.handlers.length > 0 && !this._isReading()) {
             this._read();
-            events.dispatch(events.depthrange, this);
         }
     }
 
@@ -90,6 +91,18 @@ export class DepthRange {
         this._deleteFramebuffers();
     }
 
+    protected _isReading(): boolean {
+        let framebuffers = this._framebuffers;
+
+        return framebuffers.length > 0 && framebuffers[framebuffers.length - 1].isReadingPixelBuffers;
+    }
+
+    protected _getTileSize(): number {
+        let { width, height } = this._renderer.depthFramebuffer!;
+
+        return Math.ceil(Math.max(width, height) / this.tileCount);
+    }
+
     /** Folds the depth buffer down to the screen tiles and reads them back. */
     protected _read() {
         const r = this._renderer,
@@ -100,7 +113,9 @@ export class DepthRange {
             camera = r.activeCamera,
             frustums = camera.frustums;
 
-        this._ensureFramebuffers(d.width, d.height);
+        let tileSize = this._getTileSize();
+
+        this._ensureFramebuffers(Math.ceil(d.width / tileSize), d.height, Math.ceil(d.height / tileSize));
 
         let frustumCount = Math.min(frustums.length, DEPTH_RANGE_MAX_FRUSTUMS);
 
@@ -128,7 +143,7 @@ export class DepthRange {
         gl.uniform1i(p.uniforms.depthTexture, 1);
 
         gl.uniform1i(p.uniforms.sourceTexture, 2);
-        gl.uniform1i(p.uniforms.tileSize, this.tileSize);
+        gl.uniform1i(p.uniforms.tileSize, tileSize);
         gl.uniform1f(p.uniforms.maxDistance, this.maxDistance);
 
         let sourceWidth = d.width;
@@ -157,19 +172,31 @@ export class DepthRange {
 
         gl.enable(gl.BLEND);
 
-        framebuffers[framebuffers.length - 1].readAllPixels(this.tiles);
-        this.eye.copy(camera.eye);
-        this.forward.copy(camera.getForward());
-        this.up.copy(camera.getUp());
+        let eye = camera.eye.clone();
+        let forward = camera.getForward().clone();
+        let up = camera.getUp().clone();
+
+        framebuffers[framebuffers.length - 1].readPixelBuffersAsync((fb) => {
+            if (!this._framebuffers.includes(fb)) return;
+
+            if (this.tileSize !== this._getTileSize()) {
+                r.requestRedraw();
+            }
+
+            this.columns = fb.width;
+            this.rows = fb.height;
+            this.tileSize = tileSize;
+            this.tiles = fb.getPixelBufferData() as Float32Array;
+            this.eye.copy(eye);
+            this.forward.copy(forward);
+            this.up.copy(up);
+
+            r.events.dispatch(r.events.depthrange, this);
+        });
     }
 
-    protected _ensureFramebuffers(width: number, height: number) {
+    protected _ensureFramebuffers(columns: number, height: number, rows: number) {
         let framebuffers = this._framebuffers;
-        let tileSize = Math.ceil(Math.max(width, height) / DEPTH_RANGE_TILES);
-        let columns = Math.ceil(width / tileSize);
-        let rows = Math.ceil(height / tileSize);
-
-        this.tileSize = tileSize;
 
         if (framebuffers.length && framebuffers[0].height === height && framebuffers[0].width === columns) {
             return;
@@ -177,15 +204,17 @@ export class DepthRange {
 
         this._deleteFramebuffers();
 
-        this.columns = columns;
-        this.rows = rows;
-        this.tiles = new Float32Array(columns * rows * 4);
-
         for (let h of [height, rows]) {
             let fb = new Framebuffer(this._renderer.handler, {
                 width: columns,
                 height: h,
-                targets: [{ internalFormat: "RGBA32F", filter: "NEAREST" }],
+                targets: [
+                    {
+                        internalFormat: "RGBA32F",
+                        filter: "NEAREST",
+                        readAsync: h === rows
+                    }
+                ],
                 useDepth: false
             });
 

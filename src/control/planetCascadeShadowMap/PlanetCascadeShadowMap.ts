@@ -14,6 +14,7 @@
  */
 
 import type { Vector } from "../../layer/Vector";
+import { MAX_SHADOW_MAPS } from "../../renderer/shadows/ShadowManager";
 import { ShadowMap } from "../../renderer/shadows/ShadowMap";
 import { Control, type IControlParams } from "../Control";
 import { ShadowCascadeDebug } from "./ShadowCascadeDebug";
@@ -38,7 +39,8 @@ export interface IPlanetCascadeShadowMapParams extends IControlParams, IShadowCa
  * globus.planet.addControl(new control.PlanetCascadeShadowMap());
  *
  * @param {IPlanetCascadeShadowMapParams} [params] - Control parameters:
- * @param {number} [params.footprintCascadeCount=4] - Number of shadow maps.
+ * @param {number} [params.footprintCascadeCount=4] - How many shadow maps may be used, maxFootprintCascades
+ * changes it later.
  * @param {number} [params.size=2048] - Side of a shadow map, in texels. All the shadow maps of the renderer have to be
  * of one size.
  * @param {Array.<Vector>} [params.excludeLayers] - Vector layers that cast no shadow.
@@ -46,7 +48,6 @@ export interface IPlanetCascadeShadowMapParams extends IControlParams, IShadowCa
  * @param {boolean} [params.showFrustums=false] - Shows the frustums of the shadow cameras.
  */
 export class PlanetCascadeShadowMap extends Control {
-    public readonly footprintCascadeCount: number;
     public readonly fit: ShadowCascadeFit;
     public readonly shadowMaps: ShadowMap[];
 
@@ -63,13 +64,12 @@ export class PlanetCascadeShadowMap extends Control {
             ...params
         });
 
-        this.footprintCascadeCount = params.footprintCascadeCount ?? DEFAULT_FOOTPRINT_CASCADE_COUNT;
         this.fit = new ShadowCascadeFit(params);
         this.shadowMaps = [];
 
         this._size = params.size ?? DEFAULT_SIZE;
         this._excludeLayers = params.excludeLayers || [];
-        this._maxFootprintCascades = this.footprintCascadeCount;
+        this._maxFootprintCascades = params.footprintCascadeCount ?? DEFAULT_FOOTPRINT_CASCADE_COUNT;
         this._showFrustums = params.showFrustums ?? false;
         this._debug = params.debug ? new ShadowCascadeDebug(this.fit) : null;
     }
@@ -90,14 +90,18 @@ export class PlanetCascadeShadowMap extends Control {
         }
     }
 
-    /** How many of the shadow maps may be used. */
+    /** How many shadow maps may be used, 6 at most. */
     public get maxFootprintCascades(): number {
         return this._maxFootprintCascades;
     }
 
     public set maxFootprintCascades(count: number) {
-        this._maxFootprintCascades = Math.min(Math.max(count, 0), this.footprintCascadeCount);
-        this.renderer?.requestRedraw();
+        this._maxFootprintCascades = Math.min(Math.max(count, 0), MAX_SHADOW_MAPS);
+
+        if (this.isActive()) {
+            this._createShadowMaps();
+            this.renderer!.requestRedraw();
+        }
     }
 
     public get debug(): boolean {
@@ -146,7 +150,7 @@ export class PlanetCascadeShadowMap extends Control {
     }
 
     protected _createShadowMaps() {
-        for (let i = 0; i < this.footprintCascadeCount; i++) {
+        for (let i = this.shadowMaps.length; i < this._maxFootprintCascades; i++) {
             let shadowMap = new ShadowMap({
                 depthCamera: {
                     enableSegmentSkirts: true,
