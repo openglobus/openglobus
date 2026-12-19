@@ -295,7 +295,7 @@ export class DebugInfo extends Control {
                 {
                     label: "Lon, Lat",
                     frame: () =>
-                        `<div style="width:190px">${p.camera._lonLat.lon.toFixed(7)}, ${p.camera._lonLat.lon.toFixed(7)}</div>`
+                        `<div style="width:190px">${p.camera._lonLat.lon.toFixed(7)}, ${p.camera._lonLat.lat.toFixed(7)}</div>`
                 },
                 {
                     label: "height/alt, m",

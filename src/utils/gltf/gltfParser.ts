@@ -494,7 +494,8 @@ export class Gltf {
             };
         } else {
             const texcoordAccessorKey = texcoord ? primitiveData.attributes[texcoord] : undefined;
-            const texcoordAccessor = texcoordAccessorKey ? this.gltf.gltf.accessors[texcoordAccessorKey] : undefined;
+            const texcoordAccessor =
+                texcoordAccessorKey !== undefined ? this.gltf.gltf.accessors[texcoordAccessorKey] : undefined;
             primitive = {
                 name: `${meshData.name}/${materialName}/${index}`,
                 indices:

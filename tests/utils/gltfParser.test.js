@@ -40,4 +40,25 @@ describe("Gltf", () => {
         expect(srgbToLinear(color.z)).toBeCloseTo(factor[2], 5);
         expect(color.w).toBeCloseTo(factor[3], 5);
     });
+
+    test("keeps the texture coordinates of the accessor 0", () => {
+        const texCoords = new Float32Array([0, 0, 1, 0, 0, 1]);
+        const data = triangle([1, 1, 1, 1]);
+
+        // The texture coordinates go first, the positions after them
+        data.bin.unshift(texCoords.buffer);
+        data.gltf.buffers.unshift({ byteLength: texCoords.byteLength });
+        data.gltf.bufferViews = [
+            { buffer: 0, byteLength: texCoords.byteLength },
+            { buffer: 1, byteLength: data.bin[1].byteLength }
+        ];
+        data.gltf.accessors[0].bufferView = 1;
+        data.gltf.accessors.unshift({ bufferView: 0, componentType: 5126, count: 3, type: "VEC2" });
+        data.gltf.meshes[0].primitives[0].attributes = { TEXCOORD_0: 0, POSITION: 1 };
+
+        const [primitive] = new Gltf(data).meshes[0].primitives;
+
+        expect(Array.from(primitive.texCoords)).toEqual(Array.from(texCoords));
+        expect(Array.from(primitive.vertices)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
+    });
 });
