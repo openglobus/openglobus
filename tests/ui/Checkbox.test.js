@@ -176,8 +176,7 @@ test("setting checked still works on a disabled checkbox", () => {
     expect(fired).toEqual([true]);
 });
 
-test.each([true, false])("the wheel scrolls what is under the checkbox only when disabled=%s", (disabled) => {
-    const { checkbox } = addCheckbox({ disabled });
+function wheelOver(checkbox) {
     const bubbled = [];
     const onWheel = (e) => bubbled.push(e);
     document.body.addEventListener("wheel", onWheel);
@@ -187,6 +186,23 @@ test.each([true, false])("the wheel scrolls what is under the checkbox only when
 
     document.body.removeEventListener("wheel", onWheel);
 
-    expect(e.defaultPrevented).toBe(!disabled);
-    expect(bubbled.length).toBe(disabled ? 1 : 0);
+    return { e, bubbled };
+}
+
+test("a wheel over the checkbox scrolls the page and does not reach a parent listener", () => {
+    const { checkbox } = addCheckbox();
+
+    const { e, bubbled } = wheelOver(checkbox);
+
+    expect(e.defaultPrevented).toBe(false);
+    expect(bubbled.length).toBe(0);
+});
+
+test("a wheel over a disabled checkbox scrolls the page and reaches a parent listener", () => {
+    const { checkbox } = addCheckbox({ disabled: true });
+
+    const { e, bubbled } = wheelOver(checkbox);
+
+    expect(e.defaultPrevented).toBe(false);
+    expect(bubbled.length).toBe(1);
 });

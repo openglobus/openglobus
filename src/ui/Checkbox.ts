@@ -173,7 +173,6 @@ class Checkbox extends View<null> {
         if (this._disabled) return;
         //@ts-ignore
         e = e || window.event;
-        e.preventDefault();
         e.stopPropagation();
     };
 
