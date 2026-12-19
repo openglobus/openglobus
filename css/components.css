@@ -1000,6 +1000,10 @@ TIMELINE
     border-radius: 2px;
 }
 
+.og-slider .og-slider-panel:focus-visible {
+    outline: none;
+}
+
 .og-slider .og-slider-panel .og-slider-progress {
     position: absolute;
     height: 100%;
