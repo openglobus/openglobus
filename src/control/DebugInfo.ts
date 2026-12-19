@@ -171,7 +171,8 @@ export class DebugInfo extends Control {
         this._watch.push(watch);
         let watchEl = document.createElement("div");
         watchEl.classList.add("og-watch-line");
-        watchEl.innerHTML = `<div class="og-watch-label">${watch.label}</div><div class="og-watch-value"></div>`;
+        watchEl.innerHTML = '<div class="og-watch-label"></div><div class="og-watch-value"></div>';
+        watchEl.querySelector<HTMLElement>(".og-watch-label")!.textContent = watch.label;
         watch.valEl = watchEl.querySelector<HTMLElement>(".og-watch-value")!;
         this.el!.appendChild(watchEl);
     }
