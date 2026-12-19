@@ -110,6 +110,7 @@ export interface IGlobeParams {
     frameOpacity?: number;
     shadeMode?: ShadeModeInput;
     reverseDepth?: boolean;
+    disableDepthRangeNear?: boolean;
     idleMode?: boolean;
     extensions?: IExtension[];
     excludeExtensions?: string[] | boolean;
@@ -194,6 +195,7 @@ const PLANET_NAME_PREFIX = "globus_planet_";
  * @param {boolean} [options.transparentBackground=false] - Enables a transparent WebGL canvas background so HTML behind the globe container remains visible.
  * @param {number} [options.frameOpacity=1.0] - Frame opacity applied by renderer transparency flags.
  * @param {boolean} [options.reverseDepth=true] - Enables reverse-Z depth for the planet camera perspective mode.
+ * @param {boolean} [options.disableDepthRangeNear=false] - Sets the near plane by the camera altitude only, not by the nearest drawn geometry.
  * @param {Array.<IExtension>} [options.extensions] - Extensions, they are activated when the globe starts.
  * @param {Array.<string>|boolean} [options.excludeExtensions] - Ids of the useExtension extensions not used
  * by this globe, true for all of them.
@@ -354,7 +356,8 @@ class Globe {
             maxNodesCount: options.maxNodesCount,
             transparentBackground: options.transparentBackground,
             shadeMode: options.shadeMode,
-            reverseDepth: options.reverseDepth
+            reverseDepth: options.reverseDepth,
+            disableDepthRangeNear: options.disableDepthRangeNear
         });
 
         if (options.terrain) {

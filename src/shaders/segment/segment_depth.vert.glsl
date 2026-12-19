@@ -2,6 +2,8 @@
 
 precision highp float;
 
+#include "../common/getDepthNearScale.glsl"
+
 in vec3 aVertexPositionHigh;
 in vec3 aVertexPositionLow;
 
@@ -11,6 +13,8 @@ uniform vec3 cameraPosition;
 uniform vec3 rtcEyePositionHigh;
 uniform vec3 rtcEyePositionLow;
 uniform float height;
+
+flat out float depthNearScale;
 
 void main(void) {
 
@@ -26,4 +30,7 @@ void main(void) {
     lowDiff += nh;
 
     gl_Position = m * vec4(highDiff * step(1.0, length(highDiff)) + lowDiff, 1.0);
+
+    depthNearScale = getDepthNearScale(projectionMatrix);
+    gl_Position.z += projectionMatrix[3][2] * (depthNearScale - 1.0);
 }

@@ -216,6 +216,13 @@ class Renderer {
     public activeCamera: Camera;
 
     /**
+     * Point the coordinates of the entities are taken from on the GPU, set with setRelativeCenter().
+     * @public
+     * @type {Vec3}
+     */
+    public readonly relativeCenter: Vec3;
+
+    /**
      * Renderer events. Represents interface for setting events like mousemove, predraw, keypress etc.
      * @public
      * @type {RendererEvents}
@@ -410,6 +417,8 @@ class Renderer {
         this._scenesArr = [];
 
         this.scenes = {};
+
+        this.relativeCenter = new Vec3();
 
         this.activeCamera = new Camera({
             width: this.handler.canvas?.width,
@@ -712,8 +721,9 @@ class Renderer {
         }
     }
 
-    public setRelativeCenter(c?: Vec3) {
-        this.events.dispatch(this.events.changerelativecenter, c || this.activeCamera.eye);
+    public setRelativeCenter(c: Vec3 = this.activeCamera.eye) {
+        this.relativeCenter.copy(c);
+        this.events.dispatch(this.events.changerelativecenter, c);
         this.requestRedraw();
     }
 

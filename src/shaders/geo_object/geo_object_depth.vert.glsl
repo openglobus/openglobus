@@ -2,6 +2,7 @@
 precision highp float;
 
 #include "../common/qrot.glsl"
+#include "../common/getDepthNearScale.glsl"
 
 in vec3 aVertexPosition;
 in vec3 aRTCPositionHigh;
@@ -18,6 +19,8 @@ uniform vec4 uScaleByDistance;
 uniform float uFocusDistance;
 uniform mat4 projectionMatrix;
 uniform mat4 viewMatrix;
+
+flat out float depthNearScale;
 
 void main(void) {
 
@@ -48,4 +51,7 @@ void main(void) {
 
     vec4 viewPos = viewMatrixRTE * vec4(highDiff + lowDiff + vert, 1.0);
     gl_Position = projectionMatrix * viewPos;
+
+    depthNearScale = getDepthNearScale(projectionMatrix);
+    gl_Position.z += projectionMatrix[3][2] * (depthNearScale - 1.0);
 }

@@ -837,6 +837,7 @@ class EntityCollection {
             this.stripHandler.bindScene(scene);
 
             scene.renderer.events.on("changerelativecenter", this._onChangeRelativeCenter);
+            this._onChangeRelativeCenter(scene.renderer.relativeCenter);
 
             this.updateBillboardsTextureAtlas();
             this.updateLabelsFontAtlas();

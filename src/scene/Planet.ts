@@ -44,6 +44,7 @@ import { Quat } from "../math/Quat";
 import { QuadTreeStrategy } from "../quadTree/QuadTreeStrategy";
 import { Ray } from "../math/Ray";
 import { AltitudeNearPlaneStrategy, type INearPlaneStrategy } from "./AltitudeNearPlaneStrategy";
+import { DepthRangeNearStrategy } from "./DepthRangeNearStrategy";
 import { Scene } from "./Scene";
 import { SimpleSkyBackground } from "../control/SimpleSkyBackground";
 import { Sun } from "../control/Sun";
@@ -93,6 +94,7 @@ export interface IPlanetParams {
     maxNodesCount?: number;
     transparentBackground?: boolean;
     nearPlaneStrategy?: INearPlaneStrategy;
+    disableDepthRangeNear?: boolean;
     shadeMode?: ShadeModeInput;
     reverseDepth?: boolean;
 }
@@ -182,6 +184,7 @@ type IndexBufferCacheData = { buffer: WebGLBufferExt | null };
  * @param {number} [options.vectorTileSize] - Vector tile texture size for vector layer baking.
  * @param {boolean} [options.transparentBackground=false] - Enables transparent renderer background.
  * @param {INearPlaneStrategy} [options.nearPlaneStrategy] - Near-plane strategy implementation.
+ * @param {boolean} [options.disableDepthRangeNear=false] - Sets the near plane by the camera altitude only, not by the nearest drawn geometry.
  * @param {number|string} [options.shadeMode=0.5] - Terrain shading mode: `0|none|unlit`, `0.5|phong`, `1|pbr`.
  * @param {boolean} [options.reverseDepth=true] - Enables reverse-Z depth for the default planet camera in perspective mode.
  *
@@ -487,7 +490,10 @@ export class Planet extends Scene {
             maxAltitude,
             reverseDepth: options.reverseDepth
         });
-        this.nearPlaneStrategy = options.nearPlaneStrategy ?? new AltitudeNearPlaneStrategy();
+
+        this.nearPlaneStrategy =
+            options.nearPlaneStrategy ??
+            (options.disableDepthRangeNear ? new AltitudeNearPlaneStrategy() : new DepthRangeNearStrategy());
 
         this.emptyTexture = null;
         this.transparentTexture = null;

@@ -6,7 +6,8 @@ import type { Renderer } from "../Renderer";
 
 /**
  * Nearest and farthest view depth, along the camera forward, of the drawn geometry in each screen tile.
- * Read while the renderer "depthrange" event has handlers, the depths of a frame come a few frames later.
+ * Read while the renderer "depthrange" event has handlers, or in the frames where requestRead() is called.
+ * The depths of a frame come a few frames later.
  * @class
  *
  * @example
@@ -40,6 +41,8 @@ export class DepthRange {
     protected _renderer: Renderer;
     protected _framebuffers: Framebuffer[];
     protected _inverseProjections: Float32Array;
+    protected _isReadRequested: boolean;
+    protected _nearest: number;
 
     constructor(renderer: Renderer) {
         this.maxDistance = MAX32;
@@ -54,6 +57,8 @@ export class DepthRange {
 
         this._renderer = renderer;
         this._framebuffers = [];
+        this._isReadRequested = false;
+        this._nearest = Infinity;
         this._inverseProjections = new Float32Array(DEPTH_RANGE_MAX_FRUSTUMS * 16);
     }
 
@@ -61,10 +66,19 @@ export class DepthRange {
         this._renderer.handler.addProgram(depthRange());
     }
 
+    /** Reads the depths of the current frame, even if nobody listens to the "depthrange" event. */
+    public requestRead() {
+        this._isReadRequested = true;
+    }
+
     public frame() {
-        if (this._renderer.events.depthrange!.handlers.length > 0 && !this._isReading()) {
+        let isActive = this._isReadRequested || this._renderer.events.depthrange!.handlers.length > 0;
+
+        if (isActive && !this._isReading()) {
             this._read();
         }
+
+        this._isReadRequested = false;
     }
 
     /**
@@ -179,9 +193,7 @@ export class DepthRange {
         framebuffers[framebuffers.length - 1].readPixelBuffersAsync((fb) => {
             if (!this._framebuffers.includes(fb)) return;
 
-            if (this.tileSize !== this._getTileSize()) {
-                r.requestRedraw();
-            }
+            let isGridOutdated = this.tileSize !== this._getTileSize();
 
             this.columns = fb.width;
             this.rows = fb.height;
@@ -190,6 +202,15 @@ export class DepthRange {
             this.eye.copy(eye);
             this.forward.copy(forward);
             this.up.copy(up);
+
+            let range = [0.0, 0.0];
+            this.getRange(range);
+
+            if (isGridOutdated || range[0] !== this._nearest) {
+                r.requestRedraw();
+            }
+
+            this._nearest = range[0];
 
             r.events.dispatch(r.events.depthrange, this);
         });

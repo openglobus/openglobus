@@ -68,6 +68,18 @@ test("the depths are read while anyone listens", () => {
     expect(framebuffer.readPixelBuffersAsync).toHaveBeenCalledTimes(1);
 });
 
+test("a read is made without listeners when asked for, once", () => {
+    const { depthRange, framebuffer } = createDepthRange();
+
+    depthRange.requestRead();
+    depthRange.frame();
+    framebuffer.finish();
+    expect(depthRange.tiles).toBe(TILES);
+
+    depthRange.frame();
+    expect(framebuffer.readPixelBuffersAsync).toHaveBeenCalledTimes(1);
+});
+
 test("a frame drawn while a read is on its way is skipped", () => {
     const { renderer, depthRange, framebuffer } = createDepthRange();
     renderer.events.on("depthrange", () => {});
@@ -157,6 +169,26 @@ test("a tile count changed while a read is on its way asks for another frame", (
 
     depthRange.frame();
     expect(read()).toBe(0);
+});
+
+test("a new nearest depth asks for another frame, the same one does not", () => {
+    const { renderer, depthRange, framebuffer } = createDepthRange();
+    renderer.events.on("depthrange", () => {});
+    depthRange.tileSize = depthRange._getTileSize();
+    const pixels = new Float32Array([0, 20, 0, 0]);
+    framebuffer.getPixelBufferData = () => pixels;
+    const read = (nearest) => {
+        renderer.requestRedraw.mockClear();
+        depthRange.frame();
+        pixels[0] = nearest;
+        framebuffer.finish();
+        return renderer.requestRedraw.mock.calls.length;
+    };
+
+    expect(read(5)).toBe(1);
+    expect(read(5)).toBe(0);
+    expect(read(4)).toBe(1);
+    expect(read(4)).toBe(0);
 });
 
 test("getRange takes all the tiles but the empty ones", () => {
