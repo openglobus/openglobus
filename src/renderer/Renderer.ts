@@ -1503,12 +1503,10 @@ class Renderer {
 
             this.enableBlendDefault();
 
-            let i = ec.length;
-
             //
             // labels pass
             //
-            i = ec.length;
+            let i = ec.length;
             while (i--) {
                 ec[i]._fadingOpacity && ec[i].labelHandler.drawForward();
             }

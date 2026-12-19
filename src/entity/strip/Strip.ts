@@ -633,8 +633,7 @@ class Strip {
                     let p0 = this._path[index - 1][0],
                         p1 = this._path[index - 1][1];
 
-                    let prev = this._verticesHigh.length / 3 - vSize,
-                        ind = prev;
+                    let prev = this._verticesHigh.length / 3 - vSize;
 
                     let d = Math.abs(p0.sub(p1).normal().dot(p2.sub(p0).normal()));
 
@@ -654,7 +653,7 @@ class Strip {
                                 p = p23;
                             }
 
-                            ind = prev + i * gs1 + j;
+                            let ind = prev + i * gs1 + j;
 
                             this._toTwoFloats(p);
 
@@ -713,8 +712,7 @@ class Strip {
                         p5 = this._path[index + 1][1];
 
                     let next = index * vSize,
-                        prev = (index - 1) * vSize,
-                        ind = prev;
+                        prev = (index - 1) * vSize;
 
                     for (let i = 0; i < gs1; i++) {
                         let di = i / gs;
@@ -733,7 +731,7 @@ class Strip {
 
                             let ij = i * gs1 + j;
 
-                            ind = prev + ij;
+                            let ind = prev + ij;
 
                             this._toTwoFloats(p);
 

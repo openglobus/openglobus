@@ -483,7 +483,6 @@ export class QuadTreeStrategy {
     }
 
     protected _clearRenderNodesInFrustum() {
-        1;
         for (let i = 0, len = this._renderedNodesInFrustum.length; i < len; i++) {
             this._renderedNodesInFrustum[i].length = 0;
             this._renderedNodesInFrustum[i] = [];

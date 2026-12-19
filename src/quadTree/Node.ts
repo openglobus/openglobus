@@ -991,7 +991,7 @@ class Node {
                 ve = new Vec3(bigOne[3] - bigOne[9], bigOne[4] - bigOne[10], bigOne[5] - bigOne[11]),
                 vs = new Vec3(bigOne[6] - bigOne[9], bigOne[7] - bigOne[10], bigOne[8] - bigOne[11]);
 
-            let coords = new Vec3();
+            let coords: Vec3;
 
             renderVertices = new Float64Array(3 * _vertOrder.length);
             renderVerticesHigh = new Float32Array(3 * _vertOrder.length);
