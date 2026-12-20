@@ -1,0 +1,298 @@
+<!--
+    Style editor of the vector tile layer: the line and label rules of the presets, their colors, widths,
+    sizes and the like, changed and seen at once on the globe. What is changed is kept in the browser,
+    and shown as JSON by the rule id.
+
+    Build the engine and the extension first, then serve the repository root:
+        npm run build            (or npm run dev)
+        cd extensions/mvt && npm install && npm run build
+        npm run serve            (in the repository root)
+    and open http://localhost:3000/extensions/mvt/styleEditor.html
+
+    Url parameters: ?lon=&lat=&zoom= start view, ?atmosphere=0, ?terrain=0.
+-->
+<html>
+    <head>
+        <title>OpenGlobus - Vector tiles style editor</title>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="stylesheet" href="../../css/og.css" type="text/css" />
+        <style>
+            body {
+                padding: 0;
+                margin: 0;
+            }
+
+            #panel {
+                position: absolute;
+                top: 10px;
+                left: 10px;
+                z-index: 10;
+                padding: 10px 12px;
+                border-radius: 6px;
+                background: rgba(20, 24, 30, 0.85);
+                color: #eee;
+                font: 13px/1.5 sans-serif;
+                width: 230px;
+            }
+
+            #panel label {
+                display: block;
+                cursor: pointer;
+            }
+
+            #panel .group {
+                margin-top: 6px;
+                padding-top: 6px;
+                border-top: 1px solid rgba(255, 255, 255, 0.15);
+            }
+
+            #panel .columns {
+                display: grid;
+                grid-template-columns: 1fr 1fr;
+            }
+
+            #panel button {
+                margin: 6px 4px 0 0;
+            }
+
+            #panel a {
+                color: #9fd3ff;
+            }
+
+            /* Under the buttons of the globe, down to its attribution */
+            #styleEditor {
+                position: absolute;
+                top: 64px;
+                right: 10px;
+                bottom: 44px;
+                z-index: 10;
+                width: 360px;
+                display: flex;
+            }
+
+            #styleEditor .mvt-se {
+                flex: 1;
+                min-height: 0;
+            }
+        </style>
+        <!-- The page and the extension take the same engine module -->
+        <script type="importmap">
+            { "imports": { "@openglobus/og": "../../lib/og.es.js" } }
+        </script>
+    </head>
+
+    <body>
+        <div id="globus" style="position: absolute; width: 100%; height: 100%"></div>
+
+        <div id="panel">
+            <b>Vector tiles style editor</b>
+            <div class="group columns">
+                <label><input type="checkbox" data-kind="continents" checked /> continents</label>
+                <label><input type="checkbox" data-kind="countries" checked /> countries</label>
+                <label><input type="checkbox" data-kind="regions" checked /> regions</label>
+                <label><input type="checkbox" data-kind="cities" checked /> cities</label>
+                <label><input type="checkbox" data-kind="towns" checked /> towns</label>
+                <label><input type="checkbox" data-kind="villages" checked /> villages</label>
+                <label><input type="checkbox" data-kind="water" checked /> water</label>
+                <label><input type="checkbox" data-kind="streets" checked /> streets</label>
+                <label><input type="checkbox" data-kind="houseNumbers" checked /> house numbers</label>
+                <label><input type="checkbox" data-kind="dots" checked /> city dots</label>
+            </div>
+            <div class="group columns">
+                <label><input type="checkbox" data-line="borders" checked /> borders</label>
+                <label><input type="checkbox" data-line="regionBorders" checked /> region borders</label>
+                <label><input type="checkbox" data-line="maritimeBorders" /> sea borders</label>
+                <label><input type="checkbox" data-line="roads" checked /> roads</label>
+                <label><input type="checkbox" data-line="minorRoads" checked /> minor roads</label>
+            </div>
+            <div class="group">
+                <label
+                    >language
+                    <select id="language">
+                        <option value="en">English</option>
+                        <option value="latin">Latin letters</option>
+                        <option value="local">local</option>
+                        <option value="de">German</option>
+                        <option value="fr">French</option>
+                        <option value="es">Spanish</option>
+                        <option value="ru">Russian</option>
+                        <option value="el">Greek</option>
+                    </select>
+                </label>
+                <label
+                    >font
+                    <select id="font"></select
+                ></label>
+                <label><input type="checkbox" id="terrain" checked /> terrain</label>
+            </div>
+            <div class="group">
+                <button data-fly="15, 48, 1.6">World</button>
+                <button data-fly="12, 49, 5.2">Europe</button>
+                <button data-fly="14.4, 50.05, 8">Czechia</button>
+                <button data-fly="14.42, 50.085, 13">Prague</button>
+                <button data-fly="24.107, 56.948, 17">Riga streets</button>
+                <button data-fly="-74.0, 40.72, 9">New York</button>
+            </div>
+            <div class="group">
+                <a id="demoLink" href="mvt.html">The demo</a>
+            </div>
+        </div>
+
+        <div id="styleEditor"></div>
+
+        <script type="module">
+            import { Globe, Bing, control, LonLat, EmptyTerrain, MapterhornTerrain } from "@openglobus/og";
+            import {
+                MVTLayer,
+                satelliteLabels,
+                satelliteLines,
+                OPENFREEMAP_TILEJSON,
+                OPENFREEMAP_ATTRIBUTION,
+                resolutionFromZoom,
+                SATELLITE_STYLE,
+                labelRulesFromStyle
+            } from "./dist/index.js";
+            import { createStyleEditor } from "./sandbox/styleEditor.js";
+            import { formatStyle, styleWithOverrides } from "./sandbox/styleExport.js";
+            import { createFly, ensureSandboxFont, fillFontSelect, keepViewOnLink } from "./sandbox/demo.js";
+
+            const urlParams = new URLSearchParams(location.search);
+
+            const useTerrain = urlParams.get("terrain") !== "0";
+
+            const terrain = new MapterhornTerrain();
+            const emptyTerrain = new EmptyTerrain();
+
+            const globe = new Globe({
+                target: "globus",
+                name: "Earth",
+                atmosphereEnabled: urlParams.get("atmosphere") !== "0",
+                // Always noon under the camera, so the names are read over lit imagery
+                sun: { localDateTime: new Date(Date.UTC(2026, 5, 21, 12)) },
+                terrain: useTerrain ? terrain : emptyTerrain,
+                layers: [new Bing()],
+                maxGridSize: 256,
+                resourcesSrc: "../../res",
+                fontsSrc: "../../res/fonts"
+            });
+
+            // What the panel shows, the presets make the rules of it
+            const state = {
+                continents: true,
+                countries: true,
+                regions: true,
+                cities: true,
+                towns: true,
+                villages: true,
+                water: true,
+                streets: true,
+                houseNumbers: true,
+                dots: true,
+                language: "en"
+            };
+
+            const lineState = {
+                borders: true,
+                regionBorders: true,
+                maritimeBorders: false,
+                roads: true,
+                minorRoads: true
+            };
+
+            // The rules of the presets go through the editor, it puts what is changed in it into them
+            const editor = createStyleEditor({
+                container: document.getElementById("styleEditor"),
+                getZoom: () => mvt.getStyleZoom(),
+                onChange: (kind) => (kind === "lines" ? applyLines() : applyLabels()),
+                closable: false,
+                // The presets are made of this file: the export is the file with the changes
+                exportStyle: (overrides) =>
+                    formatStyle(
+                        styleWithOverrides(SATELLITE_STYLE, overrides, {
+                            labelRulesFromStyle,
+                            variables: { dots: state.dots }
+                        })
+                    ),
+                exportName: "satellite.json"
+            });
+
+            const mvt = new MVTLayer("Vector tiles", {
+                tileJson: OPENFREEMAP_TILEJSON,
+                attribution: OPENFREEMAP_ATTRIBUTION,
+                labels: editor.labels(satelliteLabels(state)),
+                lines: editor.lines(satelliteLines(lineState)),
+                fontsSrc: "./dist/fonts"
+            });
+
+            globe.planet.addLayer(mvt);
+            globe.planet.addControl(new control.LayerSwitcher());
+
+            editor.toggle(true);
+
+            window.globe = globe;
+            window.mvt = mvt;
+            window.editor = editor;
+
+            // The labels and the lines of the loaded tiles are made again, nothing is loaded
+            function applyLabels() {
+                mvt.setLabelRules(editor.labels(satelliteLabels(state)));
+            }
+
+            function applyLines() {
+                mvt.setLineRules(editor.lines(satelliteLines(lineState)));
+            }
+
+            const fly = createFly({ globe, LonLat, resolutionFromZoom });
+            window.fly = fly;
+
+            fly(
+                Number(urlParams.get("lon") ?? 14.4),
+                Number(urlParams.get("lat") ?? 50.05),
+                Number(urlParams.get("zoom") ?? 8),
+                0
+            );
+
+            document.querySelectorAll("[data-fly]").forEach((btn) => {
+                btn.addEventListener("click", () => fly(...btn.dataset.fly.split(",").map(Number)));
+            });
+
+            document.querySelectorAll("[data-kind]").forEach((input) => {
+                input.addEventListener("change", () => {
+                    state[input.dataset.kind] = input.checked;
+                    applyLabels();
+                });
+            });
+
+            document.querySelectorAll("[data-line]").forEach((input) => {
+                input.addEventListener("change", () => {
+                    lineState[input.dataset.line] = input.checked;
+                    applyLines();
+                });
+            });
+
+            document.getElementById("language").addEventListener("change", (e) => {
+                state.language = e.target.value;
+                applyLabels();
+            });
+
+            // The face of the rules, the layer font without it
+            const fontSelect = document.getElementById("font");
+            fillFontSelect(fontSelect);
+            fontSelect.addEventListener("change", () => {
+                const face = fontSelect.value || undefined;
+                ensureSandboxFont(globe, face);
+                state.face = face;
+                applyLabels();
+            });
+
+            const terrainInput = document.getElementById("terrain");
+            terrainInput.checked = useTerrain;
+            terrainInput.addEventListener("change", (e) => {
+                globe.planet.setTerrain(e.target.checked ? terrain : emptyTerrain);
+            });
+
+            keepViewOnLink(document.getElementById("demoLink"), globe, () => mvt.getStyleZoom());
+        </script>
+    </body>
+</html>

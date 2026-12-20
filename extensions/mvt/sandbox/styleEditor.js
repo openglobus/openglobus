@@ -12,7 +12,8 @@ import {
  * Style editor of the sandbox: a panel with the line and label rules of the presets, where the colors,
  * widths, sizes and the like of a rule are changed and seen at once. What is changed is kept apart from
  * the rules, as overrides by the rule id (see styleOverrides.js): they stay when the page is loaded again,
- * and are shown as JSON to take them away.
+ * and are shown as JSON to take them away. The export saves the style file of the presets with them
+ * (see styleExport.js).
  *
  * const editor = createStyleEditor({ container, getZoom, onChange: (kind) => ... });
  * layer.setLineRules(editor.lines(satelliteLines()));
@@ -120,8 +121,12 @@ const field = (label, ...controls) =>
  * @param {Function} [options.getZoom] - Returns the style zoom of the view, for the values that depend on it.
  * @param {Function} [options.onChange] - Called with "lines" or "labels" when the rules of that kind
  * have to be set again: editor.lines(rules) and editor.labels(rules) give them.
+ * @param {boolean} [options.closable=true] - The panel has a close button.
  * @param {Function} [options.onToggle] - Called with true when the panel is opened and false when it is closed.
  * @param {string | null} [options.storageKey="og-mvt-style"] - localStorage key the overrides are kept by, null keeps nothing.
+ * @param {Function} [options.exportStyle] - Takes the overrides and returns the text of the style file with them,
+ * see styleExport.js: the panel has a button that saves the file.
+ * @param {string} [options.exportName="style.json"] - Name of the file that is saved.
  * @returns {Object} - The editor.
  */
 export function createStyleEditor(options = {}) {
@@ -836,6 +841,26 @@ export function createStyleEditor(options = {}) {
         }
     }
 
+    // The style file with the changes, saved by the browser
+    function exportFile() {
+        let text;
+        try {
+            text = options.exportStyle(cleanOverrides(overrides));
+        } catch (e) {
+            jsonPanel.hidden = false;
+            updateJson();
+            jsonError.textContent = `Not exported: ${e.message}`;
+            return;
+        }
+
+        const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+        const link = h("a", { href: url, download: options.exportName || "style.json", hidden: true });
+        document.body.append(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
     const jsonPanel = h(
         "div",
         { class: "mvt-se-json", hidden: true },
@@ -895,6 +920,16 @@ export function createStyleEditor(options = {}) {
                 },
                 "JSON"
             ),
+            options.exportStyle
+                ? h(
+                      "button",
+                      {
+                          title: "the style file with the changes, to take the place of the one of the presets",
+                          onclick: exportFile
+                      },
+                      "export"
+                  )
+                : null,
             h(
                 "button",
                 {
@@ -906,7 +941,9 @@ export function createStyleEditor(options = {}) {
                 },
                 "reset"
             ),
-            h("button", { title: "close", onclick: () => editor.toggle(false) }, "×")
+            options.closable === false
+                ? null
+                : h("button", { title: "close", onclick: () => editor.toggle(false) }, "×")
         ),
         jsonPanel,
         list

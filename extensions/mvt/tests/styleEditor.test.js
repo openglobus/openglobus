@@ -331,4 +331,76 @@ describe("style editor", () => {
         expect(onToggle).toHaveBeenLastCalledWith(false);
         expect(editor.isOpen).toBe(false);
     });
+
+    test("a page of its own has it without a close button", () => {
+        const { button, container } = createEditor({ closable: false });
+
+        expect(button(container.querySelector(".mvt-se-head"), "×")).toBeUndefined();
+        expect(button(container.querySelector(".mvt-se-head"), "reset")).toBeDefined();
+    });
+});
+
+describe("style editor export", () => {
+    function stubDownload() {
+        const saved = [];
+        const createObjectURL = vi.fn(() => "blob:style");
+        const revokeObjectURL = vi.fn();
+        vi.stubGlobal("URL", Object.assign(Object.create(URL), { createObjectURL, revokeObjectURL }));
+        const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function () {
+            saved.push({ name: this.download, href: this.getAttribute("href"), inPage: document.body.contains(this) });
+        });
+        return { saved, createObjectURL, revokeObjectURL, restore: () => (vi.unstubAllGlobals(), click.mockRestore()) };
+    }
+
+    test("saves the style file the page makes of the overrides", () => {
+        const download = stubDownload();
+        const exportStyle = vi.fn(() => '{ "version": 1 }\n');
+        const { button, container, open, field, editor } = createEditor({
+            exportStyle,
+            exportName: "satellite.json"
+        });
+
+        open("road-major");
+        const dashed = field("road-major", "dash").querySelector("input[type=checkbox]");
+        dashed.checked = true;
+        dashed.dispatchEvent(new Event("change"));
+
+        button(container.querySelector(".mvt-se-head"), "export").click();
+
+        expect(exportStyle).toHaveBeenCalledWith(editor.getOverrides());
+        expect(editor.getOverrides().lines["road-major"].dash).toBeDefined();
+
+        expect(download.saved).toEqual([{ name: "satellite.json", href: "blob:style", inPage: true }]);
+        const blob = download.createObjectURL.mock.calls[0][0];
+        expect(blob.type).toBe("application/json");
+        expect(blob.size).toBe('{ "version": 1 }\n'.length);
+        // The link is taken away, the file is let go of later
+        expect(container.ownerDocument.querySelector("a[download]")).toBeNull();
+        vi.advanceTimersByTime(1000);
+        expect(download.revokeObjectURL).toHaveBeenCalledWith("blob:style");
+
+        download.restore();
+    });
+
+    test("an error of the export is shown, nothing is saved", () => {
+        const download = stubDownload();
+        const { button, container } = createEditor({
+            exportStyle: () => {
+                throw new Error("unknown style");
+            }
+        });
+
+        button(container.querySelector(".mvt-se-head"), "export").click();
+
+        expect(download.saved).toEqual([]);
+        expect(container.querySelector(".mvt-se-json").hidden).toBe(false);
+        expect(container.querySelector(".mvt-se-error").textContent).toBe("Not exported: unknown style");
+
+        download.restore();
+    });
+
+    test("no export without a style file", () => {
+        const { button, container } = createEditor();
+        expect(button(container.querySelector(".mvt-se-head"), "export")).toBeUndefined();
+    });
 });

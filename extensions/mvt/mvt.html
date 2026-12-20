@@ -7,7 +7,7 @@
         npm run serve            (in the repository root)
     and open http://localhost:3000/extensions/mvt/mvt.html
 
-    The "Style editor" button opens an editor of the lines and the names: sandbox/styleEditor.js.
+    styleEditor.html, next to it, is the style editor of the lines and the names.
 
     Url parameters: ?lon=&lat=&zoom= start view, ?atmosphere=0, ?deferred=0, ?terrain=0, ?light=1 (day and night),
     ?load=1 loads the extension at runtime with globe.extensions.load instead of importing it.
@@ -65,17 +65,8 @@
                 color: #9fd3ff;
             }
 
-            /* The style editor, under the buttons of the globe */
-            #styleEditor {
-                position: absolute;
-                top: 64px;
-                right: 10px;
-                z-index: 10;
-                width: 330px;
-            }
-
-            #styleEditor .mvt-se {
-                max-height: calc(100vh - 130px);
+            #panel a {
+                color: #9fd3ff;
             }
 
             #picked {
@@ -132,23 +123,7 @@
                 </label>
                 <label
                     >font
-                    <select id="font">
-                        <optgroup label="extension">
-                            <option value="">Arial</option>
-                            <option value="GoogleSans-Regular-LGC">Google Sans</option>
-                        </optgroup>
-                        <optgroup label="sandbox">
-                            <option value="Roboto-Regular-LGC">Roboto</option>
-                            <option value="Karla-Light-LGC">Karla Light</option>
-                            <option value="Karla-Medium-LGC">Karla Medium</option>
-                            <option value="Karla-Bold-LGC">Karla Bold</option>
-                            <option value="Karla-Italic-LGC">Karla Italic</option>
-                            <option value="Ephesis-Regular-LGC">Ephesis</option>
-                        </optgroup>
-                        <optgroup label="engine">
-                            <option value="arial">arial, few accents</option>
-                        </optgroup>
-                    </select>
+                    <select id="font"></select>
                 </label>
                 <label
                     >text size <input type="range" id="scale" min="0.6" max="2" step="0.1" />
@@ -171,13 +146,11 @@
                 <button data-fly="-74.0, 40.72, 9">New York</button>
             </div>
             <div class="group">
-                <button id="styleEditorToggle">Style editor</button>
+                <a id="styleEditorLink" href="styleEditor.html">Style editor</a>
             </div>
             <div id="stats"></div>
             <div id="picked"></div>
         </div>
-
-        <div id="styleEditor"></div>
 
         <script type="module">
             import {
@@ -189,7 +162,7 @@
                 EmptyTerrain,
                 MapterhornTerrain
             } from "@openglobus/og";
-            import { createStyleEditor } from "./sandbox/styleEditor.js";
+            import { createFly, ensureSandboxFont, fillFontSelect, keepViewOnLink } from "./sandbox/demo.js";
 
             const urlParams = new URLSearchParams(location.search);
 
@@ -251,29 +224,11 @@
                 minorRoads: true
             };
 
-            // The rules of the presets go through the style editor, it puts what is changed in it into them
-            const editorToggle = document.getElementById("styleEditorToggle");
-
-            const editor = createStyleEditor({
-                container: document.getElementById("styleEditor"),
-                getZoom: () => mvt.getStyleZoom(),
-                onChange: (kind) => (kind === "lines" ? applyLines() : applyRules()),
-                // Open as it was left
-                onToggle: (open) => {
-                    editorToggle.textContent = open ? "Hide style editor" : "Style editor";
-                    try {
-                        localStorage.setItem("og-mvt-style-open", open ? "1" : "");
-                    } catch (e) {
-                        // Not remembered then
-                    }
-                }
-            });
-
             const mvt = new MVTLayer("Place names", {
                 tileJson: OPENFREEMAP_TILEJSON,
                 attribution: OPENFREEMAP_ATTRIBUTION,
-                labels: editor.labels(satelliteLabels(state)),
-                lines: editor.lines(satelliteLines(lineState)),
+                labels: satelliteLabels(state),
+                lines: satelliteLines(lineState),
                 // The fonts of the extension, Arial and Google Sans, are next to its module, dist/fonts.
                 // An extension loaded at runtime doesn't know where it is from
                 fontsSrc: "./dist/fonts",
@@ -284,60 +239,10 @@
 
             window.globe = globe;
             window.mvt = mvt;
-            window.editor = editor;
 
             globe.planet.addControl(new control.LayerSwitcher());
 
-            // Camera height that shows the place at the style zoom, as a Mapbox GL map at this zoom does
-            const zoomToHeight = (lat, zoom) => {
-                const cam = globe.planet.camera;
-                const viewportHeight = globe.renderer.handler.canvas.clientHeight;
-                const resolution = resolutionFromZoom(zoom, lat);
-                return (resolution * viewportHeight) / (2 * Math.tan((cam.getViewAngle() * Math.PI) / 360));
-            };
-
-            // The zoom is to the ground, the terrain. How high it is at a place is known when the terrain there
-            // is loaded: the camera goes by the ellipsoid first, and is put at its height over the terrain
-            // when the terrain is there.
-            let target = null;
-
-            const fly = (lon, lat, zoom, duration = 2000) => {
-                const ll = new LonLat(lon, lat, zoomToHeight(lat, zoom));
-                target = { lon, lat, zoom, until: performance.now() + duration + 15000 };
-                if (duration) {
-                    globe.planet.camera.flyLonLat(ll, { duration });
-                } else {
-                    globe.planet.camera.setLonLat(ll);
-                }
-            };
-
-            // The terrain under the camera gets finer for a while after the camera has come
-            setInterval(() => {
-                if (!target) {
-                    return;
-                }
-
-                if (performance.now() > target.until) {
-                    target = null;
-                    return;
-                }
-
-                const cam = globe.planet.camera;
-                const ll = cam.getLonLat();
-
-                // Still on its way, or moved away by hand
-                if (Math.abs(ll.lon - target.lon) > 1e-6 || Math.abs(ll.lat - target.lat) > 1e-6) {
-                    return;
-                }
-
-                const height = zoomToHeight(target.lat, target.zoom),
-                    overTerrain = cam.getAltitude();
-
-                if (Math.abs(overTerrain - height) > height * 0.02) {
-                    cam.setLonLat(new LonLat(target.lon, target.lat, ll.height + height - overTerrain));
-                }
-            }, 300);
-
+            const fly = createFly({ globe, LonLat, resolutionFromZoom });
             window.fly = fly;
 
             fly(
@@ -353,20 +258,12 @@
 
             // The labels of the loaded tiles are made again, nothing is loaded
             function applyRules() {
-                mvt.setLabelRules(editor.labels(satelliteLabels(state)));
+                mvt.setLabelRules(satelliteLabels(state));
             }
 
             // The lines are made again of the loaded tiles
             function applyLines() {
-                mvt.setLineRules(editor.lines(satelliteLines(lineState)));
-            }
-
-            editorToggle.addEventListener("click", () => editor.toggle());
-
-            try {
-                editor.toggle(localStorage.getItem("og-mvt-style-open") === "1");
-            } catch (e) {
-                editor.toggle(false);
+                mvt.setLineRules(satelliteLines(lineState));
             }
 
             document.querySelectorAll("[data-kind]").forEach((input) => {
@@ -388,21 +285,12 @@
                 applyRules();
             });
 
-            // More fonts to try, made of the fonts of the repository by fonts/build.sh sandbox. Karla and Ephesis
-            // have the Latin letters only, a Greek or Cyrillic name is drawn without its letters.
-            const SANDBOX_FONTS_SRC = "./sandbox/fonts";
-            const sandboxFonts = [...document.querySelectorAll('#font optgroup[label="sandbox"] option')].map(
-                (o) => o.value
-            );
-
             // The face of the rules, the layer font without it
-            document.getElementById("font").addEventListener("change", (e) => {
-                const face = e.target.value || undefined;
-                // The layer takes a face the font atlas of the renderer has, the engine loads only its own fonts
-                const fontAtlas = globe.renderer.fontAtlas;
-                if (sandboxFonts.includes(face) && fontAtlas.atlasIndexes[fontAtlas.getFullIndex(face)] === undefined) {
-                    fontAtlas.loadFont(face, SANDBOX_FONTS_SRC, `${face}.json`);
-                }
+            const fontSelect = document.getElementById("font");
+            fillFontSelect(fontSelect);
+            fontSelect.addEventListener("change", () => {
+                const face = fontSelect.value || undefined;
+                ensureSandboxFont(globe, face);
                 state.face = face;
                 applyRules();
             });
@@ -437,6 +325,9 @@
             terrainInput.addEventListener("change", (e) => {
                 globe.planet.setTerrain(e.target.checked ? terrain : emptyTerrain);
             });
+
+            // The editor opens at the view of the demo
+            keepViewOnLink(document.getElementById("styleEditorLink"), globe, () => mvt.getStyleZoom());
 
             const picked = document.getElementById("picked");
 

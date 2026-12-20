@@ -313,7 +313,9 @@ describe("satelliteLabels", () => {
         const distance = rule(satelliteLabels(), "street-minor").maxCenterDistance;
 
         expect(distance(0)).toBe(Infinity);
-        expect(distance(40)).toBe(Infinity);
+        expect(distance(39.9)).toBe(Infinity);
+        // From a pitch on, as the steps of the style document
+        expect(distance(40)).toBe(1);
         expect(distance(50)).toBe(1);
         expect(distance(57)).toBe(0);
         expect(distance(70)).toBe(-0.2);

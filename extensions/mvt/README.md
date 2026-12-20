@@ -115,6 +115,41 @@ The rules have ids (`road-minor`, `road-middle`, `road-primary`, `road-major`, `
 `layer.setLabelRules(satelliteLabels(newOptions))` and `layer.setLineRules(satelliteLines(newOptions))`
 apply other options without loading the tiles again.
 
+## Styles in JSON
+
+The presets are kept as a style document, [`src/presets/satellite.json`](src/presets/satellite.json), exported as
+`SATELLITE_STYLE`: the colors, sizes, widths, filters and priorities of all their rules are there, and the options
+of the presets set its `kinds` and `variables`. `labelRulesFromStyle(style, options)` and
+`lineRulesFromStyle(style, options)` make the rules of it, or of your own document of the same form:
+
+```js
+const style = await (await fetch("/styles/my-style.json")).json();
+
+new MVTLayer("Overlay", {
+    tileJson: OPENFREEMAP_TILEJSON,
+    labels: labelRulesFromStyle(style, { language: "de", kinds: { villages: false }, variables: { textColor: "#ffe" } }),
+    lines: lineRulesFromStyle(style, { scale: 1.5 })
+});
+```
+
+A document has `version: 1`, `variables`, `kinds` (on by default or not), shared label `styles`, and the `labels`
+and `lines` rules. A rule is a rule of the layer with data where the layer takes functions:
+
+| | |
+|---|---|
+| `"@name"` | The value of a variable, anywhere |
+| `kind` | A kind, or a list of them: the rule is made when they are all on |
+| `filter` | Conditions on the properties, all of them hold: `"city"` is the value, `["state", "province"]` the values it may have, `{ "not": "tunnel" }`, `{ "min": 1, "max": 3, "default": 6 }` of a number (`default` for a feature without it), `{ "truthy": false }`. `"name_en\|name"` is the first of the properties a feature has, `"any": [filter, ...]` is one of the filters |
+| `text` | `"$name"`, the name in the language of the options, or the property with the text |
+| `priority` | A number, or `{ "base": 400, "by": [{ "property": "rank", "default": 10, "factor": -4 }, { "property": "capital", "values": { "2": 6 }, "default": 0 }] }` |
+| `label` | A style, or `{ "variants": [{ "when": filter, "style": style }, ...] }`: the first one the feature passes |
+| style | The label style of the layer, `"extends": "name"` of `styles`, and `"if": { "variable": { ... } }` adds values while the variable is on |
+| `maxCenterDistance` | A number, `null` for none, or `{ "pitch": [[0, null], [40, 1], [60, -0.2]] }`: a distance from a camera pitch on |
+| `opacityScale` | Of a line rule: multiplies its opacity, a variable mostly (`"@roadOpacity"`) |
+
+`scale` of the options multiplies the label sizes or the line widths, `face` is the font of all the label styles.
+A wrong document throws an error that tells the rule and what is wrong in it.
+
 ## Your own rules
 
 A rule makes labels of the point features of a source layer. Sizes and opacities can depend on the zoom:
@@ -249,11 +284,16 @@ cd ../.. && npm run serve
 
 The tests are run with the tests of the engine, `npm test` in the repository root.
 
-The demo has a style editor, the "Style editor" button of its panel: the color, the width and the opacity by the zoom,
-the dash and the zooms of every line rule of the presets, and the colors, the halo, the weight, the letters and
-the sizes by the zoom of every label rule are changed there and seen at once. What is changed is kept in the browser,
-and shown as JSON by the rule id, to take the values into a preset or to another browser. It is a part of the demo,
-in `sandbox/`, the package doesn't have it.
+The style editor is a page of its own, `styleEditor.html` next to the demo
+(http://localhost:3000/extensions/mvt/styleEditor.html, or the "Style editor" link of the demo, which opens it
+at the view of the demo). The color, the width and the opacity by the zoom, the dash and the zooms of every line rule
+of the presets, and the colors, the halo, the weight, the letters and the sizes by the zoom of every label rule
+are changed there and seen at once. What is changed is kept in the browser, and shown as JSON by the rule id,
+to take it to another browser. "export" saves `satellite.json`, the style document of the presets with the changes
+in it: put it in place of `src/presets/satellite.json` and build, and the presets are the ones of the editor.
+A changed rule has its values in it instead of the variables, a hidden rule isn't in it, the other rules and the
+shared styles stay as they are. The demo draws the presets as they are. The scripts of the pages are in `sandbox/`,
+the package has neither the pages nor them.
 
 ## Fonts
 

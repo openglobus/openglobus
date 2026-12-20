@@ -8,6 +8,22 @@ export { OPENFREEMAP_ATTRIBUTION, OPENFREEMAP_TILEJSON, satelliteLabels } from "
 export type { ISatelliteLabelsOptions } from "./presets/satelliteLabels";
 export { satelliteLines } from "./presets/satelliteLines";
 export type { ISatelliteLinesOptions } from "./presets/satelliteLines";
+export { SATELLITE_STYLE } from "./presets/satelliteStyle";
+export { compileStyleFilter, labelRulesFromStyle, lineRulesFromStyle } from "./presets/styleJson";
+export type {
+    IMVTStyle,
+    IMVTStyleCondition,
+    IMVTStyleLabelRule,
+    IMVTStyleLabelStyle,
+    IMVTStyleLabelVariants,
+    IMVTStyleLineRule,
+    IMVTStyleOptions,
+    IMVTStylePriorityTerm,
+    MVTNameLanguage,
+    MVTStyleFilter,
+    MVTStylePitchDistance,
+    MVTStylePriority
+} from "./presets/styleJson";
 
 export type { IMVTFillRule, IMVTLineRule } from "./drape/types";
 
