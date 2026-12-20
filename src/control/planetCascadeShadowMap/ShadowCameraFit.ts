@@ -25,16 +25,11 @@ import type { ILightSpaceBounds, ViewDepthTiles } from "./ViewDepthTiles";
  */
 const MIN_SUN_ELEVATION_SIN = 0.0175;
 
-/** Far plane margin past the deepest receiver. */
-const SHADOW_RECEIVER_DEPTH_PADDING = 500;
-
 const SHADOW_ORTHO_TEXEL_PADDING = 3;
 
 const ORTHO_TEXEL_QUANTIZATION_STEPS = 4;
 const ORTHO_TEXEL_QUANTIZATION_RATIO = Math.pow(2.0, 1.0 / ORTHO_TEXEL_QUANTIZATION_STEPS);
 const ORTHO_TEXEL_RELEASE_SLACK = 0.15;
-
-const MIN_SHADOW_ORTHO_SIZE = 1.0;
 
 export interface IOrthoBounds {
     left: number;
@@ -208,8 +203,7 @@ export class ShadowCameraFit {
             return false;
         }
 
-        // 3. Move the eye sunward, until the whole caster volume stands in front of the near plane. Along
-        // forward only, so the box stays exactly as it was fitted.
+        // 3. Reach the casters toward the Sun.
         let center = camera.eye
             .add(right.scaleTo((bounds.minX + bounds.maxX) * 0.5))
             .addA(up.scaleTo((bounds.minY + bounds.maxY) * 0.5))
@@ -218,12 +212,14 @@ export class ShadowCameraFit {
             -camera.planet.ellipsoid.getSurfaceNormal3v(center).dot(forward),
             MIN_SUN_ELEVATION_SIN
         );
-        let near = depthCamera.near;
-        let eyeOffset = bounds.minZ - this.casterHeight / sinElevation - near;
-        let eye = camera.eye.add(forward.scaleTo(eyeOffset));
+        depthCamera.casterDistance = this.casterHeight / sinElevation;
 
-        // 4. Push the far plane past the deepest receiver.
-        let far = Math.max(near + MIN_SHADOW_ORTHO_SIZE, bounds.maxZ + SHADOW_RECEIVER_DEPTH_PADDING - eyeOffset);
+        // 4. Keep the depth range to the receivers with a margin of the map size, the casters in front of it are drawn
+        // anyway. The eye moves along forward only, so the box stays exactly as it was fitted.
+        let near = Math.max(orthoBounds.right - orthoBounds.left, orthoBounds.top - orthoBounds.bottom);
+        let eyeOffset = bounds.minZ - 2.0 * near;
+        let eye = camera.eye.add(forward.scaleTo(eyeOffset));
+        let far = bounds.maxZ + near - eyeOffset;
 
         // 5. Apply, then hand the depth pass its biases.
         shadowCamera.set(eye, eye.add(forward), up);
@@ -289,14 +285,8 @@ export class ShadowCameraFit {
     ): IOrthoBounds {
         let width = bounds.maxX - bounds.minX;
         let height = bounds.maxY - bounds.minY;
-        let paddingX = Math.max(
-            width * this.orthoMarginFactor + (width / textureWidth) * SHADOW_ORTHO_TEXEL_PADDING,
-            MIN_SHADOW_ORTHO_SIZE
-        );
-        let paddingY = Math.max(
-            height * this.orthoMarginFactor + (height / textureHeight) * SHADOW_ORTHO_TEXEL_PADDING,
-            MIN_SHADOW_ORTHO_SIZE
-        );
+        let paddingX = width * this.orthoMarginFactor + (width / textureWidth) * SHADOW_ORTHO_TEXEL_PADDING;
+        let paddingY = height * this.orthoMarginFactor + (height / textureHeight) * SHADOW_ORTHO_TEXEL_PADDING;
 
         return {
             left: bounds.minX - paddingX,

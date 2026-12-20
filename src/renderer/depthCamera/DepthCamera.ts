@@ -71,6 +71,7 @@ export interface IDepthCameraParams extends CameraPose {
     planet?: Planet;
     depthBiasWorld?: number;
     normalBias?: number; // 0.2 .. 1.0
+    casterDistance?: number;
 }
 
 const toLonLat = (v: LonLat | NumberArray3): LonLat => (v instanceof LonLat ? v : LonLat.createFromArray(v));
@@ -129,6 +130,8 @@ function getDistanceFromPixel(x: number, y: number, camera: Camera, framebuffer:
  * The terrain nodes come from all the planets anyway.
  * @param {number} [options.depthBiasWorld=1] - Occlusion bias of the receivers in meters.
  * @param {number} [options.normalBias=0.45] - Offset of the receiver point along its normal in meters.
+ * @param {number} [options.casterDistance=0] - How far in front of the near plane the casters are drawn too, in meters.
+ * They get the depth of the near plane. Only for an orthographic camera.
  * @param {LonLat|Array.<number>} [options.lonLat] - Start position with a planet, `[lon, lat, height]`. Without
  * lonLat and eye the camera looks down at lon 0, lat 0 from the focus distance.
  * @param {LonLat|Array.<number>} [options.lookLonLat] - Point to look at with a planet, `[lon, lat, height]`.
@@ -155,6 +158,7 @@ export class DepthCamera {
     public readonly excludeEntityCollections: EntityCollection[];
     public depthBiasWorld: number;
     public normalBias: number;
+    public casterDistance: number;
 
     public enabled: boolean;
     public enableSegmentSkirts: boolean;
@@ -164,6 +168,7 @@ export class DepthCamera {
 
     public camera!: Camera;
     public framebuffer!: Framebuffer;
+    public sharedDepthFramebuffer: Framebuffer | null;
     public shadowMap: ShadowMap | null;
 
     public _handler: DepthCameraHandler | null;
@@ -214,6 +219,7 @@ export class DepthCamera {
         this.excludeEntityCollections = params.excludeEntityCollections ? [...params.excludeEntityCollections] : [];
         this.depthBiasWorld = params.depthBiasWorld ?? DEPTH_BIAS_WORLD;
         this.normalBias = params.normalBias ?? DEPTH_NORMAL_BIAS;
+        this.casterDistance = params.casterDistance ?? 0;
 
         this._planet = params.planet ?? null;
         this._renderer = null;
@@ -247,6 +253,7 @@ export class DepthCamera {
         this._handler = null;
         this._handlerIndex = -1;
         this.shadowMap = null;
+        this.sharedDepthFramebuffer = null;
 
         this._prevCameraPos = new Vec3();
         this._prevCameraPitch = 0;
@@ -475,6 +482,23 @@ export class DepthCamera {
     public prepareFrame(): void {
         this._prepareOrthographicProjection();
         this._prepareCameraEntitySync();
+
+        if (this._isOrthographic) {
+            let frustum = this.camera.frustums[0];
+            let plane = frustum.getForwardPlane();
+            plane[3] = this.casterDistance - frustum.near - this.camera.eye.dotArr(plane);
+        }
+    }
+
+    protected _getCasterDepthShare(): number {
+        if (!this._isOrthographic) {
+            return 0.0;
+        }
+
+        let frustum = this.camera.frustums[0];
+        let range = frustum.far - frustum.near;
+
+        return this.casterDistance / (range + this.casterDistance);
     }
 
     protected _scenesPass(camera: Camera): void {
@@ -818,7 +842,8 @@ export class DepthCamera {
         return new Framebuffer(renderer.handler, {
             width: this.width,
             height: this.height,
-            depthComponent: "DEPTH_COMPONENT32F",
+            depthComponent: renderer.depthComponent,
+            sharedDepthFramebuffer: this.sharedDepthFramebuffer,
             targets: [
                 {
                     internalFormat: "RGBA32F",
@@ -844,6 +869,7 @@ export class DepthCamera {
 
         gl.uniformMatrix4fv(shu.viewMatrix, false, camera.getViewMatrix());
         gl.uniformMatrix4fv(shu.projectionMatrix, false, camera.getProjectionMatrix());
+        gl.uniform1f(shu.casterDepthShare, this._getCasterDepthShare());
 
         if (this.enableSegmentFaceCulling) {
             gl.enable(gl.CULL_FACE);
@@ -880,7 +906,7 @@ export class DepthCamera {
                 continue;
             }
 
-            layer._geoObjectEntityCollection.geoObjectHandler.drawDepthCameraPass(camera);
+            layer._geoObjectEntityCollection.geoObjectHandler.drawDepthCameraPass(camera, this._getCasterDepthShare());
         }
     }
 
@@ -890,7 +916,7 @@ export class DepthCamera {
         for (let i = 0; i < ecs.length; i++) {
             const ec = ecs[i];
             if (ec.getVisibility() && !this.excludeEntityCollections.includes(ec)) {
-                ec.geoObjectHandler.drawDepthCameraPass(camera);
+                ec.geoObjectHandler.drawDepthCameraPass(camera, this._getCasterDepthShare());
             }
         }
     }

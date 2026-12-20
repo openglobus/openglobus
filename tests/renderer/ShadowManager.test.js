@@ -8,7 +8,18 @@ import { DepthCamera } from "../../src/renderer/depthCamera/DepthCamera";
 function createManager() {
     const renderer = {
         handler: {
-            gl: { FRAMEBUFFER_COMPLETE: 1, deleteTexture: vi.fn() },
+            gl: {
+                FRAMEBUFFER_COMPLETE: 1,
+                deleteTexture: vi.fn(),
+                createFramebuffer: () => ({}),
+                bindFramebuffer: () => {},
+                deleteFramebuffer: () => {},
+                createRenderbuffer: vi.fn(() => ({})),
+                bindRenderbuffer: () => {},
+                renderbufferStorage: () => {},
+                framebufferRenderbuffer: () => {},
+                deleteRenderbuffer: vi.fn()
+            },
             floatTextureFilter: "NEAREST",
             createEmptyTexture2DArrayExt: () => ({})
         },
@@ -72,6 +83,34 @@ describe("ShadowManager.add", () => {
 
         expect(renderer.handler.gl.deleteTexture).toHaveBeenCalledWith(texture);
         expect(shadowMap.depthTexture).toBeNull();
+    });
+
+    test("the maps share one depth buffer", () => {
+        const { renderer, manager } = createManager();
+        const maps = [createShadowMap(), createShadowMap()];
+        maps.forEach((shadowMap) => manager.add(shadowMap));
+
+        const { createRenderbuffer } = renderer.handler.gl;
+        expect(createRenderbuffer).toHaveBeenCalledTimes(1);
+        const depthRenderbuffer = createRenderbuffer.mock.results[0].value;
+        maps.forEach(({ depthCamera }) =>
+            expect(depthCamera.sharedDepthFramebuffer.depthRenderbuffer).toBe(depthRenderbuffer)
+        );
+
+        manager.remove(maps[0]);
+        expect(maps[0].depthCamera.sharedDepthFramebuffer).toBeNull();
+    });
+
+    test("the shared depth buffer is there when the camera is initialized", () => {
+        const { renderer, manager } = createManager();
+        const shadowMap = createShadowMap();
+        renderer.depthCameraHandler.add.mockImplementation((depthCamera) => {
+            expect(depthCamera.sharedDepthFramebuffer.depthRenderbuffer).not.toBeNull();
+        });
+
+        manager.add(shadowMap);
+
+        expect(renderer.depthCameraHandler.add).toHaveBeenCalledTimes(1);
     });
 
     test("before the renderer is initialized the camera is not registered", () => {
@@ -147,6 +186,8 @@ describe("ShadowManager.setSize", () => {
     function createSizedShadowMap(size) {
         const shadowMap = createShadowMap({ width: size, height: size });
         shadowMap.depthCamera.setSize = vi.fn((width, height) => {
+            // The camera takes the shared depth buffer here, it has to be resized before.
+            expect(shadowMap.depthCamera.sharedDepthFramebuffer.width).toBe(width);
             shadowMap.depthCamera.width = width;
             shadowMap.depthCamera.height = height;
         });
@@ -167,6 +208,11 @@ describe("ShadowManager.setSize", () => {
         expect(renderer.handler.gl.deleteTexture).toHaveBeenCalledWith(texture);
         expect(manager.depthArrayTexture).not.toBe(texture);
 
+        const { createRenderbuffer, deleteRenderbuffer } = renderer.handler.gl;
+        const [before, after] = createRenderbuffer.mock.results.map((result) => result.value);
+        expect(deleteRenderbuffer.mock.lastCall[0]).toBe(before);
+        left.forEach(({ depthCamera }) => expect(depthCamera.sharedDepthFramebuffer.depthRenderbuffer).toBe(after));
+
         const added = createSizedShadowMap(1024);
         expect(manager.add(added)).toBe(added.id);
         expect(new Set([...left, added].map((shadowMap) => shadowMap.slot)).size).toBe(4);
@@ -185,17 +231,22 @@ describe("ShadowManager.setSize", () => {
 });
 
 describe("ShadowManager.remove", () => {
-    test("frees the shared texture with the last map", () => {
+    test("frees the shared texture and depth buffer with the last map", () => {
         const { renderer, manager } = createManager();
         const maps = [createShadowMap(), createShadowMap()];
         maps.forEach((shadowMap) => manager.add(shadowMap));
         const texture = manager.depthArrayTexture;
 
+        const { createRenderbuffer, deleteRenderbuffer } = renderer.handler.gl;
+        deleteRenderbuffer.mockClear();
+
         manager.remove(maps[0]);
         expect(manager.depthArrayTexture).toBe(texture);
+        expect(deleteRenderbuffer).not.toHaveBeenCalled();
 
         manager.remove(maps[1]);
         expect(manager.depthArrayTexture).toBeNull();
         expect(renderer.handler.gl.deleteTexture).toHaveBeenCalledWith(texture);
+        expect(deleteRenderbuffer.mock.lastCall[0]).toBe(createRenderbuffer.mock.results[0].value);
     });
 });

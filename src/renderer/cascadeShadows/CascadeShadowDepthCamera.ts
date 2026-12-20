@@ -112,7 +112,7 @@ export class CascadeShadowDepthCamera extends DepthCamera {
         return new Framebuffer(renderer.handler, {
             width: this.width,
             height: this.height,
-            depthComponent: "DEPTH_COMPONENT32F",
+            depthComponent: renderer.depthComponent,
             targets: [
                 {
                     internalFormat: "R32F",

@@ -4,7 +4,16 @@ import type { ShadowCascadeFit } from "./ShadowCascadeFit";
 import { Vec2 } from "../../math/Vec2";
 import { Vec3 } from "../../math/Vec3";
 
-export const SHADOW_CASCADE_DEBUG_COLORS = ["#ff4040", "#40ff40", "#4080ff", "#ffd000", "#ff40ff", "#40ffff"];
+export const SHADOW_CASCADE_DEBUG_COLORS = [
+    "#ff4040",
+    "#40ff40",
+    "#4080ff",
+    "#ffd000",
+    "#ff40ff",
+    "#40ffff",
+    "#ff9040",
+    "#ffffff"
+];
 
 const GRID_X = 96;
 const GRID_Y = 54;
@@ -103,11 +112,14 @@ export class ShadowCascadeDebug {
         let fit = this._fit;
         let forward = camera.getForward();
         let up = camera.getUp();
+        let depths: string[] = [];
+        fit.depths.forEach((d) => depths.push(d.toFixed(1)));
+
         let key = [
             target.clientWidth,
             target.clientHeight,
             fit.cascadeCount,
-            ...fit.depths.map((d) => d.toFixed(1)),
+            ...depths,
             camera.eye.x.toFixed(1),
             camera.eye.y.toFixed(1),
             camera.eye.z.toFixed(1),
@@ -135,7 +147,7 @@ export class ShadowCascadeDebug {
         let depths = this._fit.depths;
 
         for (let i = 0; i < count; i++) {
-            if (depth < depths[i + 1]) {
+            if (depth < depths.get(i + 1)) {
                 return i;
             }
         }

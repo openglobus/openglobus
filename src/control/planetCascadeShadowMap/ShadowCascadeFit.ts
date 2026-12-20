@@ -15,6 +15,7 @@
 
 import type { PlanetCamera } from "../../camera/PlanetCamera";
 import type { ShadowMap } from "../../renderer/shadows/ShadowMap";
+import { QueueArray } from "../../QueueArray";
 import { RADIANS_HALF } from "../../math";
 import type { Vec3 } from "../../math/Vec3";
 import { ShadowCameraFit, type IShadowCameraFitParams } from "./ShadowCameraFit";
@@ -31,7 +32,7 @@ const MIN_QUALITY_SCALE = 0.02;
 const MIN_SLICE_RATIO = 1.02;
 
 /** Nearest view depth a slice starts at, in world units. */
-const MIN_SLICE_DEPTH = 1.0;
+const MIN_SLICE_DEPTH = 0.1;
 
 /** Share of the texels per pixel of its thinnest slice a slice keeps, when even that falls below minTexelsPerPixel. */
 const NEAR_QUALITY_SHARE = 0.8;
@@ -44,33 +45,37 @@ interface ISliceMeasure {
 export interface IShadowCascadeFitParams extends IShadowCameraFitParams {
     minTexelsPerPixel?: number;
     minTexelSize?: number;
+    nearDistance?: number;
 }
 
 /**
  * Splits the view into depth slices, one shadow map each, finer ones nearer.
  * Keeps minTexelsPerPixel near the camera and lowers the quality with distance when the maps do not reach the end.
+ * The first nearCount maps are for what is nearer than nearDistance.
  * @class
  * @param {IShadowCascadeFitParams} [params] - Fit parameters, the ShadowCameraFit ones are taken too:
  * @param {number} [params.minTexelsPerPixel=0.75] - Shadow texels per screen pixel, along one side, the nearest slice
  * keeps at its nearest terrain.
  * @param {number} [params.minTexelSize=0.1] - Shadow texel size, in meters, fine enough at any distance.
+ * @param {number} [params.nearDistance=50] - View depth, in meters, the near maps reach to.
  * @param {boolean} [params.viewAlignedLightUp=true] - Turns the maps along the view, on by default here.
  */
 export class ShadowCascadeFit {
     public minTexelsPerPixel: number;
     public minTexelSize: number;
+    public nearDistance: number;
     public qualityFalloff: number;
     public depthBiasOffset: number;
     public viewAlignedLightUp: boolean;
 
     public readonly fits: ShadowCameraFit[];
 
-    public readonly depths: number[];
+    public readonly depths: QueueArray<number>;
     public cascadeCount: number;
     public texelsPerPixel: number;
 
     protected _fitParams: IShadowCameraFitParams;
-    protected _splitDepths: number[];
+    protected _splitDepths: QueueArray<number>;
     protected _tiles: ViewDepthTiles;
 
     protected _camera: PlanetCamera | null;
@@ -88,17 +93,18 @@ export class ShadowCascadeFit {
     constructor(params: IShadowCascadeFitParams = {}) {
         this.minTexelsPerPixel = params.minTexelsPerPixel ?? 0.75;
         this.minTexelSize = params.minTexelSize ?? 0.1;
+        this.nearDistance = params.nearDistance ?? 50;
         this.qualityFalloff = 1.0;
         this.depthBiasOffset = params.depthBiasOffset ?? 0.0;
         this.viewAlignedLightUp = params.viewAlignedLightUp ?? true;
 
         this.fits = [];
-        this.depths = [];
+        this.depths = new QueueArray(10);
         this.cascadeCount = 0;
         this.texelsPerPixel = 0;
 
         this._fitParams = params;
-        this._splitDepths = [];
+        this._splitDepths = new QueueArray(10);
         this._tiles = new ViewDepthTiles();
 
         this._camera = null;
@@ -119,32 +125,46 @@ export class ShadowCascadeFit {
      * @param {ShadowMap[]} shadowMaps - Maps in the order the shadow manager holds them.
      * @param {PlanetCamera} camera - Main camera.
      * @param {Vec3} sunPos - Sun position.
-     * @returns {number} - Number of maps in use, 0 when nothing is seen.
+     * @param {number} [nearCount=0] - How many of the maps are near ones.
+     * @returns {number} - Number of slices, 0 when nothing is seen.
      */
-    public fit(shadowMaps: ShadowMap[], camera: PlanetCamera, sunPos: Vec3): number {
+    public fit(shadowMaps: ShadowMap[], camera: PlanetCamera, sunPos: Vec3, nearCount: number = 0): number {
         let maxCount = shadowMaps.length;
 
         this._ensureCascades(maxCount);
 
-        this.depths.length = 0;
+        this.depths.reset();
         this.cascadeCount = 0;
         this._tiles.isOutdated = false;
 
         if (maxCount > 0 && this.fits[0].updateTiles(this._tiles, camera, sunPos)) {
             this._camera = camera;
             this._resolution = shadowMaps[0].depthCamera.width;
-            this._near = Math.max(this._tiles.near, MIN_SLICE_DEPTH);
+
+            let near = Math.max(this._tiles.near, MIN_SLICE_DEPTH);
+
+            this._near = nearCount > 0 ? Math.max(near, this.nearDistance) : near;
             this._far = Math.max(this._tiles.far, this._near * MIN_SLICE_RATIO);
+
             this._measures.clear();
-            this.texelsPerPixel = this._split(maxCount);
-            this.cascadeCount = this.depths.length - 1;
+
+            this.texelsPerPixel = this._split(Math.max(maxCount - nearCount, 1));
+            this._splitNear(near, nearCount);
+            this.cascadeCount = Math.min(this.depths.length - 1, maxCount);
         }
 
         for (let i = 0; i < maxCount; i++) {
             let shadowMap = shadowMaps[i];
             let enabled =
                 i < this.cascadeCount &&
-                this.fits[i].fit(shadowMap.depthCamera, camera, this.depths[i], this.depths[i + 1], this._tiles);
+                this.depths.get(i) < this.depths.get(i + 1) &&
+                this.fits[i].fit(
+                    shadowMap.depthCamera,
+                    camera,
+                    this.depths.get(i),
+                    this.depths.get(i + 1),
+                    this._tiles
+                );
 
             shadowMap.enabled = enabled;
             shadowMap.depthCamera.enabled = enabled;
@@ -161,6 +181,15 @@ export class ShadowCascadeFit {
         for (let i = 0; i < this.fits.length; i++) {
             this.fits[i].depthBiasOffset = this.depthBiasOffset;
             this.fits[i].viewAlignedLightUp = this.viewAlignedLightUp;
+        }
+    }
+
+    /** Adds the near slices, each as many times deeper than the one before. */
+    protected _splitNear(near: number, count: number): void {
+        let far = Math.max(Math.min(this._near, this._tiles.far), near);
+
+        for (let i = count - 1; i >= 0; i--) {
+            this.depths.unshift(near * Math.pow(far / near, i / count));
         }
     }
 
@@ -200,12 +229,17 @@ export class ShadowCascadeFit {
      * Returns the lowest texels per pixel of the slices, or -1 when
      * they do not reach the farthest terrain.
      */
-    protected _splitWithQuality(scale: number, falloff: number, maxCount: number, outDepths: number[]): number {
+    protected _splitWithQuality(
+        scale: number,
+        falloff: number,
+        maxCount: number,
+        outDepths: QueueArray<number>
+    ): number {
         let far = this._far;
         let z = this._near;
         let quality = Infinity;
 
-        outDepths.length = 0;
+        outDepths.reset();
         outDepths.push(z);
 
         for (let i = 0; i < maxCount && z < far; i++) {
@@ -256,7 +290,7 @@ export class ShadowCascadeFit {
             depths.pop();
         }
 
-        let near = depths[depths.length - 1];
+        let near = depths.get(depths.length - 1);
         depths.push(this._far);
 
         return this._getTexelsPerPixel(near, this._far);

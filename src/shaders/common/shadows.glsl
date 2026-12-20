@@ -1,4 +1,4 @@
-const int MAX_SHADOW_MAPS = 6;
+const int MAX_SHADOW_MAPS = 8;
 
 // u_shadowMapParams layout:
 // x = depthBiasWorld   // occlusion bias in meters, from DepthCamera.depthBiasWorld
@@ -244,7 +244,10 @@ vec2 getShadowMapVisibilityData(int shadowMapIndex, vec3 rtcPos, vec3 normal) {
 
 
     #if SHADOW_MAP_PCF > 0
-    float transitionWidth = max(receiverLinearFwidth * float(SHADOW_MAP_PCF), SHADOW_MAP_MIN_TRANSITION);
+    float transitionWidth = max(
+        receiverLinearFwidth * float(SHADOW_MAP_PCF),
+        min(texelWorld * SHADOW_MAP_MIN_TRANSITION_TEXELS, SHADOW_MAP_MIN_TRANSITION)
+    );
 
     float visibility = 0.0;
     float coverage = 0.0;

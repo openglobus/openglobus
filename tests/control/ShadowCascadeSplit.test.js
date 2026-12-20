@@ -20,7 +20,10 @@ function split(height, far, maxCount, remember) {
     }
 
     const quality = fit._split(maxCount);
-    return { depths: [...fit.depths], quality, falloff: fit.qualityFalloff, measured };
+    const depths = [];
+    fit.depths.forEach((depth) => depths.push(depth));
+
+    return { depths, quality, falloff: fit.qualityFalloff, measured };
 }
 
 describe.each([

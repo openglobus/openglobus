@@ -30,6 +30,26 @@ describe("QueueArray as a queue", () => {
     });
 });
 
+describe("QueueArray.get", () => {
+    test("counts from the front whatever the items were added with", () => {
+        const q = new QueueArray(4);
+        ["c", "d", "e"].forEach((el) => q.push(el));
+        ["b", "a", "0"].forEach((el) => q.unshift(el));
+        q.shift();
+
+        expect([0, 1, 2, 3, 4].map((i) => q.get(i))).toEqual(["a", "b", "c", "d", "e"]);
+    });
+
+    test("counts from the new front after a reset", () => {
+        const q = new QueueArray(16);
+        q.unshift("a");
+        q.reset();
+        q.push("b");
+
+        expect(q.get(0)).toBe("b");
+    });
+});
+
 describe("QueueArray as a stack", () => {
     test("pop returns items in reverse push order", () => {
         const q = new QueueArray(16);

@@ -19,8 +19,10 @@ uniform vec4 uScaleByDistance;
 uniform float uFocusDistance;
 uniform mat4 projectionMatrix;
 uniform mat4 viewMatrix;
+uniform float casterDepthShare;
 
 flat out float depthNearScale;
+out float casterDepthOffset;
 
 void main(void) {
 
@@ -43,8 +45,8 @@ void main(void) {
     float distMetric = uFocusDistance > 0.0 ? uFocusDistance : lookLength;
     float scd = clamp(distMetric, uScaleByDistance[0], uScaleByDistance[1]) / uScaleByDistance[0];
     scd *= uScaleByDistance[2] > uScaleByDistance[1]
-        ? 1.0 - smoothstep(uScaleByDistance[1], uScaleByDistance[2], distMetric)
-        : 1.0;
+    ? 1.0 - smoothstep(uScaleByDistance[1], uScaleByDistance[2], distMetric)
+    : 1.0;
     scd *= uScaleByDistance[3];
 
     vec3 vert = qRotate(qRot, scd * (aVertexPosition * aScale + aTranslate)) + scd * aLocalPosition;
@@ -54,4 +56,11 @@ void main(void) {
 
     depthNearScale = getDepthNearScale(projectionMatrix);
     gl_Position.z += projectionMatrix[3][2] * (depthNearScale - 1.0);
+
+    // Depth clamp without EXT_depth_clamp:
+    // casters in front of near are not clipped, but get its depth.
+    // The depth is squeezed here and restored in the fragment shader.
+    float depth = gl_Position.z;
+    gl_Position.z = mix(depth, gl_Position.w, casterDepthShare);
+    casterDepthOffset = 0.5 * (depth - gl_Position.z);
 }

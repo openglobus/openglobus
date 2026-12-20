@@ -1,12 +1,13 @@
 import { cons } from "../../cons";
 import type { DepthCamera } from "../depthCamera/DepthCamera";
 import { varianceBlur } from "../../shaders/varianceBlur";
+import { Framebuffer } from "../../webgl/Framebuffer";
 import type { ShaderProgram } from "../../webgl/ShaderProgram";
 import type { Renderer } from "../Renderer";
 import { DEFAULT_SHADOW_TEXTURE_UNIT_START } from "../textureUnits";
 import { ShadowMap } from "./ShadowMap";
 
-export const MAX_SHADOW_MAPS = 6;
+export const MAX_SHADOW_MAPS = 8;
 export const VARIANCE_SHADOW_ENABLED = false;
 
 export class ShadowManager {
@@ -22,6 +23,12 @@ export class ShadowManager {
     protected _updateActiveShadowMaps: boolean;
 
     protected _depthArrayTexture: WebGLTexture | null;
+
+    //
+    // One depth buffer for all shadow maps. Saves video memory.
+    //
+    protected _sharedDepthFramebuffer: Framebuffer | null;
+
     protected _depthSize: number;
     protected _varianceBlurArrayTexture: WebGLTexture | null;
     protected _varianceBlurArraySize: number;
@@ -40,6 +47,7 @@ export class ShadowManager {
         this._updateActiveShadowMaps = true;
 
         this._depthArrayTexture = null;
+        this._sharedDepthFramebuffer = null;
         this._depthSize = 0;
         this._varianceBlurArrayTexture = null;
         this._varianceBlurArraySize = 0;
@@ -90,6 +98,7 @@ export class ShadowManager {
 
         const registered = depthCamera._handlerIndex === -1;
         if (registered) {
+            depthCamera.sharedDepthFramebuffer = this._sharedDepthFramebuffer;
             depthCameraHandler.add(depthCamera);
         }
 
@@ -145,6 +154,8 @@ export class ShadowManager {
     }
 
     protected _restoreFramebufferAttachment(shadowMap: ShadowMap): void {
+        shadowMap.depthCamera.sharedDepthFramebuffer = null;
+
         const gl = this._renderer.handler.gl;
         if (!gl) return;
 
@@ -446,6 +457,7 @@ export class ShadowManager {
         if (this._depthArrayTexture) {
             this._renderer.handler.gl?.deleteTexture(this._depthArrayTexture);
         }
+        this._sharedDepthFramebuffer?.destroy();
         this._depthArrayTexture = null;
         this._depthSize = 0;
     }
@@ -494,6 +506,17 @@ export class ShadowManager {
               );
 
         if (!tex) return false;
+
+        if (!this._sharedDepthFramebuffer) {
+            this._sharedDepthFramebuffer = new Framebuffer(h, {
+                width: size,
+                height: size,
+                depthComponent: this._renderer.depthComponent,
+                targets: []
+            });
+        }
+
+        this._sharedDepthFramebuffer.setSize(size, size);
 
         this._depthArrayTexture = tex;
         this._depthSize = size;

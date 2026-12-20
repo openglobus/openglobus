@@ -69,6 +69,15 @@ class QueueArray<T> {
         }
         return undefined;
     }
+
+    /**
+     * Returns the item by its index from the front, the index must be less than the length.
+     * @public
+     */
+    public get(index: number): T {
+        return this._array[this._shiftIndex + index];
+    }
+
     public forEach(callback: (el: T) => void) {
         for (let i = this._shiftIndex; i < this._popIndex; i++) {
             callback(this._array[i]);

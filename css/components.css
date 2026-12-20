@@ -1372,7 +1372,7 @@ DOCK
 }
 
 .og-cascade-shadow__stats {
-    height: calc(8 * 1.6em);
+    height: calc(10 * 1.6em);
     margin: 10px 5px 5px;
     font: 12px monospace;
     line-height: 1.6;
