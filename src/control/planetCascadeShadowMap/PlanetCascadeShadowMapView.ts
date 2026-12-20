@@ -1,9 +1,10 @@
-import { MAX_SHADOW_MAPS } from "../../renderer/shadows/ShadowManager";
 import { Checkbox } from "../../ui/Checkbox";
 import { Input } from "../../ui/Input";
 import { View } from "../../ui/View";
 import type { PlanetCascadeShadowMap } from "./PlanetCascadeShadowMap";
 
+const FOOTPRINT_CASCADE_COUNTS = [1, 2, 3, 4, 5, 6];
+const NEAR_CASCADE_COUNTS = [0, 1, 2, 3, 4];
 const SIZES = [512, 1024, 2048, 4096];
 const DEPTH_TILE_COUNTS = [8, 16, 24, 32, 48];
 
@@ -18,7 +19,11 @@ const SELECT_TEMPLATE = `<div class="og-input">
 </div>`;
 
 function formatDepth(depth: number): string {
-    return depth >= 10000 ? `${(depth / 1000).toFixed(1)}k` : `${Math.round(depth)}`;
+    return depth >= 10000 ? `${(depth / 1000).toFixed(1)}k` : depth.toFixed(depth < 10 ? 1 : 0);
+}
+
+function formatTexelSize(size: number): string {
+    return size < 0.1 ? `${(size * 1000).toFixed(1)} mm` : `${size.toFixed(2)} m`;
 }
 
 /** Settings and readouts of PlanetCascadeShadowMap. */
@@ -48,10 +53,17 @@ export class PlanetCascadeShadowMapView extends View<PlanetCascadeShadowMap> {
         this._addCheckbox("View-aligned maps", fit.viewAlignedLightUp, (v) => (fit.viewAlignedLightUp = v));
         this._addSelect(
             "Max footprint cascades",
-            Array.from({ length: MAX_SHADOW_MAPS }, (_, i) => i + 1),
+            FOOTPRINT_CASCADE_COUNTS,
             control.maxFootprintCascades,
             (v) => (control.maxFootprintCascades = v)
         );
+        this._addSelect(
+            "Near cascades",
+            NEAR_CASCADE_COUNTS,
+            control.nearCascadeCount,
+            (v) => (control.nearCascadeCount = v)
+        );
+        this._addNumber("Near distance, m", control.nearDistance, 10, (v) => (control.nearDistance = v));
         this._addSelect("Map size", SIZES, control.size, (v) => control.setSize(v));
         this._addSelect("Depth tiles", DEPTH_TILE_COUNTS, depthRange.tileCount, (v) => {
             depthRange.tileCount = v;
@@ -78,14 +90,18 @@ export class PlanetCascadeShadowMapView extends View<PlanetCascadeShadowMap> {
     protected _getStats(): string {
         let fit = this.model.fit;
         let lines = [
-            `cascades: ${fit.cascadeCount}`,
+            `cascades: ${this.model.shadowMaps.filter((s) => s.enabled).length}`,
             `texels/px: ${fit.texelsPerPixel.toFixed(2)}  falloff: ${fit.qualityFalloff.toFixed(2)}`
         ];
 
         for (let i = 0; i < fit.cascadeCount; i++) {
+            if (!this.model.shadowMaps[i].enabled) {
+                continue;
+            }
+
             let stats = fit.fits[i].stats;
             lines.push(
-                `#${i} depth ${formatDepth(fit.depths[i])}..${formatDepth(fit.depths[i + 1])}  texel ${stats.texelWorldSize.toFixed(2)} m  box ${Math.round(stats.orthoWidth)} m`
+                `#${i} depth ${formatDepth(fit.depths.get(i))}..${formatDepth(fit.depths.get(i + 1))}  texel ${formatTexelSize(stats.texelWorldSize)}  box ${formatDepth(stats.orthoWidth)} m`
             );
         }
 
