@@ -495,8 +495,8 @@ class Polyline {
     /**
      * Changes cartesian point coordinates of the path
      * @param {Vec3} coordinates - New coordinates
-     * @param {number} [index=0] - Path segment index
-     * @param {number} [segmentIndex=0] - Index of the point in the path segment
+     * @param {number} [index=0] - Index of the point in the path segment
+     * @param {number} [segmentIndex=0] - Path segment index
      * @param {boolean} [skipLonLat=false] - Do not update geodetic coordinates
      */
     public setPoint3v(coordinates: Vec3, index: number = 0, segmentIndex: number = 0, skipLonLat: boolean = false) {

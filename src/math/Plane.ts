@@ -1,4 +1,4 @@
-import { EPS5 } from "../math";
+import { EPS8 } from "../math";
 import { Vec3 } from "./Vec3";
 import { Line3 } from "./Line3";
 
@@ -43,8 +43,7 @@ class Plane {
     }
 
     public distance(p: Vec3): number {
-        let pp = this.getProjection(p);
-        return p.distance(pp);
+        return Math.abs(p.sub(this.p).dot(this.n)) / this.n.length();
     }
 
     public getProjection(v: Vec3, def?: Vec3): Vec3 {
@@ -54,7 +53,7 @@ class Plane {
     public getProjectionPoint(p: Vec3, vh?: Vec3): Vec3 {
         let v = p.sub(this.p),
             n = this.n,
-            dist = v.dot(n);
+            dist = v.dot(n) / n.dot(n);
 
         if (vh) {
             vh.copy(n).scale(dist);
@@ -72,11 +71,12 @@ class Plane {
         let az = u.z >= 0 ? u.z : -u.z;
 
         // test if the two planes are parallel
-        if (ax + ay + az < EPS5) {
+        let n1Length = Pn1.n.length();
+        if (ax + ay + az <= EPS8 * n1Length * Pn2.n.length()) {
             // Pn1 and Pn2 are near parallel
             // test if disjoint or coincide
             let v = Pn2.p.sub(Pn1.p);
-            if (Pn1.n.dot(v) == 0) {
+            if (Math.abs(Pn1.n.dot(v)) <= EPS8 * n1Length * Math.max(1, v.length())) {
                 // Pn2.V0 lies in Pn1
                 return COINCIDE; // Pn1 and Pn2 coincide
             } else {

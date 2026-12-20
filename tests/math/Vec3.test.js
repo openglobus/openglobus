@@ -13,3 +13,10 @@ describe("Vec3 slerp", () => {
         expect(b).toEqual(new Vec3(0, 1, 0));
     });
 });
+
+describe("Vec3 noncollinear", () => {
+    test("detects collinear and noncollinear vectors in the xy plane", () => {
+        expect(Vec3.noncollinear(new Vec3(0, 1, 0), new Vec3(1, 0, 0))).toBe(true);
+        expect(Vec3.noncollinear(new Vec3(1, 1, 0), new Vec3(2, 2, 0))).toBe(false);
+    });
+});

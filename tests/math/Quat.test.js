@@ -141,3 +141,118 @@ describe('Quat class', () => {
         expect(new Quat(1, 2, 3, 4).dot(new Quat(5, 6, 7, 8))).toBe(70);
     });
 });
+
+describe('Quat getRotationBetweenVectors', () => {
+    test('rotates a vector onto its exact opposite', () => {
+        for (const u of [Vec3.UNIT_X, Vec3.UNIT_Z, new Vec3(1, 2, 3).normal()]) {
+            const v = u.negateTo();
+            const q = Quat.getRotationBetweenVectors(u, v);
+            const qRes = Quat.getRotationBetweenVectorsRes(u, v, new Quat());
+
+            for (const r of [q.mulVec3(u), qRes.mulVec3(u)]) {
+                expect(r.x).toBeCloseTo(v.x, 12);
+                expect(r.y).toBeCloseTo(v.y, 12);
+                expect(r.z).toBeCloseTo(v.z, 12);
+            }
+        }
+    });
+
+    test('getRotationBetweenVectorsExt rotates by the angle between vectors that are not unit length', () => {
+        const cases = [
+            [new Vec3(2, 0, 0), new Vec3(0, 1, 0)],
+            [new Vec3(0, 0, 5), new Vec3(3, 0, 3)],
+            [new Vec3(1, 2, 3), new Vec3(-4, 0.5, 2)]
+        ];
+        for (const [u, v] of cases) {
+            const q = Quat.getRotationBetweenVectorsExt(u, v);
+            const r = q.mulVec3(u.getNormal());
+            const n = v.getNormal();
+            expect(r.x).toBeCloseTo(n.x, 12);
+            expect(r.y).toBeCloseTo(n.y, 12);
+            expect(r.z).toBeCloseTo(n.z, 12);
+        }
+    });
+});
+
+describe('Quat spherical coordinates', () => {
+    test('setFromSphericalCoords uses a unit rotation axis', () => {
+        const q = new Quat().setFromSphericalCoords(0, 0, Math.PI / 2);
+        expect(q.x).toBeCloseTo(0, 12);
+        expect(q.y).toBeCloseTo(0, 12);
+        expect(q.z).toBeCloseTo(Math.SQRT1_2, 12);
+        expect(q.w).toBeCloseTo(Math.SQRT1_2, 12);
+    });
+
+    test('getSphericalCoords returns a negative longitude wrapped in radians', () => {
+        const q = Quat.axisAngleToQuat(new Vec3(-1, 0, 0), Math.PI / 2);
+        expect(q.getSphericalCoords().lon).toBeCloseTo((3 * Math.PI) / 2, 12);
+    });
+
+    test('getSphericalCoords returns the lat, lon and angle setFromSphericalCoords was given', () => {
+        for (const [lat, lon, angle] of [
+            [0.3, 1.2, 0.8],
+            [-0.7, 4.0, 2.5],
+            [1.1, 0.1, Math.PI / 3]
+        ]) {
+            const c = new Quat().setFromSphericalCoords(lat, lon, angle).getSphericalCoords();
+            expect(c.lat).toBeCloseTo(lat, 12);
+            expect(c.lon).toBeCloseTo(lon, 12);
+            expect(c.alpha).toBeCloseTo(angle, 12);
+        }
+    });
+
+    test('getEulerAngles returns a pitch of pi/2, not NaN, at 90 degrees', () => {
+        const e = new Quat().setFromEulerAngles(Math.PI / 2, 0.5, 0.1).getEulerAngles();
+        expect(e.pitch).toBeCloseTo(Math.PI / 2, 12);
+    });
+
+    test('getEulerAngles is the inverse of setFromEulerAngles', () => {
+        for (let pitch = -85; pitch <= 85; pitch += 17) {
+            for (let yaw = -175; yaw <= 180; yaw += 35) {
+                for (let roll = -175; roll <= 180; roll += 35) {
+                    const e = new Quat()
+                        .setFromEulerAngles(pitch * RADIANS, yaw * RADIANS, roll * RADIANS)
+                        .getEulerAngles();
+                    expect(e.pitch).toBeCloseTo(pitch * RADIANS, 12);
+                    expect(e.yaw).toBeCloseTo(yaw * RADIANS, 12);
+                    expect(e.roll).toBeCloseTo(roll * RADIANS, 12);
+                }
+            }
+        }
+    });
+
+    test('setFromEulerAngles rotates roll around X, pitch around Y and yaw around Z', () => {
+        const angle = 0.3;
+        for (const [q, axis] of [
+            [new Quat().setFromEulerAngles(0, 0, angle), Quat.xRotation(angle)],
+            [new Quat().setFromEulerAngles(angle, 0, 0), Quat.yRotation(angle)],
+            [new Quat().setFromEulerAngles(0, angle, 0), Quat.zRotation(angle)]
+        ]) {
+            expect(q.x).toBeCloseTo(axis.x, 12);
+            expect(q.y).toBeCloseTo(axis.y, 12);
+            expect(q.z).toBeCloseTo(axis.z, 12);
+            expect(q.w).toBeCloseTo(axis.w, 12);
+        }
+    });
+
+    test('getSphericalCoords does not return NaN for an axis at a pole', () => {
+        const q = new Quat(0, Math.sin(0.5) * (1 + 1e-15), 0, Math.cos(0.5));
+        const c = q.getSphericalCoords();
+        expect(c.lat).toBeCloseTo(Math.PI / 2, 6);
+        expect(Number.isNaN(c.alpha)).toBe(false);
+    });
+});
+
+describe('Quat.getLookAtSourceDest', () => {
+    test('leaves the destination point unchanged', () => {
+        const source = new Vec3(1, 2, 3);
+        const dest = new Vec3(4, -2, 8);
+
+        const q1 = Quat.getLookAtSourceDest(source, dest);
+        expect([dest.x, dest.y, dest.z]).toEqual([4, -2, 8]);
+        expect([source.x, source.y, source.z]).toEqual([1, 2, 3]);
+
+        const q2 = Quat.getLookAtSourceDest(source, dest);
+        expect([q2.x, q2.y, q2.z, q2.w]).toEqual([q1.x, q1.y, q1.z, q1.w]);
+    });
+});

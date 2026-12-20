@@ -408,32 +408,12 @@ export function solve_iteration(f: (x: number) => number, x0: number, err: numbe
 }
 
 /**
- *
- * @param a - First bearing angle
- * @param b - Second bearing angle
- * @returns {number}
- */
-function getAngleDirection(a: number, b: number): number {
-    let a_y = Math.cos(a),
-        a_x = Math.sin(a),
-        b_y = Math.cos(b),
-        b_x = Math.sin(b);
-    let c = a_y * b_x - b_y * a_x,
-        d = a_x * b_x + a_y * b_y;
-    if (c > 0.0) {
-        return Math.acos(d);
-    }
-    return -Math.acos(d);
-}
-
-/**
- * Returns angle between two azimuths
- * @param {number} a - First azimuth angle
- * @param {number} b - Second azimuth angle
- * @returns {number}
+ * Returns the signed angle from azimuth b to azimuth a, in degrees.
+ * The result is in [-180, 180): azimuths exactly 180 degrees apart give -180.
+ * @param {number} a - First azimuth angle in degrees
+ * @param {number} b - Second azimuth angle in degrees
+ * @returns {number} - Angle in degrees, in [-180, 180)
  */
 export function getAngleBetweenAzimuths(a: number, b: number): number {
-    a = zeroTwoPI(a);
-    b = zeroTwoPI(b);
-    return ((((a - b) % 360) + 360 + 180) % 360) - 180;
+    return mod(a - b + 180, 360) - 180;
 }

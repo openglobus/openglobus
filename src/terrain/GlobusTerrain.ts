@@ -128,7 +128,7 @@ class GlobusTerrain extends EmptyTerrain {
 
         this.equalizeNormals = true;
 
-        this.name = name || "openglobus";
+        this._name = name || "openglobus";
 
         this.url = options.url || "https://{s}.srtm3.openglobus.org/{z}/{y}/{x}.ddm";
 
@@ -289,6 +289,10 @@ class GlobusTerrain extends EmptyTerrain {
                     });
 
                     callback(0);
+                } else if (response.status === "offline") {
+                    // The connection is lost: the next call loads the tile again
+                    delete this._fetchCache[tileIndex];
+                    callback(0);
                 } else {
                     // @ts-ignore
                     this._fetchCache[tileIndex] = null;
@@ -392,6 +396,9 @@ class GlobusTerrain extends EmptyTerrain {
                     segment.terrainIsLoading = false;
                 } else if (response.status === "error") {
                     this._onTerrainError(segment, response);
+                } else if (response.status === "offline") {
+                    // The connection is lost: the segment keeps loading and shows the parent terrain,
+                    // it is loaded again when the connection is restored
                 } else {
                     segment.terrainIsLoading = false;
                 }

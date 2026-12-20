@@ -450,6 +450,7 @@ export class NormalMapCreator {
     public queue(segment: Segment) {
         segment._inTheQueue = true;
         this._queue.push(segment);
+        this._planet.renderer?.requestRedraw();
     }
 
     public unshift(segment: Segment) {

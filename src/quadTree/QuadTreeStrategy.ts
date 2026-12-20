@@ -14,6 +14,7 @@ import type { Camera } from "../camera/Camera";
 import type { DepthCamera } from "../renderer/depthCamera/DepthCamera";
 import * as math from "../math";
 import { createEvents, EventsHandler } from "../Events";
+import { NetworkMonitor } from "../utils/NetworkMonitor";
 
 export type QuadTreeStrategyEventsList = ["rendercompleted", "terraincompleted"];
 
@@ -288,7 +289,10 @@ export class QuadTreeStrategy {
     }
 
     protected _checkRendercompleted() {
-        if (!this.renderReady || !this.terrainReady || !this._viewCamerasTerrainCompleted) {
+        if (
+            (!this.renderReady || !this.terrainReady || !this._viewCamerasTerrainCompleted) &&
+            NetworkMonitor.getDefault().isOnline
+        ) {
             this.planet.renderer!.requestRedraw();
         }
 
@@ -479,7 +483,6 @@ export class QuadTreeStrategy {
     }
 
     protected _clearRenderNodesInFrustum() {
-        1;
         for (let i = 0, len = this._renderedNodesInFrustum.length; i < len; i++) {
             this._renderedNodesInFrustum[i].length = 0;
             this._renderedNodesInFrustum[i] = [];

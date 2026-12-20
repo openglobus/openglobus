@@ -1,0 +1,48 @@
+/* =============================== */
+/*           DARK THEME            */
+/* A theme is this block of roles, nothing else. Put the class on any */
+/* ancestor - body, or a single globus container for a per-map theme. */
+/* The dark one is also what :root falls back to. */
+/* =============================== */
+
+:root,
+.og-theme-dark {
+    /* Surfaces */
+    --og-surface: var(--og-neutral-900); /*dialogs, map buttons, inputs*/
+    --og-surface-raised: var(--og-neutral-850); /*dock, selects, tracks, dividers*/
+    --og-surface-selected: var(--og-neutral-800); /*active buttons, checked*/
+
+    /* Borders */
+    --og-border: var(--og-neutral-700);
+    --og-border-strong: var(--og-neutral-500); /*checkbox border, minor marks*/
+
+    /* Content */
+    --og-text: var(--og-neutral-200);
+    --og-text-muted: var(--og-neutral-400); /*muted text, visible layer*/
+    --og-icon: var(--og-neutral-300);
+    --og-on-selected: var(--og-white); /*checkmark, icon of an active button*/
+
+    /* States */
+    --og-hover: #ffffff17;
+    --og-pressed: #ffffff29;
+
+    /* Scrollbars, and the colour scheme of native widgets */
+    --og-scrollbar-thumb: #80808059;
+    --og-scrollbar-thumb-hover: #8080808c;
+    --og-color-scheme: dark;
+
+    /* Shadows and scrims */
+    --og-shadow: rgba(0, 0, 0, 0.25);
+    --og-scrim: #191a1cb3; /*caption over a thumbnail*/
+
+    /* Compass needle */
+    --og-compass-south: #cecece;
+
+    /* Timeline, partly drawn on a canvas from TimelineView */
+    --og-timeline-button: var(--og-neutral-500);
+    --og-timeline-button-active: var(--og-neutral-300);
+    --og-timeline-button-icon: var(--og-surface);
+    --og-timeline-notch: #bfbfbf;
+    --og-timeline-notch-pm: #737373;
+    --og-timeline-time: #bfbfbf;
+}

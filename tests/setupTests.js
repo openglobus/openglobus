@@ -1,4 +1,8 @@
 import { Worker } from "./worker";
+import { NetworkMonitor } from "../src/utils/NetworkMonitor";
+
+// Failed requests in tests do not ping the real heartbeat URL, tests of the lost connection mock the monitor
+NetworkMonitor.getDefault().enabled = false;
 
 
 window.Worker = Worker;

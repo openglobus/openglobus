@@ -4,6 +4,9 @@ import type { WebGLBufferExt, WebGLTextureExt, Texture3DParams } from "../webgl/
 import { Mat4 } from "../math/Mat4";
 import { RADIANS_HALF } from "../math";
 
+// Draws before the planet and sky atmosphere
+const SKYBOX_DRAW_PRIORITY = -20000;
+
 class SkyBox extends Scene {
     public params: Texture3DParams;
     public size: number;
@@ -38,11 +41,11 @@ class SkyBox extends Scene {
         this.texture = h.loadCubeMapTexture(this.params, gl.SRGB8_ALPHA8, gl.LINEAR);
         this._createBuffers();
         this.drawMode = gl.TRIANGLES;
-        this.renderer!.events.on("predraw", this._onPredraw, this);
+        this.renderer!.events.on("draw", this._drawSkyBox, this, SKYBOX_DRAW_PRIORITY);
     }
 
     public override onremove() {
-        this.renderer?.events.off("predraw", this._onPredraw);
+        this.renderer?.events.off("draw", this._drawSkyBox);
     }
 
     public setSize(size: number) {
@@ -53,10 +56,11 @@ class SkyBox extends Scene {
         }
     }
 
-    protected _onPredraw = () => {
+    protected _drawSkyBox = () => {
         let h = this.renderer!.handler;
         let gl = h.gl!;
         let cam = this.renderer!.activeCamera!;
+        cam.update();
         gl.disable(gl.DEPTH_TEST);
 
         h.programs.skybox.activate();

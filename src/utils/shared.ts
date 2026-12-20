@@ -223,25 +223,22 @@ export function htmlColorToRgb(htmlColor: string): Vec3 {
  */
 export function stringTemplate(template: string, params?: any): string {
     return template.replace(/{[^{}]+}/g, function (key) {
-        return params[key.replace(/[{}]+/g, "")] || "";
+        return params[key.replace(/[{}]+/g, "")] ?? "";
     });
 }
 
 /**
- * Replace template substrings between '${...}' tokens.
- * Also supports escaped '\${...}' tokens emitted by GLSL bundlers.
- * @param {string} template - String with templates in "${" and "}"
- * @param {Object} params - Template named object with subsrtings.
+ * Replaces '${key}' placeholders in GLSL shader source. Unlike {@link stringTemplate},
+ * it leaves '{...}' blocks of the shader code untouched.
+ * Also supports escaped '\${key}' tokens emitted by GLSL bundlers.
+ * Missing keys are replaced with an empty string.
+ * @param {string} template - Shader source with "${key}" placeholders.
+ * @param {Object} [params] - Values by placeholder key.
  * @returns {string} -
  *
- * @example <caption>Example from og.terrain that replaces tile indexes in url:</caption>
- * var substrings = {
- *       "x": 12,
- *       "y": 15,
- *       "z": 8
- * }
- * og.utils.stringTemplate2("http://earth3.openglobus.org/${z}/${y}/${x}.ddm", substrings);
- * //returns http://earth3.openglobus.org/8/15/12.ddm
+ * @example
+ * og.utils.stringTemplate2("#define AP_WIDTH float(${AP_WIDTH})\nvoid main() { ... }", { AP_WIDTH: 32 });
+ * //returns "#define AP_WIDTH float(32)\nvoid main() { ... }"
  */
 export function stringTemplate2(template: string, params?: Record<string, any>): string {
     return template.replace(/\\?\$\{([^}]+)\}/g, (_, key) => {
@@ -286,7 +283,7 @@ export function defaultString(str?: string, def: string = ""): string {
 }
 
 export function createVec2(v?: number | Vec2 | NumberArray2 | null, def?: Vec2): Vec2 {
-    if (v) {
+    if (v != null) {
         if (isNumber(v)) {
             return new Vec2(v as number, v as number);
         } else if (v instanceof Vec2) {
@@ -326,7 +323,7 @@ export function createScaleByDistance(v: NumberArray3 | NumberArray4 | undefined
 }
 
 export function createVec3(v?: number | Vec3 | Vec2 | NumberArray3 | NumberArray2 | null, def?: Vec3): Vec3 {
-    if (v) {
+    if (v != null) {
         if (isNumber(v)) {
             return new Vec3(v as number, v as number, v as number);
         } else if (v instanceof Vec3) {
@@ -721,16 +718,19 @@ export function base64StringToBlog(string: string): Blob {
 //    return 0 <= res[0] && res[0] <= 1 && 0 <= lambda1 && lambda1 <= 1 && 0 <= lambda2 && lambda2 <= 1;
 //};
 
+export type ThrottledFunc = ((...args: any[]) => void) & { cancel: () => void };
+
 /**
- * Callback throttling
+ * Callback throttling. The returned function has a `cancel` method that drops a pending
+ * call and resets the window, so the next call runs immediately.
  * @param {any} func
  * @param {Number} limit
  * @param {boolean} [skip]
  */
-export function throttle(func: Function, limit: number, skip: boolean = false) {
+export function throttle(func: Function, limit: number, skip: boolean = false): ThrottledFunc {
     let lastFunc: any;
     let lastRan: number = 0;
-    return function () {
+    const throttled = function () {
         const args = arguments;
         if (!lastRan) {
             func.apply(null, args);
@@ -750,6 +750,14 @@ export function throttle(func: Function, limit: number, skip: boolean = false) {
             );
         }
     };
+
+    throttled.cancel = function () {
+        clearTimeout(lastFunc);
+        lastFunc = undefined;
+        lastRan = 0;
+    };
+
+    return throttled;
 }
 
 /**

@@ -44,10 +44,7 @@ export class CameraLock extends Control {
         this._viewDir = new Vec3(0, 0, 0);
     }
 
-    public override onactivate() {
-        if (this.renderer) {
-        }
-    }
+    public override onactivate() {}
 
     public override ondeactivate() {
         if (this.renderer) {
@@ -57,8 +54,6 @@ export class CameraLock extends Control {
 
     public override oninit() {
         this.activate();
-        if (this.renderer) {
-        }
     }
 
     public flyCartesian(cartesian: Vec3, dist = MIN_VIEW_DISTANCE) {

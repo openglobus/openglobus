@@ -195,8 +195,10 @@ class Input extends View<null> {
     protected _onMouseWheel = (e: WheelEvent) => {
         //@ts-ignore
         e = e || window.event;
-        e.preventDefault();
         e.stopPropagation();
+        if (this._type === "number" && e.target === this.$input && document.activeElement === this.$input) {
+            e.preventDefault();
+        }
     };
 
     protected _onMouseWheelFF = (e: WheelEvent) => {

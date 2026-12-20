@@ -39,3 +39,17 @@ describe("the normal map size", () => {
         expect(nmc._framebuffer.setSize).toHaveBeenCalledTimes(1);
     });
 });
+
+describe("the normal map queue", () => {
+    test("requests a frame, so that the idle mode draws the queued normal maps", () => {
+        const planet = { renderer: { requestRedraw: vi.fn() } };
+        const nmc = new NormalMapCreator(planet);
+        const segment = {};
+
+        nmc.queue(segment);
+
+        expect(segment._inTheQueue).toBe(true);
+        expect(nmc.isIdle).toBe(false);
+        expect(planet.renderer.requestRedraw).toHaveBeenCalledTimes(1);
+    });
+});

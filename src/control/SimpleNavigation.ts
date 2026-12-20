@@ -214,7 +214,6 @@ export class SimpleNavigation extends Control {
             if (this._lookPos) {
                 this._up = Vec3.UP;
             } else {
-                const cam = this.renderer.activeCamera;
                 let pl = new Plane(Vec3.ZERO, Vec3.UP);
                 this._lookPos = new Vec3();
                 e.ray.hitPlaneRes(pl, this._lookPos);

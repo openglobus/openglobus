@@ -39,7 +39,8 @@ type VectorEventsList = [
     //"entitymove",
     "draw",
     "entityadd",
-    "entityremove"
+    "entityremove",
+    "entitychangename"
 ];
 
 export type VectorEventsType = EventsHandler<VectorEventsList> & BaseTileMaterialLayerEventsType;
@@ -106,6 +107,8 @@ function _entitiesConstructor(entities: Entity[] | IEntityParams[]): Entity[] {
  * @fires remove
  * @fires entityadd
  * @fires entityremove
+ * @fires entitychangename
+ * @fires changename
  * @fires visibilitychange
  */
 class Vector extends BaseTileMaterialLayer {
@@ -1121,7 +1124,13 @@ const VECTOR_EVENTS: VectorEventsList = [
      * Triggered when entity removes from the collection.
      * @event EventsHandler<VectorEventsList>#entityremove
      */
-    "entityremove"
+    "entityremove",
+
+    /**
+     * Triggered when entity name changes.
+     * @event EventsHandler<VectorEventsList>#entitychangename
+     */
+    "entitychangename"
 ];
 
 export { Vector };

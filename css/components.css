@@ -1,0 +1,1359 @@
+.og-map-button {
+    height: 40px;
+    width: 40px;
+    position: absolute;
+    outline: none;
+    cursor: pointer;
+    z-index: 1;
+    background-color: var(--og-surface);
+}
+
+.og-control-container {
+    position: absolute;
+    top: 12px;
+    z-index: 2;
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 8px;
+    width: min(136px, calc(100% - 24px));
+    box-sizing: border-box;
+    pointer-events: none;
+}
+
+.og-control-container > * {
+    pointer-events: auto;
+}
+
+.og-control-container .og-map-button {
+    position: relative;
+    top: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    left: auto !important;
+    margin: 0;
+    flex: 0 0 auto;
+}
+
+.og-fps-button .og-button-text {
+    font-family: monospace;
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+    user-select: none;
+}
+
+.og-button.og-fps-button:hover {
+    background-image: none;
+}
+
+.og-control-container__top-left {
+    left: 10px;
+    justify-content: flex-start;
+}
+
+.og-control-container__top-right {
+    right: 12px;
+    justify-content: flex-end;
+}
+
+.og-control-container__bottom-right {
+    top: auto;
+    bottom: 12px;
+    right: 12px;
+    width: auto;
+    max-width: calc(100% - 24px);
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: flex-end;
+}
+
+.og-control-container .og-scale-container,
+.og-control-container .og-coordinates {
+    position: relative;
+    top: auto !important;
+    right: auto !important;
+    bottom: auto !important;
+    left: auto !important;
+    margin: 0;
+}
+
+.og-control-container__bottom-right .og-scale-container {
+    order: 0;
+}
+
+.og-control-container__bottom-right .og-coordinates {
+    order: 1;
+}
+
+.ogCenterIcon {
+    height: 12px;
+    width: 12px;
+    margin-bottom: -3.5px;
+    margin-right: -7.5px;
+    bottom: 50%;
+    right: 50%;
+    position: absolute;
+}
+
+.ogHandPoiner {
+    cursor: pointer;
+}
+
+.defaultText {
+    position: absolute;
+    top: 0;
+    left: 0;
+    color: var(--og-on-map-text);
+}
+
+.ogGrabbingPoiner {
+    cursor: grabbing !important;
+}
+
+.og-inner {
+    width: 100%;
+    height: 100%;
+    float: left;
+    position: relative;
+    -webkit-user-select: none;
+    -moz-user-select: none;
+    -khtml-user-select: none;
+    -ms-user-select: none;
+    overflow: hidden;
+}
+
+.og-attribution {
+    background: var(--og-attribution-bg);
+    text-align: right;
+    bottom: 0;
+    left: 0;
+    position: absolute;
+    padding: 1px 0 1px 0;
+    line-height: 1.375em;
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+}
+
+.og-attribution,
+.og-attribution * {
+    font-family: "Segoe UI", Frutiger, "Frutiger Linotype", "Dejavu Sans", "Helvetica Neue", Arial, sans-serif;
+    font-size: 0.7rem;
+}
+
+.og-attribution a {
+    color: var(--og-attribution-link);
+    text-decoration: none;
+}
+
+.og-attribution a:hover {
+    text-decoration: underline;
+}
+
+.og-attribution__layers {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    min-width: 0;
+}
+
+/* "Powered by OpenGlobus" label, see src/control/PoweredBy.ts */
+.og-attribution__powered-by {
+    margin-left: 5px;
+    margin-right: 5px;
+    flex: 0 0 auto;
+    white-space: nowrap;
+    color: var(--og-attribution-text);
+}
+
+.og-attribution .og-attribution__layer {
+    margin-left: 5px;
+    margin-right: 5px;
+    align-items: center;
+    display: inline;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+    color: var(--og-attribution-text);
+}
+
+/* A "|" between every two neighbouring attribution entries. The separator
+   carries the spacing itself, so the entry's own left margin is dropped. */
+.og-attribution__layer + .og-attribution__layer,
+.og-attribution__layers:not(:empty) + .og-attribution__powered-by {
+    margin-left: 0;
+}
+
+.og-attribution__layer + .og-attribution__layer::before,
+.og-attribution__layers:not(:empty) + .og-attribution__powered-by::before {
+    content: "|";
+    margin-right: 5px;
+    color: var(--og-attribution-text);
+    opacity: 0.5;
+}
+
+.og-attribution img {
+    max-height: 1.3em;
+}
+
+/* =============================== */
+/*         INPUTS STYLING          */
+/* =============================== */
+
+input {
+    accent-color: var(--og-surface-selected);
+    cursor: pointer;
+}
+
+.og-hide {
+    display: none !important;
+}
+
+.og-not-visible {
+    visibility: hidden !important;
+}
+
+.og-ddialog {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    padding: 5px;
+    box-shadow: 0 0 16px var(--og-shadow);
+    background-color: var(--og-surface);
+    border: 1px solid;
+    border-color: var(--og-border);
+    border-radius: 8px;
+    overflow: auto;
+}
+
+.og-ddialog .og-ddialog-header {
+    width: 100%;
+    height: 40px;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    position: relative;
+    padding: 0 8px 0 12px;
+    gap: 8px;
+    z-index: 1;
+    color: var(--og-text);
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.og-ddialog .og-ddialog-header .og-ddialog-header__title {
+    color: var(--og-text);
+    pointer-events: none;
+    font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.og-ddialog .og-ddialog-header .og-ddialog-header__buttons {
+    display: flex;
+    flex-direction: row;
+    justify-content: flex-end;
+}
+
+.og-ddialog .og-ddialog-header .og-ddialog-header__buttons .og-button {
+    width: 26px;
+    height: 26px;
+    padding: 0;
+    border-radius: 4px;
+    /* For icons sized in em, like the close one */
+    font-size: 16px;
+}
+
+.og-ddialog .og-ddialog-header .og-ddialog-header__buttons .og-button svg {
+    width: 16px;
+    height: 16px;
+}
+
+.og-ddialog .og-ddialog-container {
+    overflow: auto;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    font-family: "Segoe UI", Frutiger, "Frutiger Linotype", "Dejavu Sans", "Helvetica Neue", Arial, sans-serif;
+    font-size: 14px;
+}
+
+.og-ddialog.dragging {
+    user-select: none;
+}
+
+.og-ddialog .og-ddialog-resize-handle {
+    display: block;
+    position: absolute;
+    right: 0px;
+    bottom: 0px;
+    width: 20px;
+    height: 20px;
+    cursor: nwse-resize;
+    touch-action: none;
+    z-index: 2;
+}
+
+/* Scrollbars: standard properties where supported, WebKit pseudo-elements in older Safari and Chromium */
+@supports (scrollbar-color: auto) {
+    .og-ddialog {
+        scrollbar-color: var(--og-scrollbar-thumb) transparent;
+    }
+
+    /* Not inherited, unlike the color */
+    .og-ddialog,
+    .og-ddialog * {
+        scrollbar-width: thin;
+    }
+}
+
+@supports not (scrollbar-color: auto) {
+    .og-ddialog::-webkit-scrollbar,
+    .og-ddialog ::-webkit-scrollbar {
+        width: 8px;
+        height: 8px;
+        background: transparent;
+    }
+
+    /* Painted white unless told otherwise */
+    .og-ddialog::-webkit-scrollbar-corner,
+    .og-ddialog ::-webkit-scrollbar-corner {
+        background: transparent;
+    }
+
+    .og-ddialog::-webkit-scrollbar-thumb,
+    .og-ddialog ::-webkit-scrollbar-thumb {
+        border-radius: 4px;
+        background: var(--og-scrollbar-thumb);
+    }
+
+    .og-ddialog::-webkit-scrollbar-thumb:hover,
+    .og-ddialog ::-webkit-scrollbar-thumb:hover {
+        background: var(--og-scrollbar-thumb-hover);
+    }
+}
+
+.og-button {
+    display: flex;
+    align-items: center;
+    align-content: center;
+    padding: 2px;
+    flex-direction: row;
+    cursor: default;
+    justify-content: center;
+    color: var(--og-icon);
+    border-radius: 6px;
+}
+
+.og-button .og-button-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 0;
+}
+
+.og-button svg {
+    width: 24px;
+    height: 24px;
+    display: block;
+}
+
+.og-button svg path {
+    fill: var(--og-icon);
+}
+
+.og-button__active.og-button svg,
+.og-button__active.og-button svg path {
+    fill: var(--og-on-selected);
+}
+
+.og-button .og-button-text {
+    font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+    font-size: 14px;
+    font-weight: 400;
+}
+
+.og-button:hover {
+    background-image: linear-gradient(var(--og-hover), var(--og-hover));
+}
+
+.og-button:active {
+    background-image: linear-gradient(var(--og-pressed), var(--og-pressed));
+}
+
+.og-button-size__20 {
+    height: 20px;
+    width: 20px;
+}
+
+.og-button__active {
+    background-color: var(--og-surface-selected);
+}
+
+/* =============================== */
+/* 1 - LAYER SWITCHER */
+
+.og-layerSwitcher {
+    position: relative;
+    color: var(--og-text);
+    width: 100%;
+    height: 100%;
+    overflow-x: hidden;
+    overflow-y: auto;
+}
+
+.og-layerSwitcher__title {
+    position: relative;
+    color: var(--og-text-muted);
+    font-size: 14px;
+    width: 100%;
+    padding: 5px;
+}
+
+.og-layerSwitcher__list {
+    position: relative;
+    width: 100%;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    padding: 2px;
+}
+
+.og-layerSwitcher__layerButton {
+    width: 70px;
+    height: 70px;
+    position: relative;
+    background-color: var(--og-surface-raised);
+    cursor: pointer;
+    border-radius: 7px;
+    margin: 3px;
+    border: 2px solid rgba(0, 0, 0, 0);
+    padding: 0;
+    display: flex;
+    flex-direction: column-reverse;
+}
+
+.og-layerSwitcher__layerButton.og-layerSwitcher__visible {
+    border: 2px solid var(--og-text-muted);
+}
+
+.og-layerSwitcher__layerButton.og-layerSwitcher__visible img {
+    opacity: 1;
+}
+
+.og-layerSwitcher__layerButton img {
+    width: 100%;
+    height: 100%;
+    border-radius: 7px;
+    position: absolute;
+    left: 0;
+    top: 0;
+    opacity: 1;
+}
+
+.og-layerSwitcher__layerButton img:hover {
+    opacity: 1;
+}
+
+.og-layerSwitcher__layerButton_title {
+}
+
+.og-layerSwitcher__name {
+    color: var(--og-text);
+    font-size: 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    padding: 3px;
+    background-color: var(--og-scrim);
+    bottom: 0;
+    border-bottom-left-radius: 7px;
+    border-bottom-right-radius: 7px;
+    z-index: 10;
+}
+
+/* =============================== */
+.displayNone {
+    display: none;
+}
+
+.displayBlock {
+    display: block;
+}
+
+/* =============================== */
+/* RULER */
+/* =============================== */
+
+.ogConsole {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    max-height: 70%;
+    overflow: auto;
+    font-size: 14px;
+    font-family: Arial;
+    background-color: var(--og-console-bg);
+    color: var(--og-console-text);
+    z-index: 100000000;
+}
+
+.ogConsole-text {
+    padding: 7px;
+    overflow: hidden;
+}
+
+.ogConsole-error {
+    color: var(--og-error);
+}
+
+.ogConsole-warning {
+    color: var(--og-warning);
+}
+
+/**
+ *DebugInfo
+ */
+
+.og-debuginfo_controls {
+    padding-bottom: 8px;
+    display: flex;
+}
+
+.og-debuginfo_controls-button {
+    width: 25px;
+    height: 25px;
+    float: left;
+    margin: 3px;
+}
+
+.og-debug-info {
+    color: var(--og-text);
+    font-size: 12px;
+    padding: 10px;
+}
+
+.og-debug-info .og-watch-line {
+    width: 100%;
+    padding-bottom: 5px;
+    display: flex;
+    flex-direction: row;
+}
+
+.og-watch-line .og-watch-label {
+    color: var(--og-text-muted);
+    width: 200px;
+}
+
+.og-watch-line .og-watch-value {
+    margin-left: 15px;
+}
+
+.og-popup {
+    position: absolute;
+    text-align: center;
+    bottom: -2px;
+}
+
+.og-popup-content-wrapper,
+.og-popup-tip {
+    background: var(--og-popup-bg);
+    color: var(--og-popup-text);
+    box-shadow: 0 3px 14px var(--og-popup-shadow);
+}
+
+.og-popup-content-wrapper {
+    background: var(--og-popup-bg);
+    color: var(--og-popup-text);
+    box-shadow: 0 3px 14px var(--og-popup-shadow);
+    padding: 1px;
+    text-align: left;
+    border-radius: 8px;
+    min-width: 30px;
+    min-height: 17px;
+}
+
+.og-popup-content {
+    margin: 20px 5px 5px;
+    line-height: 1.4;
+}
+
+.og-popup-tip-container {
+    width: 40px;
+    height: 20px;
+    position: absolute;
+    left: 50%;
+    margin-left: -20px;
+    overflow: hidden;
+    pointer-events: none;
+    bottom: -19px;
+}
+
+.og-popup-tip {
+    width: 17px;
+    height: 17px;
+    padding: 1px;
+    margin: -10px auto 0;
+    -webkit-transform: rotate(45deg);
+    -moz-transform: rotate(45deg);
+    -ms-transform: rotate(45deg);
+    transform: rotate(45deg);
+}
+
+.og-popup-toolbar {
+    position: absolute;
+    top: 3px;
+    right: 2px;
+    display: inline-block;
+}
+
+.og-popup-btn {
+    width: 15px;
+    height: 15px;
+    cursor: pointer;
+    float: right;
+}
+
+.og-popup-btn:hover {
+    color: var(--og-popup-button-hover);
+}
+
+.og-popup-title {
+    position: absolute;
+    left: 5px;
+    top: 3px;
+    font-size: 14px;
+}
+
+.og-scale-container {
+    position: absolute;
+    right: 320px;
+    bottom: 30px;
+}
+
+.og-scale-label {
+    position: relative;
+    color: var(--og-on-map-text);
+    font-family: "Segoe UI", Frutiger, "Frutiger Linotype", "Dejavu Sans", "Helvetica Neue", Arial, sans-serif;
+    font-size: 12px;
+    text-align: center;
+}
+
+.og-scale-ruler {
+    position: relative;
+    height: 7px;
+    border-bottom: 2px solid var(--og-on-map-text);
+    border-left: 1px solid var(--og-on-map-text);
+    border-right: 1px solid var(--og-on-map-text);
+}
+
+.og-compass-button .og-button-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transform-origin: center center;
+}
+
+.og-compass-button .og-button-icon svg {
+    width: 48px !important;
+    height: 48px !important;
+    display: block;
+}
+
+.og-compass-button .og-compass-needle__north {
+    fill: var(--og-compass-north);
+}
+
+.og-compass-button .og-compass-needle__south {
+    fill: var(--og-compass-south);
+}
+
+.og-orthoswitcher_button .og-button-icon svg {
+    width: 45px !important;
+    height: 45px !important;
+    display: block;
+    transform: translateY(3px);
+}
+
+/*
+    Sun buttons of the timeline
+*/
+
+.og-suncontrol-button {
+    width: 25px;
+    height: 25px;
+    float: left;
+    margin: 3px;
+}
+
+.og-free-navigation-info {
+    position: absolute;
+    bottom: 25px;
+    left: 10px;
+    padding: 5px 10px;
+    border-radius: 4px;
+    background-color: var(--og-surface);
+    color: var(--og-text);
+    font-family: monospace;
+    font-size: 0.85em;
+    pointer-events: none;
+}
+
+.og-coordinates {
+    position: absolute;
+    bottom: 25px;
+    right: 12px;
+    text-align: right;
+    overflow: hidden;
+    font-family: monospace;
+    font-size: 1em;
+    cursor: pointer;
+    float: left;
+    background-color: var(--og-surface);
+    color: var(--og-text);
+    padding: 5px;
+    border-radius: 4px;
+}
+
+.og-coordinates div {
+    float: left;
+}
+
+.og-coordinates .og-coordinates-copy-btn {
+    float: left;
+    margin-right: 6px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--og-icon);
+    opacity: 0.8;
+    cursor: pointer;
+}
+
+.og-coordinates .og-coordinates-copy-btn:hover {
+    opacity: 1;
+}
+
+.og-coordinates .og-coordinates-copy-btn svg {
+    display: block;
+    transform: translateY(1px);
+}
+
+.og-coordinates .og-coordinates-copy-btn svg path {
+    fill: currentColor;
+}
+
+.og-lat-side,
+.og-lon-side {
+    width: 10px;
+    padding-right: 3px;
+}
+
+.og-lat-val,
+.og-lon-val {
+    width: 90px;
+    padding-right: 3px;
+    text-align: left;
+    text-overflow: unset;
+    overflow: hidden;
+}
+
+.og-height {
+    width: 50px;
+    text-align: right;
+    text-overflow: ellipsis;
+    padding-left: 3px;
+    overflow: hidden;
+}
+
+.og-units-height {
+    width: 15px;
+    text-align: left;
+    padding-left: 3px;
+}
+
+.og-center-icon {
+    height: 12px;
+    width: 12px;
+    margin-bottom: -3.5px;
+    margin-right: -7.5px;
+    bottom: 50%;
+    right: 50%;
+    position: absolute;
+    pointer-events: none;
+}
+
+/*
+==========================
+TIMELINE
+==========================
+*/
+
+.og-timeline-control_button {
+    width: 25px;
+    height: 20px;
+    margin-left: 3px;
+    margin-right: 3px;
+    background-color: var(--og-timeline-button);
+    border-radius: 1px;
+}
+
+.og-timeline-control_button.og-button__active {
+    background-color: var(--og-timeline-button-active);
+}
+
+.og-timeline-control_button.og-button svg path {
+    fill: var(--og-timeline-button-icon);
+}
+
+.og-timeline-multiplier {
+    height: 20px;
+    margin-left: 8px;
+    padding: 0 2px;
+    border: 1px solid var(--og-border);
+    border-radius: 4px;
+    background: var(--og-surface-raised);
+    color: var(--og-text);
+    color-scheme: var(--og-color-scheme);
+    font-size: 11px;
+    cursor: pointer;
+}
+
+.og-timeline {
+    width: 100%;
+    height: 100%;
+    background: var(--og-surface);
+    position: relative;
+    left: 0;
+    bottom: 0;
+    overflow: hidden;
+}
+
+.og-timeline-frame {
+    position: relative;
+    width: calc(100% - 20px);
+    margin: 0px 0px 0px 10px;
+    height: 30px;
+    border-radius: 4px;
+}
+
+.og-timeline-scale {
+    overflow: hidden;
+    position: relative;
+    z-index: 1;
+    width: 100%;
+    height: 100%;
+    touch-action: none;
+}
+
+.og-timeline-spans {
+    position: absolute;
+    z-index: 0;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+}
+
+.og-timeline-current {
+    position: absolute;
+    z-index: 2;
+    left: 0;
+    width: 11px;
+    height: 100%;
+    margin-left: -5px;
+    cursor: pointer;
+    margin-top: -7px;
+    touch-action: none;
+}
+
+.og-timeline-current-spin {
+    margin: 7px auto 0;
+    width: 1px;
+    height: calc(100% - 7px);
+    background-color: var(--og-danger);
+    pointer-events: none;
+}
+
+.og-timeline-current-label {
+    position: absolute;
+    top: -7px;
+    left: 50%;
+    transform: translateX(-50%);
+    font: 10px/10px monospace;
+    color: var(--og-on-accent);
+    background: var(--og-danger);
+    border-radius: 15px;
+    padding: 2px 6px;
+    white-space: nowrap;
+}
+
+.og-timeline-sun {
+    position: absolute;
+    z-index: 3;
+    left: 0;
+    width: 11px;
+    height: 100%;
+    margin-left: -5px;
+    cursor: pointer;
+    margin-top: -7px;
+    touch-action: none;
+    display: none;
+}
+
+.og-timeline-sun-spin {
+    margin: 7px auto 0;
+    width: 1px;
+    height: calc(100% - 7px);
+    background-color: var(--og-timeline-sun);
+    pointer-events: none;
+}
+
+.og-timeline-sun-label {
+    position: absolute;
+    top: -7px;
+    left: 50%;
+    transform: translateX(-50%);
+    font: 10px/10px monospace;
+    color: var(--og-timeline-sun-label-text);
+    background: var(--og-timeline-sun-label-bg);
+    border-radius: 15px;
+    padding: 2px 6px;
+    white-space: nowrap;
+}
+
+.og-timeline-bottom {
+    width: 100%;
+    display: flex;
+    position: relative;
+    justify-content: center;
+    margin-top: 3px;
+}
+
+.og-timeline-controls {
+    position: relative;
+    border-radius: 10px;
+    display: flex;
+    flex-direction: row;
+    justify-content: center;
+    align-items: center;
+    padding: 8px;
+}
+
+.og-timeline-localtime {
+    position: absolute;
+    right: 10px;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+}
+
+.og-timeline-unselectable {
+    -moz-user-select: none;
+    -khtml-user-select: none;
+    -webkit-user-select: none;
+    -ms-user-select: none;
+    user-select: none;
+}
+
+.og-timeline-top {
+    width: 100%;
+    display: block;
+    height: 15px;
+}
+
+/*
+    SLIDER
+*/
+
+.og-slider {
+    display: flex;
+    flex-direction: row;
+    /*height: 20px;*/
+    gap: 5px;
+    margin: 5px;
+}
+
+.og-slider .og-slider-label {
+    width: 100%;
+    height: 100%;
+    color: var(--og-text);
+    font-family: "Segoe UI", Frutiger, "Frutiger Linotype", "Dejavu Sans", "Helvetica Neue", Arial, sans-serif;
+    font-size: 14px;
+    display: flex;
+    align-items: center;
+    text-align: left;
+    margin-right: 5px;
+}
+
+.og-slider .og-slider-panel {
+    position: relative;
+    width: 100%;
+    height: 20px;
+    background-color: var(--og-surface-raised);
+    z-index: 1;
+    border-radius: 2px;
+}
+
+.og-slider .og-slider-panel:focus-visible {
+    outline: none;
+}
+
+.og-slider .og-slider-panel .og-slider-progress {
+    position: absolute;
+    height: 100%;
+    background-color: var(--og-border);
+    pointer-events: none;
+    border-top-left-radius: 2px;
+    border-bottom-left-radius: 2px;
+}
+
+.og-slider .og-slider-panel .og-slider-pointer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    height: 100%;
+    width: 3px;
+    background-color: var(--og-icon);
+    pointer-events: none;
+}
+
+.og-slider input {
+    position: relative;
+    height: 100%;
+    width: 100%;
+    background: var(--og-surface);
+    border: 1px solid var(--og-border);
+    z-index: 0;
+    color: var(--og-text);
+    padding-left: 5px;
+    width: 60px;
+    border-radius: 2px;
+}
+
+.og-slider input:focus-visible {
+    outline: none;
+}
+
+/* Chrome, Safari, Edge, Opera */
+.og-slider input::-webkit-outer-spin-button,
+.og-slider input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+}
+
+/* Firefox */
+.og-slider input[type="number"] {
+    -moz-appearance: textfield;
+}
+
+/*
+    INPUT
+*/
+
+.og-checkbox,
+.og-input,
+.og-color {
+    display: flex;
+    flex-direction: row;
+    margin: 5px;
+}
+
+.og-checkbox .og-input-label,
+.og-input .og-input-label,
+.og-color .og-color-label {
+    width: 100%;
+    height: 100%;
+    color: var(--og-text);
+    font-family: "Segoe UI", Frutiger, "Frutiger Linotype", "Dejavu Sans", "Helvetica Neue", Arial, sans-serif;
+    font-size: 14px;
+    align-items: center;
+    text-align: left;
+    margin-right: 5px;
+}
+
+.og-checkbox input,
+.og-input input,
+.og-color input {
+    position: relative;
+    height: 100%;
+    width: 100%;
+    background: var(--og-surface);
+    border: 1px solid var(--og-border);
+    z-index: 0;
+    color: var(--og-text);
+    padding-left: 5px;
+    border-radius: 5px;
+}
+
+.og-checkbox input:focus-visible,
+.og-input input:focus-visible,
+.og-color input:focus-visible {
+    outline: none;
+}
+
+.og-color input[type="color"] {
+    flex: 0 0 20px;
+    width: 20px;
+    min-width: 20px;
+    height: 20px;
+    min-height: 20px;
+    padding: 0;
+    cursor: pointer;
+}
+
+.og-color .og-color-label,
+.og-color .og-color-controls {
+    width: 50%;
+}
+
+.og-color .og-color-controls {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+}
+
+.og-color .og-color-value {
+    min-width: 0;
+}
+
+.og-color input[type="color"]::-webkit-color-swatch-wrapper {
+    padding: 2px;
+}
+
+.og-color input[type="color"]::-webkit-color-swatch,
+.og-color input[type="color"]::-moz-color-swatch {
+    border: none;
+    border-radius: 2px;
+}
+
+.og-checkbox input[type="checkbox"] {
+    width: 14px;
+    height: 14px;
+    appearance: none;
+    -webkit-appearance: none;
+    display: flex;
+    align-content: center;
+    justify-content: center;
+    border: 1px solid var(--og-border-strong);
+    border-radius: 3px;
+    background: var(--og-surface);
+    cursor: pointer;
+    position: relative;
+    padding: 0;
+}
+
+.og-checkbox input[type="checkbox"]::before {
+    content: "";
+    position: absolute;
+    width: 3px;
+    height: 6px;
+    border: solid var(--og-on-selected);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+    top: 2px;
+    left: 3.5px;
+    opacity: 0;
+    transition: opacity 0.2s ease-in-out;
+}
+
+.og-checkbox input[type="checkbox"]:checked::before {
+    opacity: 1;
+}
+
+.og-checkbox input[type="checkbox"]:hover {
+    border-color: var(--og-text-muted);
+}
+
+.og-checkbox input[type="checkbox"]:checked,
+.og-checkbox input[type="checkbox"]:indeterminate {
+    background: var(--og-surface-selected);
+}
+
+.og-checkbox input[type="checkbox"]:indeterminate::before {
+    width: 8px;
+    height: 0;
+    border-width: 0 0 2px 0;
+    transform: none;
+    top: 5px;
+    left: 2px;
+    opacity: 1;
+}
+
+.og-checkbox .og-input-label {
+    margin-right: 0;
+}
+
+.og-checkbox-input {
+    width: 100%;
+}
+
+.og-input-disabled {
+    pointer-events: none;
+    opacity: 0.7;
+}
+
+/* Takes the hover, so that a title shows on a disabled checkbox */
+.og-checkbox.og-input-disabled {
+    pointer-events: auto;
+    cursor: default;
+}
+
+.og-checkbox.og-input-disabled input {
+    pointer-events: none;
+}
+
+.og-input-disabled input[type="checkbox"] {
+    background: var(--og-surface-raised);
+}
+
+/* Chrome, Safari, Edge, Opera */
+/*.og-input input::-webkit-outer-spin-button,*/
+/*.og-input input::-webkit-inner-spin-button {*/
+/*    -webkit-appearance: none;*/
+/*    margin: 0;*/
+/*}*/
+
+/* Firefox */
+.og-input input[type="number"] {
+    -moz-appearance: textfield;
+}
+
+.og-color-label {
+    color: var(--og-text);
+    font-family: "Segoe UI", Frutiger, "Frutiger Linotype", "Dejavu Sans", "Helvetica Neue", Arial, sans-serif;
+    font-size: 14px;
+}
+
+.og-titlebar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 20px;
+    width: 100%;
+    padding: 3px 5px;
+    box-sizing: border-box;
+    background-color: var(--og-surface-raised);
+    border-radius: 5px;
+}
+
+.og-titlebar__title {
+    color: var(--og-text);
+    font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+    font-size: 14px;
+    font-weight: 400;
+    margin: 0;
+}
+
+.og-titlebar__toggle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    cursor: pointer;
+}
+
+.og-titlebar__toggle:hover {
+    background-color: var(--og-hover);
+}
+
+.og-titlebar__toggle svg {
+    width: 18px;
+    height: 18px;
+}
+
+.og-titlebar__toggle svg path {
+    fill: var(--og-icon);
+}
+
+/*
+==========================
+DOCK
+==========================
+*/
+.og-ui {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+}
+
+/* Half a gap around each side: two sides that meet leave a whole one */
+.og-dock {
+    position: absolute;
+    z-index: 10;
+    display: flex;
+    gap: var(--og-dock-gap);
+    padding: calc(var(--og-dock-gap) / 2);
+    box-sizing: border-box;
+    background: var(--og-surface-raised);
+    overflow: hidden;
+}
+
+.og-ddialog__docked {
+    position: static !important;
+    left: auto !important;
+    top: auto !important;
+    right: auto !important;
+    width: auto !important;
+    height: auto !important;
+    min-width: 0 !important;
+    min-height: 0 !important;
+    max-width: none !important;
+    max-height: none !important;
+    padding: 0;
+    border: none;
+    border-radius: 10px;
+    box-shadow: none;
+    overflow: hidden;
+}
+
+.og-ddialog__docked .og-ddialog-resize-handle {
+    display: none !important;
+}
+
+.og-dock-splitters {
+    position: absolute;
+    z-index: 11;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    pointer-events: none;
+}
+
+/* Paints nothing: the gap is the seam, and the cursor tells it */
+.og-dock-splitter {
+    position: absolute;
+    pointer-events: auto;
+    /* Or a finger dragging an edge reads as a scroll and the drag is cancelled */
+    touch-action: none;
+}
+
+.og-dock-splitter__v {
+    cursor: ew-resize;
+}
+
+.og-dock-splitter__h {
+    cursor: ns-resize;
+}
+
+.og-dock-hint {
+    position: absolute;
+    z-index: 1000;
+    box-sizing: border-box;
+    border: calc(var(--og-dock-gap) / 2) solid transparent;
+    border-radius: calc(10px + var(--og-dock-gap) / 2);
+    background: color-mix(in srgb, var(--og-focus) 30%, transparent);
+    background-clip: padding-box;
+    pointer-events: none;
+}

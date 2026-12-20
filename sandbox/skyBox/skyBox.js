@@ -55,7 +55,7 @@ let objLayer = new Vector("Obj.Layer", {
     scaleByDistance: [50, 50000, 1]
 });
 
-const markerSrc = "../billboardsDragging/marker.png";
+const markerSrc = "./marker.png";
 
 let pointLayer = new Vector("points", {
     clampToGround: true,
@@ -90,7 +90,7 @@ let globe = new Globe({
     terrain: [new GlobusRgbTerrain(), new MapterhornTerrain(), new EmptyTerrain({ name: "Empty" })],
     //deferredDisabled: true,
     //pixelRatio: 0.5,
-    //skybox: skybox,
+    skybox: skybox,
     // navigation: {
     //     minInertia: 1,
     //     maxInertia: 1.1,
@@ -105,11 +105,7 @@ let globe = new Globe({
     //msaa: 0
 });
 
-const controlsList = [
-    new control.LayerSwitcher(),
-    new control.ToggleWireframe(),
-    new control.TimelineControl()
-];
+const controlsList = [new control.LayerSwitcher(), new control.ToggleWireframe(), new control.TimelineControl()];
 
 if (control.OrthoSwitcher) {
     controlsList.unshift(new control.OrthoSwitcher());
@@ -342,6 +338,6 @@ globe.planet.addLayer(strips);
 
 globe.planet.addControl(new control.DebugInfo());
 
-globe.extensions.load(["https://cdn.jsdelivr.net/npm/@openglobus/ext-atmosphere-config/dist/index.js", "https://cdn.jsdelivr.net/npm/@openglobus/ext-lighting/dist/index.js"]);
+globe.extensions.load(["https://cdn.jsdelivr.net/npm/@openglobus/ext-entity-editor/dist/index.js"]);
 
 globe.planet.addControl(new control.FreeNavigation({ autoActivate: false, showInfo: true }));

@@ -27,7 +27,6 @@ export class Glb {
         if (magic !== 0x46546c67) {
             throw new Error("Not a valid GLB");
         }
-        const version = dv.getUint32(4, true);
         const chunks = this.getChunks(dv);
         return this.parseChunks(chunks);
     }

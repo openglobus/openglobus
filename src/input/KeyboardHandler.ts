@@ -102,6 +102,7 @@ class KeyboardHandler {
         for (let i = 0; i < handlers.length; i++) {
             if (handlers[i].callback._openglobus_id === callback._openglobus_id) {
                 handlers.splice(i, 1);
+                return;
             }
         }
     }

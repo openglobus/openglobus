@@ -18,7 +18,7 @@ const SLIDER_EVENTS: SliderEventsList = ["change"];
 
 const TEMPLATE = `<div class="og-slider">
       <div class="og-slider-label">{label}</div>
-      <div class="og-slider-panel">
+      <div class="og-slider-panel" tabindex="-1">
         <div class="og-slider-progress"></div>
         <div class="og-slider-pointer"></div>
       </div>
@@ -151,8 +151,9 @@ class Slider extends View<null> {
     protected _onMouseWheel = (e: WheelEvent) => {
         //@ts-ignore
         e = e || window.event;
-        e.preventDefault();
         e.stopPropagation();
+        if (!this.el!.contains(document.activeElement)) return;
+        e.preventDefault();
         //@ts-ignore
         this.value = this._value + (Math.sign(e.wheelDelta) * (this._max - this._min)) / 100.0;
     };
@@ -174,6 +175,8 @@ class Slider extends View<null> {
         //@ts-ignore
         e = e || window.event;
         e.preventDefault();
+
+        this.$panel!.focus({ preventScroll: true });
 
         this._startPosX = e.clientX;
 

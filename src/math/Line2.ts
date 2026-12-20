@@ -21,8 +21,10 @@ export class Line2 {
     }
 
     static getIntersection(L0: Line2, L1: Line2): Vec2 {
-        let x = (L1.b * L0.c - L0.b * L1.c) / (L0.b * L1.a - L1.b * L0.a);
-        return new Vec2(x, -(L0.c + L0.a * x) / L0.b);
+        const determinant = L0.b * L1.a - L1.b * L0.a;
+        const x = (L1.b * L0.c - L0.b * L1.c) / determinant;
+        const y = (L0.a * L1.c - L1.a * L0.c) / determinant;
+        return new Vec2(x, y);
     }
 
     static getSegmentCircleIntersectionInto(

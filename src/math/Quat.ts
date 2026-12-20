@@ -154,7 +154,7 @@ export class Quat {
      * @returns {Quat} -
      */
     static getLookAtSourceDest(sourcePoint: Vec3, destPoint: Vec3): Quat {
-        let forwardVector = destPoint.subA(sourcePoint).normalize();
+        let forwardVector = destPoint.sub(sourcePoint).normalize();
         let dot = Vec3.FORWARD.dot(forwardVector);
         if (Math.abs(dot - -1.0) < 0.000001) {
             return Quat.axisAngleToQuat(Vec3.UP, Math.PI);
@@ -168,29 +168,67 @@ export class Quat {
     }
 
     /**
-     * Computes rotation between two vectors.
+     * Computes rotation between two unit vectors.
+     * Use getRotationBetweenVectorsExt for vectors of any length.
+     * @static
+     * @param {Vec3} u - First vector, unit length.
+     * @param {Vec3} v - Second vector, unit length.
+     * @returns {Quat} -
+     */
+    static getRotationBetweenVectors(u: Vec3, v: Vec3): Quat {
+        return Quat.getRotationBetweenVectorsRes(u, v, new Quat());
+    }
+
+    /**
+     * Computes rotation between two unit vectors.
+     * Use getRotationBetweenVectorsExtRes for vectors of any length.
+     * @static
+     * @param {Vec3} u - First vector, unit length.
+     * @param {Vec3} v - Second vector, unit length.
+     * @param {Quat} res - Output quaternion.
+     * @returns {Quat} -
+     */
+    static getRotationBetweenVectorsRes(u: Vec3, v: Vec3, res: Quat): Quat {
+        let w = u.cross(v);
+        let dot = u.dot(v);
+        if (w.isZero() && dot < 0.0) {
+            w = Math.abs(u.x) > Math.abs(u.z) ? new Vec3(-u.y, u.x, 0.0) : new Vec3(0.0, -u.z, u.y);
+            return res.setFromAxisAngle(w, Math.PI);
+        }
+        res.set(w.x, w.y, w.z, 1.0 + dot);
+        return res.normalize();
+    }
+
+    /**
+     * Computes rotation between two vectors of any length.
      * @static
      * @param {Vec3} u - First vector.
      * @param {Vec3} v - Second vector.
      * @returns {Quat} -
      */
-    static getRotationBetweenVectors(u: Vec3, v: Vec3): Quat {
-        let w = u.cross(v);
-        let q = new Quat(w.x, w.y, w.z, 1.0 + u.dot(v));
-        return q.normalize();
+    static getRotationBetweenVectorsExt(u: Vec3, v: Vec3): Quat {
+        return Quat.getRotationBetweenVectorsExtRes(u, v, new Quat());
     }
 
     /**
-     * Computes rotation between two vectors.
+     * Computes rotation between two vectors of any length.
      * @static
      * @param {Vec3} u - First vector.
      * @param {Vec3} v - Second vector.
      * @param {Quat} res - Output quaternion.
      * @returns {Quat} -
      */
-    static getRotationBetweenVectorsRes(u: Vec3, v: Vec3, res: Quat): Quat {
+    static getRotationBetweenVectorsExtRes(u: Vec3, v: Vec3, res: Quat): Quat {
         let w = u.cross(v);
-        res.set(w.x, w.y, w.z, 1.0 + u.dot(v));
+        let dot = u.dot(v);
+        if (w.isZero() && dot < 0.0) {
+            w = Math.abs(u.x) > Math.abs(u.z) ? new Vec3(-u.y, u.x, 0.0) : new Vec3(0.0, -u.z, u.y);
+            return res.setFromAxisAngle(w, Math.PI);
+        }
+        res.set(w.x, w.y, w.z, Math.sqrt(u.length2() * v.length2()) + dot);
+        if (res.isZero()) {
+            return res.setIdentity();
+        }
         return res.normalize();
     }
 
@@ -220,11 +258,6 @@ export class Quat {
         let rotAxis = source.cross(dest).normalize();
         return Quat.axisAngleToQuat(rotAxis, rotAngle);
     }
-
-    // static setFromEulerAngles(pitch: number, yaw: number, roll: number): Quat {
-    //     let res = new Quat();
-    //     return res.setFromEulerAngles(pitch, yaw, roll);
-    // }
 
     /**
      * Returns true if the components are zero.
@@ -435,7 +468,7 @@ export class Quat {
 
         this.x = sin_a * cos_lat * sin_long;
         this.y = sin_a * sin_lat;
-        this.z = sin_a * sin_lat * cos_long;
+        this.z = sin_a * cos_lat * cos_long;
         this.w = cos_a;
 
         return this;
@@ -450,7 +483,6 @@ export class Quat {
         let cos_a = this.w;
         let sin_a = Math.sqrt(1.0 - cos_a * cos_a);
 
-        // var angle = Math.acos(cos_a) * 2;
         if (Math.abs(sin_a) < 0.0005) {
             sin_a = 1;
         }
@@ -460,7 +492,7 @@ export class Quat {
         let tz = this.z / sin_a;
 
         let lon,
-            lat = -Math.asin(ty);
+            lat = Math.asin(math.clamp(ty, -1, 1));
 
         if (tx * tx + tz * tz < 0.0005) {
             lon = 0;
@@ -469,13 +501,13 @@ export class Quat {
         }
 
         if (lon < 0) {
-            lon += 360.0;
+            lon += TWO_PI;
         }
 
         return {
             lat: lat,
             lon: lon,
-            alpha: Math.acos(cos_a)
+            alpha: 2 * Math.acos(math.clamp(cos_a, -1, 1))
         };
     }
 
@@ -583,17 +615,21 @@ export class Quat {
     }
 
     /**
-     * Sets current Quat by Euler's angles.
+     * Sets current Quat by Euler's angles in the aerospace NED body frame (X forward, Y right,
+     * Z down): roll around X, pitch around Y and yaw around Z, applied in the order
+     * q = Rz(yaw) * Ry(pitch) * Rx(roll). The inverse of {@link Quat#getEulerAngles}.
+     * For the OpenGL camera frame use {@link Quat#setPitchYawRoll} instead; a Quat built
+     * by one of these pairs can't be read with the other.
      * @public
-     * @param {number} pitch - Pitch angle in degrees.
-     * @param {number} yaw - Yaw angle in degrees.
-     * @param {number} roll - Roll angle in degrees.
+     * @param {number} pitch - Pitch angle around Y in radians.
+     * @param {number} yaw - Yaw angle around Z in radians.
+     * @param {number} roll - Roll angle around X in radians.
      * @returns {Quat} -
      */
     public setFromEulerAngles(pitch: number, yaw: number, roll: number): Quat {
-        let ex = pitch * math.RADIANS_HALF,
-            ey = yaw * math.RADIANS_HALF,
-            ez = roll * math.RADIANS_HALF;
+        let ex = roll * 0.5,
+            ey = pitch * 0.5,
+            ez = yaw * 0.5;
 
         let cr = Math.cos(ex),
             cp = Math.cos(ey),
@@ -615,11 +651,15 @@ export class Quat {
     }
 
     /**
-     * Returns Euler's angles of the current Quat.
+     * Returns Euler's angles of the current Quat in the aerospace NED body frame (X forward,
+     * Y right, Z down): roll around X, pitch around Y and yaw around Z, for the order
+     * q = Rz(yaw) * Ry(pitch) * Rx(roll). The inverse of {@link Quat#setFromEulerAngles}
+     * for a pitch in (-PI/2, PI/2). For the OpenGL camera frame use {@link Quat#getPitch},
+     * {@link Quat#getYaw} and {@link Quat#getRoll} instead.
      * @public
-     * @returns {Object} -
+     * @returns {{ pitch: number, yaw: number, roll: number }} - Angles in radians.
      */
-    public getEulerAngles(): any {
+    public getEulerAngles(): { pitch: number; yaw: number; roll: number } {
         let x = this.x,
             y = this.y,
             z = this.z,
@@ -629,14 +669,8 @@ export class Quat {
 
         let roll = Math.atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + sqy));
 
-        let a = w * y - z * x;
-
-        if (a < -1.0) {
-            a = -1.0;
-        } else if (a > 1.0) {
-            a = 1.0;
-        }
-        let pitch = Math.asin(2.0 * a);
+        // 2 * (w * y - z * x) can round to just above 1 at a 90 degree pitch
+        let pitch = Math.asin(math.clamp(2.0 * (w * y - z * x), -1.0, 1.0));
 
         let yaw = Math.atan2(2.0 * (w * z + x * y), 1.0 - 2.0 * (sqy + z * z));
 
