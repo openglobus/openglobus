@@ -16,7 +16,7 @@ import { releaseTileBuffers } from "./drape/tileBuffers";
 import type { ITileDrape } from "./drape/tileBuffers";
 import { buildRuleDraws, isDrapeRuleTile } from "./drape/ruleDraws";
 import type { IMVTFillRule, IMVTLineRule } from "./drape/types";
-import { DEFAULT_FONT, ensureFont, getDefaultFontsSrc } from "./labels/fonts";
+import { DEFAULT_FONT, ensureFont, EXTENSION_FONTS, getDefaultFontsSrc, isEngineFont } from "./labels/fonts";
 import type { IFontInfo } from "./labels/fonts";
 import { DEFAULT_SIZE, resolveStyle } from "./labels/label";
 import type { ILabelLine, IMVTLabel, IMVTLabelPicking, IResolvedStyle } from "./labels/label";
@@ -86,13 +86,16 @@ export interface IMVTLayerParams extends IVectorParams {
      */
     terrainOcclusion?: boolean;
     /**
-     * Font face of the labels without a face of their own. Default is "GoogleSans-Regular-LGC",
-     * the font of the extension with Latin, Greek and Cyrillic letters.
+     * Font face of the labels without a face of their own. Default is "Arial-Regular-LGC" (ARIAL_FONT),
+     * a font of the extension with Latin, Greek and Cyrillic letters. "GoogleSans-Regular-LGC" (GOOGLE_SANS_FONT)
+     * is the other one. "arial" is the label font of the engine, with few accented Latin letters.
      */
     font?: string;
     /**
-     * Directory url with the atlas files of the font (face.json, face.png). Default is the fonts directory
-     * next to the extension module. With null the font is loaded by the engine from the fontsSrc of the globe.
+     * Directory url with the atlas files (face.json, face.png) of the fonts of the extension, and of the layer font
+     * when it is a font of the app. Default is the fonts directory next to the extension module, for the fonts
+     * of the extension. The engine font, and the faces of the rules that aren't fonts of the extension, are loaded
+     * by the engine from the fontsSrc of the globe. With null all fonts are.
      */
     fontsSrc?: string | null;
     /**
@@ -365,8 +368,10 @@ const _res = new Vec3();
  * Infinity shows all the labels and keeps the lines whole.
  * @param {boolean} [options.terrainOcclusion=true] - Hides the labels behind the terrain, as a town behind
  * a mountain.
- * @param {string} [options.font="GoogleSans-Regular-LGC"] - Font face of the labels without a face of their own.
- * @param {string | null} [options.fontsSrc] - Directory url with the font atlas files.
+ * @param {string} [options.font="Arial-Regular-LGC"] - Font face of the labels without a face of their own,
+ * "GoogleSans-Regular-LGC" is the other font of the extension.
+ * @param {string | null} [options.fontsSrc] - Directory url with the atlas files of the fonts of the extension,
+ * and of the layer font when it is a font of the app.
  * @param {number} [options.maxCachedTiles=256] - Decoded tiles kept in memory.
  * @param {number} [options.lodSize=512] - Screen width a vector tile is drawn up to, pixels, wider tiles are replaced
  * with deeper ones. 1024 draws a tile at 512 to 1024 px as Mapbox GL does, the default takes tiles a zoom deeper.
@@ -558,7 +563,11 @@ export class MVTLayer extends Vector {
     /** Distance from the camera to the ground the style zoom is measured at. */
     protected _viewDistance: number;
 
-    protected _fontsSrc: string | null;
+    /** The fontsSrc option, undefined when it isn't given. */
+    protected _fontsSrc: string | null | undefined;
+
+    /** The fonts directory next to the extension module, null when the module has none. */
+    protected _extensionFontsSrc: string | null;
 
     /** Loaded fonts by face, null while a font is loading. */
     protected _fonts: Record<string, IFontInfo | null>;
@@ -644,7 +653,8 @@ export class MVTLayer extends Vector {
         this._decodingCount = 0;
 
         this.font = options.font || DEFAULT_FONT;
-        this._fontsSrc = options.fontsSrc !== undefined ? options.fontsSrc : getDefaultFontsSrc(import.meta.url);
+        this._fontsSrc = options.fontsSrc;
+        this._extensionFontsSrc = getDefaultFontsSrc(import.meta.url);
         this._fonts = {};
         this._styles = new WeakMap();
         this._defaultStyle = {};
@@ -3085,6 +3095,23 @@ export class MVTLayer extends Vector {
     }
 
     /**
+     * Returns the directory with the atlas files of the face, null when the engine loads it from the fontsSrc
+     * of the globe.
+     * @protected
+     */
+    protected _getFontsSrc(face: string): string | null {
+        const fontsSrc = this._fontsSrc;
+
+        // A font of the extension: where its fonts are served from, or next to its module
+        if (EXTENSION_FONTS.indexOf(face) !== -1) {
+            return fontsSrc !== undefined ? fontsSrc : this._extensionFontsSrc;
+        }
+
+        // The engine has its own font. A font of the app is in the directory it gives
+        return face === this.font && !isEngineFont(face) && fontsSrc ? fontsSrc : null;
+    }
+
+    /**
      * Returns the loaded font of the face, null while it is loading.
      * @protected
      */
@@ -3096,8 +3123,7 @@ export class MVTLayer extends Vector {
             this._fonts[face] = null;
             ensureFont(renderer, {
                 face,
-                // Only the layer font is in the fonts directory of the extension
-                fontsSrc: face === this.font ? this._fontsSrc : null
+                fontsSrc: this._getFontsSrc(face)
             }).then(
                 (info) => {
                     this._fonts[face] = info;

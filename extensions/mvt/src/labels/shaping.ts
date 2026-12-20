@@ -46,10 +46,33 @@ export interface IShapedText {
 
 const COMBINING_MARKS = /[̀-ͯ]/g;
 
-// Letters that aren't a base letter with marks, and what stands for them when the font has none
+// Letters that aren't a base letter with marks, and what stands for them when the font has none:
+// Polish, Nordic, Icelandic, Maltese, Turkish and Azerbaijani letters, ligatures, the Greek final sigma
 const SUBSTITUTES: Record<string, string> = {
     "\u0259": "e",
     "\u018f": "E",
+    "\u0142": "l",
+    "\u0141": "L",
+    "\u00f8": "o",
+    "\u00d8": "O",
+    "\u00e6": "ae",
+    "\u00c6": "Ae",
+    "\u0153": "oe",
+    "\u0152": "Oe",
+    "\u00f0": "d",
+    "\u00d0": "D",
+    "\u0111": "d",
+    "\u0110": "D",
+    "\u00fe": "th",
+    "\u00de": "Th",
+    "\u0127": "h",
+    "\u0126": "H",
+    "\u0131": "i",
+    "\u0167": "t",
+    "\u0166": "T",
+    "\u014b": "n",
+    "\u014a": "N",
+    "\u03c2": "\u03c3",
     "\u02bc": "\u2019",
     "\u02bb": "\u2018"
 };

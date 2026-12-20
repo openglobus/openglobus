@@ -23,7 +23,7 @@ export type {
 } from "./labels/types";
 export type { IMVTLabelPicking } from "./labels/label";
 
-export { DEFAULT_FONT } from "./labels/fonts";
+export { ARIAL_FONT, DEFAULT_FONT, GOOGLE_SANS_FONT } from "./labels/fonts";
 export { interpolateStops } from "./labels/styleValue";
 export { resolutionFromZoom, zoomFromResolution } from "./labels/styleZoom";
 export { fitTextToAtlas, shapeText } from "./labels/shaping";

@@ -3,14 +3,40 @@ import type { FontAtlas, Renderer } from "@openglobus/og";
 export type FontTextureAtlas = FontAtlas["atlasesArr"][number];
 
 /**
- * Font the extension ships: Google Sans with Latin (Western and Central European, Vietnamese),
- * Greek and Cyrillic letters, at the regular weight and the grade -50 (see fonts/build.sh).
- * The engine fonts have only a part of these letters.
+ * Font the extension ships, in its fonts directory: Arial with Latin (Western and Central European,
+ * Vietnamese), Greek and Cyrillic letters (see fonts/build.sh). It is the default font of the labels.
  */
-export const DEFAULT_FONT = "GoogleSans-Regular-LGC";
+export const ARIAL_FONT = "Arial-Regular-LGC";
 
-/** Engine font used when the label font can't be loaded. */
+/**
+ * Font the extension ships, in its fonts directory: Google Sans with the same letters, at the regular weight
+ * and the grade -50 (see fonts/build.sh).
+ */
+export const GOOGLE_SANS_FONT = "GoogleSans-Regular-LGC";
+
+/** Fonts in the fonts directory of the extension. */
+export const EXTENSION_FONTS: readonly string[] = [ARIAL_FONT, GOOGLE_SANS_FONT];
+
+/**
+ * Default face of the labels.
+ */
+export const DEFAULT_FONT = ARIAL_FONT;
+
+/**
+ * Engine font used when the label font can't be loaded, the engine always has it. It is Arial too,
+ * with the Cyrillic and Greek letters but few accented Latin ones: a letter it has no glyph of
+ * is drawn as its base letter, "ā" as "a".
+ */
 export const FALLBACK_FONT = "arial";
+
+/**
+ * Tells whether the face is the engine font, that the engine always has.
+ * @param {string} face - Font face.
+ * @returns {boolean} -
+ */
+export function isEngineFont(face: string): boolean {
+    return face.trim().toLowerCase() === FALLBACK_FONT;
+}
 
 export interface IFontInfo {
     /** Face that is used, the fallback one if the requested face failed to load. */

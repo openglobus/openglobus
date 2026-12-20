@@ -191,6 +191,20 @@ describe("fitTextToAtlas", () => {
         expect(fitTextToAtlas("Gəncə", createFakeAtlas("Gəncə"))).toBe("Gəncə");
     });
 
+    test("writes the letters without a base one of European languages with Latin letters, when the font has none", () => {
+        const a = createFakeAtlas("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZσ");
+        expect(fitTextToAtlas("Wrocław", a)).toBe("Wroclaw");
+        expect(fitTextToAtlas("Łódź", a)).toBe("Lodz");
+        expect(fitTextToAtlas("København", a)).toBe("Kobenhavn");
+        expect(fitTextToAtlas("Færøerne", a)).toBe("Faeroerne");
+        expect(fitTextToAtlas("Œuvre", a)).toBe("Oeuvre");
+        expect(fitTextToAtlas("Þórshöfn", a)).toBe("Thorshofn");
+        expect(fitTextToAtlas("Grindavíkurbær Ðð", a)).toBe("Grindavikurbaer Dd");
+        expect(fitTextToAtlas("Iğdır", a)).toBe("Igdir");
+        expect(fitTextToAtlas("Ħal Għargħur", a)).toBe("Hal Gharghur");
+        expect(fitTextToAtlas("Ζάκυνθος", createFakeAtlas("Ζακυνθοσ"))).toBe("Ζακυνθοσ");
+    });
+
     test("keeps letters the atlas has, and the ones without a base letter", () => {
         const a = createFakeAtlas("é");
         expect(fitTextToAtlas("café", a)).toBe("café");

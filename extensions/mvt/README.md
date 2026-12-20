@@ -13,7 +13,8 @@ Names
 - street names go along the streets letter by letter, and follow them on the screen when the camera moves
 - house numbers on the closest zooms
 - one draw call for all the names
-- its own font, Google Sans, with Latin (Western, Central European, Vietnamese), Greek and Cyrillic letters
+- in Arial by default, with all the Latin (Western, Central European, Vietnamese), Greek and Cyrillic letters;
+  Google Sans with the same letters comes with the extension too
 
 Lines (borders, roads)
 
@@ -51,9 +52,11 @@ globe.planet.addLayer(
 );
 ```
 
-The font atlas is in `dist/fonts` of the package. Serve that directory and give its url as `fontsSrc`.
-Without it the layer looks for `fonts` next to the module it is imported from, and when the font can't be
-loaded it uses the `arial` of the engine, which lacks most accented letters.
+The font atlases are in `dist/fonts` of the package: Arial (`ARIAL_FONT`, the default) and Google Sans
+(`GOOGLE_SANS_FONT`, `font: GOOGLE_SANS_FONT` takes it, `satelliteLabels({ face: GOOGLE_SANS_FONT })` for the names
+of the preset only). Serve that directory and give its url as `fontsSrc`. Without it the layer looks for `fonts`
+next to the module it is imported from, and when the font can't be loaded it uses `arial` of the engine, which has
+few accented Latin letters: the others are drawn as their base letters, "Rīga" as "Riga".
 
 The package is also an extension that can be loaded at runtime, its classes are in the exports:
 
@@ -236,8 +239,9 @@ npm install && npm run build
 cd extensions/mvt
 npm install
 npm run build        # dist/index.js, the types and dist/fonts
-npm run fonts        # makes the font atlas again, needs fonts/msdf-atlas-gen of the repository
+npm run fonts        # makes the font atlases again, needs fonts/msdf-atlas-gen of the repository
                      # fonts/build.sh other.ttf Other-Face makes an atlas of another font
+                     # fonts/build.sh sandbox makes the fonts of the demo font selector, in sandbox/fonts
 
 cd ../.. && npm run serve
 # http://localhost:3000/extensions/mvt/mvt.html
@@ -245,16 +249,29 @@ cd ../.. && npm run serve
 
 The tests are run with the tests of the engine, `npm test` in the repository root.
 
-## Font
+The demo has a style editor, the "Style editor" button of its panel: the color, the width and the opacity by the zoom,
+the dash and the zooms of every line rule of the presets, and the colors, the halo, the weight, the letters and
+the sizes by the zoom of every label rule are changed there and seen at once. What is changed is kept in the browser,
+and shown as JSON by the rule id, to take the values into a preset or to another browser. It is a part of the demo,
+in `sandbox/`, the package doesn't have it.
 
-The labels are drawn with [Google Sans](https://fonts.google.com/specimen/Google+Sans), which is under the
-SIL Open Font License 1.1. The atlas in `fonts` is made of it, the license is next to it (`OFL-GoogleSans.txt`).
+## Fonts
+
+`npm run fonts` makes both atlases, `bash fonts/build.sh arial` or `bash fonts/build.sh googlesans` one of them.
+
+The labels are drawn with Arial by default. Its atlas is made of `fonts/arial.ttf` of the repository, the file the
+`arial` atlas of the engine is made of, with more letters: the ones of `fonts/charset.txt`, as Google Sans has.
+Arial is a trademark of The Monotype Corporation.
+
+The other font is [Google Sans](https://fonts.google.com/specimen/Google+Sans), which is under the SIL Open Font
+License 1.1. The atlas is made of it, the license is next to it (`OFL-GoogleSans.txt`).
 Google and Google Sans are trademarks of Google LLC, the extension isn't affiliated with Google.
 
-The atlas is the regular weight at the grade -50, the lightest one: white letters on dark ground look heavier
-than they are, and the grade makes their strokes thinner without changing their width. `GRAD=0 npm run fonts`
-makes the atlas with another grade (-50 to 200), `WGHT` sets the weight (400 to 700). The variable font it is
-made of is `fonts/GoogleSans[GRAD,opsz,wght].ttf`, from https://github.com/google/fonts/tree/main/ofl/googlesans.
+The Google Sans atlas is the regular weight at the grade -50, the lightest one: white letters on dark ground look
+heavier than they are, and the grade makes their strokes thinner without changing their width.
+`GRAD=0 bash fonts/build.sh googlesans` makes the atlas with another grade (-50 to 200), `WGHT` sets the weight
+(400 to 700). The variable font it is made of is `fonts/GoogleSans[GRAD,opsz,wght].ttf`,
+from https://github.com/google/fonts/tree/main/ofl/googlesans.
 
 ## Not yet
 

@@ -7,6 +7,8 @@
         npm run serve            (in the repository root)
     and open http://localhost:3000/extensions/mvt/mvt.html
 
+    The "Style editor" button opens an editor of the lines and the names: sandbox/styleEditor.js.
+
     Url parameters: ?lon=&lat=&zoom= start view, ?atmosphere=0, ?deferred=0, ?terrain=0, ?light=1 (day and night),
     ?load=1 loads the extension at runtime with globe.extensions.load instead of importing it.
 -->
@@ -63,6 +65,19 @@
                 color: #9fd3ff;
             }
 
+            /* The style editor, under the buttons of the globe */
+            #styleEditor {
+                position: absolute;
+                top: 64px;
+                right: 10px;
+                z-index: 10;
+                width: 330px;
+            }
+
+            #styleEditor .mvt-se {
+                max-height: calc(100vh - 130px);
+            }
+
             #picked {
                 margin-top: 6px;
                 max-width: 260px;
@@ -116,6 +131,26 @@
                     </select>
                 </label>
                 <label
+                    >font
+                    <select id="font">
+                        <optgroup label="extension">
+                            <option value="">Arial</option>
+                            <option value="GoogleSans-Regular-LGC">Google Sans</option>
+                        </optgroup>
+                        <optgroup label="sandbox">
+                            <option value="Roboto-Regular-LGC">Roboto</option>
+                            <option value="Karla-Light-LGC">Karla Light</option>
+                            <option value="Karla-Medium-LGC">Karla Medium</option>
+                            <option value="Karla-Bold-LGC">Karla Bold</option>
+                            <option value="Karla-Italic-LGC">Karla Italic</option>
+                            <option value="Ephesis-Regular-LGC">Ephesis</option>
+                        </optgroup>
+                        <optgroup label="engine">
+                            <option value="arial">arial, few accents</option>
+                        </optgroup>
+                    </select>
+                </label>
+                <label
                     >text size <input type="range" id="scale" min="0.6" max="2" step="0.1" />
                     <span id="scaleValue"></span
                 ></label>
@@ -135,9 +170,14 @@
                 <button data-fly="24.105, 56.949, 10.5">Riga</button>
                 <button data-fly="-74.0, 40.72, 9">New York</button>
             </div>
+            <div class="group">
+                <button id="styleEditorToggle">Style editor</button>
+            </div>
             <div id="stats"></div>
             <div id="picked"></div>
         </div>
+
+        <div id="styleEditor"></div>
 
         <script type="module">
             import {
@@ -149,6 +189,7 @@
                 EmptyTerrain,
                 MapterhornTerrain
             } from "@openglobus/og";
+            import { createStyleEditor } from "./sandbox/styleEditor.js";
 
             const urlParams = new URLSearchParams(location.search);
 
@@ -210,13 +251,31 @@
                 minorRoads: true
             };
 
+            // The rules of the presets go through the style editor, it puts what is changed in it into them
+            const editorToggle = document.getElementById("styleEditorToggle");
+
+            const editor = createStyleEditor({
+                container: document.getElementById("styleEditor"),
+                getZoom: () => mvt.getStyleZoom(),
+                onChange: (kind) => (kind === "lines" ? applyLines() : applyRules()),
+                // Open as it was left
+                onToggle: (open) => {
+                    editorToggle.textContent = open ? "Hide style editor" : "Style editor";
+                    try {
+                        localStorage.setItem("og-mvt-style-open", open ? "1" : "");
+                    } catch (e) {
+                        // Not remembered then
+                    }
+                }
+            });
+
             const mvt = new MVTLayer("Place names", {
                 tileJson: OPENFREEMAP_TILEJSON,
                 attribution: OPENFREEMAP_ATTRIBUTION,
-                labels: satelliteLabels(state),
-                lines: satelliteLines(lineState),
-                // The fonts of the extension are next to its module, dist/fonts. An extension loaded at runtime
-                // doesn't know where it is from
+                labels: editor.labels(satelliteLabels(state)),
+                lines: editor.lines(satelliteLines(lineState)),
+                // The fonts of the extension, Arial and Google Sans, are next to its module, dist/fonts.
+                // An extension loaded at runtime doesn't know where it is from
                 fontsSrc: "./dist/fonts",
                 labelScale: Number(urlParams.get("scale")) || 1
             });
@@ -225,6 +284,7 @@
 
             window.globe = globe;
             window.mvt = mvt;
+            window.editor = editor;
 
             globe.planet.addControl(new control.LayerSwitcher());
 
@@ -292,7 +352,22 @@
             });
 
             // The labels of the loaded tiles are made again, nothing is loaded
-            const applyRules = () => mvt.setLabelRules(satelliteLabels(state));
+            function applyRules() {
+                mvt.setLabelRules(editor.labels(satelliteLabels(state)));
+            }
+
+            // The lines are made again of the loaded tiles
+            function applyLines() {
+                mvt.setLineRules(editor.lines(satelliteLines(lineState)));
+            }
+
+            editorToggle.addEventListener("click", () => editor.toggle());
+
+            try {
+                editor.toggle(localStorage.getItem("og-mvt-style-open") === "1");
+            } catch (e) {
+                editor.toggle(false);
+            }
 
             document.querySelectorAll("[data-kind]").forEach((input) => {
                 input.addEventListener("change", () => {
@@ -301,16 +376,34 @@
                 });
             });
 
-            // The lines are made again of the loaded tiles
             document.querySelectorAll("[data-line]").forEach((input) => {
                 input.addEventListener("change", () => {
                     lineState[input.dataset.line] = input.checked;
-                    mvt.setLineRules(satelliteLines(lineState));
+                    applyLines();
                 });
             });
 
             document.getElementById("language").addEventListener("change", (e) => {
                 state.language = e.target.value;
+                applyRules();
+            });
+
+            // More fonts to try, made of the fonts of the repository by fonts/build.sh sandbox. Karla and Ephesis
+            // have the Latin letters only, a Greek or Cyrillic name is drawn without its letters.
+            const SANDBOX_FONTS_SRC = "./sandbox/fonts";
+            const sandboxFonts = [...document.querySelectorAll('#font optgroup[label="sandbox"] option')].map(
+                (o) => o.value
+            );
+
+            // The face of the rules, the layer font without it
+            document.getElementById("font").addEventListener("change", (e) => {
+                const face = e.target.value || undefined;
+                // The layer takes a face the font atlas of the renderer has, the engine loads only its own fonts
+                const fontAtlas = globe.renderer.fontAtlas;
+                if (sandboxFonts.includes(face) && fontAtlas.atlasIndexes[fontAtlas.getFullIndex(face)] === undefined) {
+                    fontAtlas.loadFont(face, SANDBOX_FONTS_SRC, `${face}.json`);
+                }
+                state.face = face;
                 applyRules();
             });
 

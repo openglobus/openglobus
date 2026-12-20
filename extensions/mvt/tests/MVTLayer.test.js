@@ -479,7 +479,7 @@ describe("MVTLayer labels", () => {
         expect(riga.v).toBe(0.5);
         expect(riga.zoom).toBe(10);
         expect(riga.properties).toEqual({ name: "Riga", class: "city", rank: 1 });
-        expect(riga.style.face).toBe("GoogleSans-Regular-LGC");
+        expect(riga.style.face).toBe("Arial-Regular-LGC");
 
         // On the ellipsoid, at the place of the tile point
         const ll = wgs84.cartesianToLonLat(new Vec3(riga.x, riga.y, riga.z));
@@ -1122,6 +1122,45 @@ describe("MVTLayer labels", () => {
             ctx.layer.terrainOcclusion = true;
             frame(1200);
             expect(occlusion.request).toHaveBeenCalledTimes(1);
+        });
+    });
+
+    describe("fonts", () => {
+        const fontsSrc = (layerOptions, face) => {
+            const layer = new MVTLayer("mvt", { url: "https://t.example/{z}/{x}/{y}.pbf", ...layerOptions });
+            return layer._getFontsSrc(face ?? layer.font);
+        };
+
+        test("the labels are in the Arial of the extension, next to its module or where it is served from", () => {
+            const layer = new MVTLayer("mvt");
+            expect(layer.font).toBe("Arial-Regular-LGC");
+            expect(layer._extensionFontsSrc).toMatch(/\/fonts$/);
+
+            expect(fontsSrc({})).toBe(layer._extensionFontsSrc);
+            expect(fontsSrc({ fontsSrc: "/assets/fonts" })).toBe("/assets/fonts");
+            expect(fontsSrc({ fontsSrc: null })).toBe(null);
+        });
+
+        test("the engine loads its own Arial", () => {
+            expect(fontsSrc({ font: "arial" })).toBe(null);
+            // Even when a directory is given for the fonts of the extension
+            expect(fontsSrc({ font: "arial", fontsSrc: "/assets/fonts" })).toBe(null);
+        });
+
+        test("the other font of the extension is with the first one", () => {
+            const layer = new MVTLayer("mvt");
+
+            expect(fontsSrc({ font: "GoogleSans-Regular-LGC" })).toBe(layer._extensionFontsSrc);
+            expect(fontsSrc({}, "GoogleSans-Regular-LGC")).toBe(layer._extensionFontsSrc);
+            expect(fontsSrc({ fontsSrc: "/assets/fonts" }, "GoogleSans-Regular-LGC")).toBe("/assets/fonts");
+            expect(fontsSrc({ fontsSrc: null }, "GoogleSans-Regular-LGC")).toBe(null);
+        });
+
+        test("a font of the app is in the directory given for it, other faces are loaded by the engine", () => {
+            expect(fontsSrc({ font: "Mine", fontsSrc: "/my/fonts" })).toBe("/my/fonts");
+            expect(fontsSrc({ font: "Mine" })).toBe(null);
+            // A face of a rule
+            expect(fontsSrc({ font: "Mine", fontsSrc: "/my/fonts" }, "Roboto-Regular")).toBe(null);
         });
     });
 

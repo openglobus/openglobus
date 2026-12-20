@@ -1,4 +1,13 @@
-import { DEFAULT_FONT, ensureFont, FALLBACK_FONT, getDefaultFontsSrc } from "../src/labels/fonts";
+import {
+    ARIAL_FONT,
+    DEFAULT_FONT,
+    ensureFont,
+    EXTENSION_FONTS,
+    FALLBACK_FONT,
+    getDefaultFontsSrc,
+    GOOGLE_SANS_FONT,
+    isEngineFont
+} from "../src/labels/fonts";
 import { createFakeAtlas } from "./fakeAtlas";
 
 // Font atlas of a renderer: fonts registered with initFont, or loaded by the engine by their face
@@ -50,7 +59,7 @@ describe("ensureFont", () => {
         const fetchFn = okFetch();
 
         const info = await ensureFont(renderer, {
-            face: DEFAULT_FONT,
+            face: GOOGLE_SANS_FONT,
             fontsSrc: "https://cdn.example/fonts/",
             fetch: fetchFn
         });
@@ -60,15 +69,15 @@ describe("ensureFont", () => {
             "https://cdn.example/fonts/GoogleSans-Regular-LGC.png"
         ]);
         expect(renderer.fontAtlas.initFont).toHaveBeenCalledTimes(1);
-        expect(renderer.fontAtlas.initFont.mock.calls[0][0]).toBe(DEFAULT_FONT);
-        expect(info).toMatchObject({ face: DEFAULT_FONT, index: 0, fallback: false });
+        expect(renderer.fontAtlas.initFont.mock.calls[0][0]).toBe(GOOGLE_SANS_FONT);
+        expect(info).toMatchObject({ face: GOOGLE_SANS_FONT, index: 0, fallback: false });
         expect(info.atlas).toBe(renderer.fontAtlas.atlasesArr[0]);
     });
 
     test("loads a face once for a renderer", async () => {
         const renderer = createRenderer();
         const fetchFn = okFetch();
-        const options = { face: DEFAULT_FONT, fontsSrc: "/fonts", fetch: fetchFn };
+        const options = { face: GOOGLE_SANS_FONT, fontsSrc: "/fonts", fetch: fetchFn };
 
         const [a, b] = await Promise.all([ensureFont(renderer, options), ensureFont(renderer, options)]);
 
@@ -85,7 +94,7 @@ describe("ensureFont", () => {
         const renderer = createRenderer();
         const fetchFn = vi.fn(() => Promise.resolve({ ok: false }));
 
-        const info = await ensureFont(renderer, { face: DEFAULT_FONT, fontsSrc: "/fonts", fetch: fetchFn });
+        const info = await ensureFont(renderer, { face: GOOGLE_SANS_FONT, fontsSrc: "/fonts", fetch: fetchFn });
 
         expect(renderer.fontAtlas.initFont).not.toHaveBeenCalled();
         expect(info).toMatchObject({ face: FALLBACK_FONT, fallback: true });
@@ -96,7 +105,7 @@ describe("ensureFont", () => {
     test("falls back when the request fails", async () => {
         const renderer = createRenderer();
         const info = await ensureFont(renderer, {
-            face: DEFAULT_FONT,
+            face: GOOGLE_SANS_FONT,
             fontsSrc: "/fonts",
             fetch: () => Promise.reject(new Error("offline"))
         });
@@ -144,6 +153,46 @@ describe("ensureFont", () => {
     test("rejects when the fallback font is missing too", async () => {
         const renderer = createRenderer({});
         await expect(ensureFont(renderer, { face: FALLBACK_FONT, fontsSrc: null })).rejects.toThrow();
+    });
+});
+
+describe("fonts", () => {
+    test("the labels are in the Arial of the extension by default, it has Google Sans too", () => {
+        expect(DEFAULT_FONT).toBe("Arial-Regular-LGC");
+        expect(DEFAULT_FONT).toBe(ARIAL_FONT);
+        expect(EXTENSION_FONTS).toEqual(["Arial-Regular-LGC", "GoogleSans-Regular-LGC"]);
+
+        // The engine has an Arial of its own, another font
+        expect(isEngineFont(FALLBACK_FONT)).toBe(true);
+        expect(isEngineFont(" Arial ")).toBe(true);
+        expect(isEngineFont(ARIAL_FONT)).toBe(false);
+        expect(isEngineFont(GOOGLE_SANS_FONT)).toBe(false);
+    });
+
+    test("the default font is loaded from its files", async () => {
+        const renderer = createRenderer();
+        const fetchFn = okFetch();
+
+        const info = await ensureFont(renderer, { face: DEFAULT_FONT, fontsSrc: "/fonts", fetch: fetchFn });
+
+        expect(fetchFn.mock.calls.map((c) => c[0])).toEqual([
+            "/fonts/Arial-Regular-LGC.json",
+            "/fonts/Arial-Regular-LGC.png"
+        ]);
+        // Not the Arial of the engine
+        expect(Object.keys(renderer.fontAtlas.atlasIndexes)).toEqual(["arial-regular-lgc"]);
+        expect(info).toMatchObject({ face: ARIAL_FONT, fallback: false });
+    });
+
+    test("the engine font is loaded by the engine", async () => {
+        const renderer = createRenderer();
+        const fetchFn = okFetch();
+
+        const info = await ensureFont(renderer, { face: FALLBACK_FONT, fontsSrc: null, fetch: fetchFn });
+
+        expect(fetchFn).not.toHaveBeenCalled();
+        expect(info).toMatchObject({ face: "arial", fallback: false });
+        expect(console.warn).not.toHaveBeenCalled();
     });
 });
 
