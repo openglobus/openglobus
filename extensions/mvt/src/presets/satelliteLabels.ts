@@ -26,7 +26,9 @@ export const OPENFREEMAP_ATTRIBUTION =
  * @property {boolean} [towns=true] - Town names.
  * @property {boolean} [villages=true] - Village and smaller places names.
  * @property {boolean} [water=true] - Ocean, sea and lake names.
- * @property {boolean} [dots=true] - Dots at cities and towns on low zooms, the name is beside its dot.
+ * @property {boolean} [streets=true] - Street and road names, along the streets.
+ * @property {boolean} [houseNumbers=true] - House numbers, on the closest zooms.
+ * @property {boolean} [dots=true] - Dots at cities and towns on low zooms, the name is over its dot.
  * @property {number} [scale=1] - Text size multiplier.
  * @property {MVTColor} [textColor="#ffffff"] - Text color.
  * @property {MVTColor} [haloColor="rgba(0,0,0,0.8)"] - Text halo color.
@@ -43,6 +45,8 @@ export interface ISatelliteLabelsOptions {
     towns?: boolean;
     villages?: boolean;
     water?: boolean;
+    streets?: boolean;
+    houseNumbers?: boolean;
     dots?: boolean;
     scale?: number;
     textColor?: MVTColor;
@@ -83,8 +87,40 @@ const PRIORITY = {
     state: 300,
     water: 250,
     town: 200,
-    village: 100
+    village: 100,
+    street: 50,
+    houseNumber: 10
 };
+
+// Streets by the zoom their names come at, as the road labels of the Mapbox styles do. A group has the
+// road classes of the OpenMapTiles schema, the text size at the zooms 10 and 18, and the space between letters.
+const STREETS: { id: string; classes: string[]; minZoom: number; size: [number, number]; spacing: number }[] = [
+    { id: "street-major", classes: ["motorway", "trunk"], minZoom: 10, size: [9, 16], spacing: 0.15 },
+    { id: "street-primary", classes: ["primary", "secondary"], minZoom: 12, size: [9, 16], spacing: 0.15 },
+    { id: "street-tertiary", classes: ["tertiary"], minZoom: 13, size: [9, 16], spacing: 0.15 },
+    { id: "street-minor", classes: ["minor"], minZoom: 13, size: [8, 14], spacing: 0.15 },
+    {
+        id: "street-service",
+        classes: ["service", "track", "raceway", "busway"],
+        minZoom: 15,
+        size: [6.5, 13],
+        spacing: 0.15
+    },
+    // Streets for walking are paths of the pedestrian subclass in the schema
+    { id: "street-pedestrian", classes: ["pedestrian"], minZoom: 12, size: [9, 14], spacing: 0.01 },
+    { id: "street-path", classes: ["path"], minZoom: 15, size: [6.5, 13], spacing: 0.01 }
+];
+
+// The class of a road for the groups above
+const streetClass = (p: MVTProperties): string =>
+    p.class === "path" && p.subclass === "pedestrian" ? "pedestrian" : String(p.class);
+
+// And the house numbers of a smaller part of it
+const houseNumberDistance = (pitch: number): number =>
+    pitch <= 40 ? Infinity : pitch < 50 ? 0.4 : pitch < 55 ? 0.2 : pitch < 60 ? 0 : -0.4;
+
+// A tilted camera has the street names of the near half of the view only, as the Mapbox styles do
+const streetDistance = (pitch: number): number => (pitch <= 40 ? Infinity : pitch < 55 ? 1 : pitch < 60 ? 0 : -0.2);
 
 // OpenStreetMap has places of the continent class for these too, they cover the continents themselves.
 // Australia the continent is under Australia the country.
@@ -97,7 +133,11 @@ const rank = (p: MVTProperties, def: number): number => (typeof p.rank === "numb
  * (https://openmaptiles.org/schema/): white names with a dark halo, bigger for more important places,
  * as vector map styles for satellite imagery draw them.
  *
- * Rule ids are "continent", "country", "state", "city", "town", "village" and "water".
+ * Street names go along the streets, in capitals.
+ *
+ * Rule ids are "continent", "country", "state", "city", "town", "village" and "water", and for the street
+ * names "street-major", "street-primary", "street-tertiary", "street-minor", "street-service",
+ * "street-pedestrian" and "street-path", and "housenumber" for the house numbers.
  * @example
  * new MVTLayer("Places", {
  *     tileJson: OPENFREEMAP_TILEJSON,
@@ -182,32 +222,32 @@ export function satelliteLabels(options: ISatelliteLabelsOptions = {}): IMVTLabe
                 const r = Math.min(3, Math.max(1, rank(p, 3)));
                 return cached(`country${r}`, () => ({
                     ...base,
+                    // The size tells a country from a city, not a heavier weight
                     size: size(
                         r === 1
                             ? [
-                                  [1, 10],
-                                  [3, 12.5],
-                                  [5, 15],
-                                  [7, 18],
-                                  [9, 22]
+                                  [1, 12],
+                                  [3, 15],
+                                  [5, 18],
+                                  [7, 21.5],
+                                  [9, 26]
                               ]
                             : r === 2
                               ? [
-                                    [1, 9.5],
-                                    [3, 11.5],
-                                    [5, 13.5],
-                                    [7, 16],
-                                    [9, 19.5]
+                                    [1, 11.5],
+                                    [3, 13.5],
+                                    [5, 16],
+                                    [7, 19],
+                                    [9, 23.5]
                                 ]
                               : [
-                                    [1, 9],
-                                    [3, 10.5],
-                                    [5, 12.5],
-                                    [7, 14],
-                                    [9, 17]
+                                    [1, 11],
+                                    [3, 12.5],
+                                    [5, 15],
+                                    [7, 17],
+                                    [9, 20.5]
                                 ]
                     ),
-                    weight: "bold",
                     maxWidth: 6
                 }));
             }
@@ -253,21 +293,16 @@ export function satelliteLabels(options: ISatelliteLabelsOptions = {}): IMVTLabe
         });
     }
 
-    const settlement = (
-        key: string,
-        stops: [number, number][],
-        weight: IMVTLabelStyle["weight"],
-        dotRadius: number,
-        dotMaxZoom: number
-    ) =>
+    // All in the regular weight: a more important place has a bigger name
+    const settlement = (key: string, stops: [number, number][], dotRadius: number, dotMaxZoom: number) =>
         cached(key, () => ({
             ...base,
             size: size(stops),
-            weight,
             maxWidth: 7,
             ...(dots
                 ? {
-                      anchor: ["left", "right", "bottom", "top"] as IMVTLabelStyle["anchor"],
+                      // The name is over its dot
+                      anchor: "bottom" as IMVTLabelStyle["anchor"],
                       radialOffset: 0.3,
                       dot: {
                           radius: dotRadius,
@@ -296,14 +331,13 @@ export function satelliteLabels(options: ISatelliteLabelsOptions = {}): IMVTLabe
                     return settlement(
                         capital ? "capital" : "city1",
                         [
-                            [2, 9.5],
-                            [4, 10.5],
-                            [6, 12],
-                            [8, 15.5],
-                            [10, 19],
-                            [14, 24]
+                            [2, 10.5],
+                            [4, 12],
+                            [6, 13.5],
+                            [8, 17.5],
+                            [10, 21.5],
+                            [14, 27]
                         ],
-                        "bold",
                         capital ? 3.25 : 2.75,
                         8
                     );
@@ -313,13 +347,12 @@ export function satelliteLabels(options: ISatelliteLabelsOptions = {}): IMVTLabe
                     return settlement(
                         "city2",
                         [
-                            [3, 9.5],
-                            [5, 10.5],
-                            [7, 12.5],
-                            [9, 15.5],
-                            [12, 20]
+                            [3, 10],
+                            [5, 11],
+                            [7, 13.5],
+                            [9, 16.5],
+                            [12, 21.5]
                         ],
-                        "medium",
                         2.5,
                         8
                     );
@@ -329,13 +362,12 @@ export function satelliteLabels(options: ISatelliteLabelsOptions = {}): IMVTLabe
                     return settlement(
                         "city3",
                         [
-                            [4, 9.5],
-                            [6, 10],
-                            [7, 11.5],
-                            [9, 14],
-                            [12, 18]
+                            [4, 10],
+                            [6, 10.5],
+                            [7, 12],
+                            [9, 15],
+                            [12, 19]
                         ],
-                        "medium",
                         2.25,
                         8
                     );
@@ -349,7 +381,6 @@ export function satelliteLabels(options: ISatelliteLabelsOptions = {}): IMVTLabe
                         [9, 13],
                         [12, 17]
                     ],
-                    "regular",
                     2.25,
                     8
                 );
@@ -376,7 +407,6 @@ export function satelliteLabels(options: ISatelliteLabelsOptions = {}): IMVTLabe
                         [12, 15],
                         [15, 18]
                     ],
-                    "regular",
                     2,
                     9
                 )
@@ -443,6 +473,67 @@ export function satelliteLabels(options: ISatelliteLabelsOptions = {}): IMVTLabe
                     lineHeight: 1.3,
                     maxWidth: ocean ? 5 : 6
                 }));
+            }
+        });
+    }
+
+    if (options.streets ?? true) {
+        for (let i = 0; i < STREETS.length; i++) {
+            const group = STREETS[i];
+            const classes = new Set(group.classes);
+
+            rules.push({
+                id: group.id,
+                layer: "transportation_name",
+                placement: "line",
+                minZoom: group.minZoom,
+                maxAngle: 30,
+                maxCenterDistance: streetDistance,
+                filter: (p) => classes.has(streetClass(p)),
+                text: name,
+                priority: PRIORITY.street - i,
+                label: {
+                    face: options.face,
+                    color: options.textColor ?? "#ffffff",
+                    haloColor: options.haloColor ?? "rgba(20,20,20,0.9)",
+                    haloWidth: 1.5,
+                    haloBlur: 0.5,
+                    weight: "medium",
+                    textTransform: "uppercase",
+                    letterSpacing: group.spacing,
+                    padding: 1,
+                    size: size([
+                        [10, group.size[0]],
+                        [18, group.size[1]]
+                    ])
+                }
+            });
+        }
+    }
+
+    if (options.houseNumbers ?? true) {
+        rules.push({
+            id: "housenumber",
+            layer: "housenumber",
+            // As the Mapbox styles: on the closest zooms, a few of them, each with space around
+            minZoom: 17,
+            maxCenterDistance: houseNumberDistance,
+            text: "housenumber",
+            priority: PRIORITY.houseNumber,
+            label: {
+                face: options.face,
+                color: options.textColor ?? "#ffffff",
+                haloColor: options.haloColor ?? "rgba(20,20,20,0.9)",
+                haloWidth: 1.5,
+                haloBlur: 0.5,
+                // Small digits on bright roofs
+                weight: "bold",
+                maxWidth: 10,
+                padding: 20,
+                size: size([
+                    [18, 11],
+                    [20, 13]
+                ])
             }
         });
     }

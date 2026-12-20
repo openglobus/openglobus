@@ -90,11 +90,14 @@
                 <label><input type="checkbox" data-kind="towns" checked /> towns</label>
                 <label><input type="checkbox" data-kind="villages" checked /> villages</label>
                 <label><input type="checkbox" data-kind="water" checked /> water</label>
+                <label><input type="checkbox" data-kind="streets" checked /> streets</label>
+                <label><input type="checkbox" data-kind="houseNumbers" checked /> house numbers</label>
                 <label><input type="checkbox" data-kind="dots" checked /> city dots</label>
             </div>
             <div class="group columns" id="lines">
                 <label><input type="checkbox" data-line="borders" checked /> borders</label>
                 <label><input type="checkbox" data-line="regionBorders" checked /> region borders</label>
+                <label><input type="checkbox" data-line="maritimeBorders" /> sea borders</label>
                 <label><input type="checkbox" data-line="roads" checked /> roads</label>
                 <label><input type="checkbox" data-line="minorRoads" checked /> minor roads</label>
             </div>
@@ -121,6 +124,7 @@
                 <label><input type="checkbox" id="visibility" checked /> labels</label>
                 <label><input type="checkbox" id="declutter" checked /> declutter</label>
                 <label><input type="checkbox" id="horizon" checked /> clear horizon</label>
+                <label><input type="checkbox" id="occlusion" checked /> hide behind terrain</label>
                 <label><input type="checkbox" id="terrain" checked /> terrain</label>
             </div>
             <div class="group">
@@ -198,7 +202,13 @@
             };
 
             // Borders and roads: lines on the terrain, sharp at any zoom
-            const lineState = { borders: true, regionBorders: true, roads: true, minorRoads: true };
+            const lineState = {
+                borders: true,
+                regionBorders: true,
+                maritimeBorders: false,
+                roads: true,
+                minorRoads: true
+            };
 
             const mvt = new MVTLayer("Place names", {
                 tileJson: OPENFREEMAP_TILEJSON,
@@ -226,14 +236,47 @@
                 return (resolution * viewportHeight) / (2 * Math.tan((cam.getViewAngle() * Math.PI) / 360));
             };
 
+            // The zoom is to the ground, the terrain. How high it is at a place is known when the terrain there
+            // is loaded: the camera goes by the ellipsoid first, and is put at its height over the terrain
+            // when the terrain is there.
+            let target = null;
+
             const fly = (lon, lat, zoom, duration = 2000) => {
                 const ll = new LonLat(lon, lat, zoomToHeight(lat, zoom));
+                target = { lon, lat, zoom, until: performance.now() + duration + 15000 };
                 if (duration) {
                     globe.planet.camera.flyLonLat(ll, { duration });
                 } else {
                     globe.planet.camera.setLonLat(ll);
                 }
             };
+
+            // The terrain under the camera gets finer for a while after the camera has come
+            setInterval(() => {
+                if (!target) {
+                    return;
+                }
+
+                if (performance.now() > target.until) {
+                    target = null;
+                    return;
+                }
+
+                const cam = globe.planet.camera;
+                const ll = cam.getLonLat();
+
+                // Still on its way, or moved away by hand
+                if (Math.abs(ll.lon - target.lon) > 1e-6 || Math.abs(ll.lat - target.lat) > 1e-6) {
+                    return;
+                }
+
+                const height = zoomToHeight(target.lat, target.zoom),
+                    overTerrain = cam.getAltitude();
+
+                if (Math.abs(overTerrain - height) > height * 0.02) {
+                    cam.setLonLat(new LonLat(target.lon, target.lat, ll.height + height - overTerrain));
+                }
+            }, 300);
 
             window.fly = fly;
 
@@ -289,6 +332,11 @@
             // Tilted camera: no names near the horizon, as Mapbox GL does
             document.getElementById("horizon").addEventListener("change", (e) => {
                 mvt.maxCenterDistance = e.target.checked ? 2 : Infinity;
+            });
+
+            // No names of the places behind mountains
+            document.getElementById("occlusion").addEventListener("change", (e) => {
+                mvt.terrainOcclusion = e.target.checked;
             });
 
             const terrainInput = document.getElementById("terrain");

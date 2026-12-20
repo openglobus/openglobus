@@ -1,6 +1,6 @@
 import { LabelPlacement, updateLabelZoom } from "../src/labels/placement";
 import { createFakeAtlas } from "./fakeAtlas";
-import { createLabel, createView } from "./labelFactory";
+import { createLabel, createLine, createView } from "./labelFactory";
 
 const atlas = createFakeAtlas();
 
@@ -203,6 +203,32 @@ describe("LabelPlacement fades", () => {
         expect(p.advance(1400)).toBe(false);
     });
 
+    test("a label waits its delay before it fades in, and isn't shown at all when it loses its place by then", () => {
+        const p = new LabelPlacement(300);
+        const a = createLabel("Riga");
+        // It isn't sure that the terrain doesn't hide it
+        a.fadeDelay = 250;
+
+        p.run([a], createView(atlas), 1000);
+        expect(p.states[0].t0).toBe(1250);
+
+        p.advance(1200);
+        expect(p.states[0].fade).toBe(0);
+        expect(p.isAnimating).toBe(true);
+
+        p.advance(1400);
+        expect(p.states[0].fade).toBeCloseTo(0.5, 9);
+
+        const q = new LabelPlacement(300);
+        q.run([a], createView(atlas), 1000);
+        q.advance(1100);
+        expect(q.states[0].fade).toBe(0);
+
+        // The terrain hides it
+        q.run([], createView(atlas), 1100);
+        expect(q.states.length).toBe(0);
+    });
+
     test("a label that lost its place fades out and is removed", () => {
         const p = new LabelPlacement(300);
         const a = createLabel("Riga");
@@ -338,5 +364,140 @@ describe("LabelPlacement feature identity", () => {
         // It fades in again
         p.run([a], createView(atlas), 1000);
         expect(p.states[0].fade).toBe(0);
+    });
+});
+
+describe("LabelPlacement along lines", () => {
+    // A street name on a straight street through its point: "MAIN" is 28 px long at the default size,
+    // the test font has letters half an em wide
+    const street = (text, sx, sy, options = {}) => {
+        const label = createLabel(text, { sx, sy, line: options.line || createLine(options), ...options });
+        const dx = options.dx ?? 100,
+            dy = options.dy ?? 0;
+        // The path of the screen: x, y, y is up. The label point is its second point
+        label.path = options.path || [sx - dx, -sy - dy, sx, -sy, sx + dx, -sy + dy];
+        label.pathAnchor = 1;
+        return label;
+    };
+
+    test("puts the glyphs of a label where its line is", () => {
+        const p = new LabelPlacement();
+        const a = street("MAIN", 400, 300);
+
+        p.run([a], createView(atlas), 0);
+
+        expect(placed(p)).toEqual(["MAIN"]);
+
+        const state = p.states[0];
+        expect(state.fits).toBe(true);
+        expect(state.flip).toBe(false);
+        // x, y from the label point and the angle of every glyph
+        expect(Array.from(state.glyphs).map((v) => +v.toFixed(3))).toEqual([
+            -10.5, 0, 0, -3.5, 0, 0, 3.5, 0, 0, 10.5, 0, 0
+        ]);
+    });
+
+    test("turns the text around on a line that goes from right to left", () => {
+        const p = new LabelPlacement();
+        p.run([street("MAIN", 400, 300, { dx: -100 })], createView(atlas), 0);
+
+        const state = p.states[0];
+        expect(state.flip).toBe(true);
+        // It still reads from left to right
+        expect(
+            Array.from(state.glyphs)
+                .filter((v, i) => i % 3 === 0)
+                .map((v) => +v.toFixed(3))
+        ).toEqual([-10.5, -3.5, 3.5, 10.5]);
+    });
+
+    test("isn't placed where its line has no place for it", () => {
+        const p = new LabelPlacement();
+        const short = street("MAIN", 400, 300, { dx: 10 }),
+            corner = street("SIDE", 200, 300, { path: [100, -300, 200, -300, 200, -200], mx: 1e6 });
+
+        p.run([short, corner], createView(atlas), 0);
+
+        expect(placed(p)).toEqual([]);
+    });
+
+    test("labels of crossing streets don't lie on each other", () => {
+        const make = () => [
+            street("MAIN", 400, 300),
+            street("SIDE", 400, 300, { dx: 0, dy: 100, mx: 1e6 }),
+            // The same crossing, far enough along the street
+            street("NEXT", 400, 340, { dx: 0, dy: 100, mx: 2e6 })
+        ];
+
+        let p = new LabelPlacement();
+        p.run(make(), createView(atlas), 0);
+        expect(placed(p)).toEqual(["MAIN", "NEXT"]);
+
+        p = new LabelPlacement();
+        p.run(make(), createView(atlas, { declutter: false }), 0);
+        expect(placed(p)).toEqual(["MAIN", "NEXT", "SIDE"]);
+    });
+
+    test("a label at a point and a label along a line don't lie on each other", () => {
+        const p = new LabelPlacement();
+        const city = createLabel("Riga", { sx: 400, sy: 300 }),
+            a = street("MAIN", 400, 300, { mx: 1e6 }),
+            b = street("SIDE", 400, 330, { mx: 2e6 });
+
+        p.run([city, a, b], createView(atlas), 0);
+
+        expect(placed(p)).toEqual(["Riga", "SIDE"]);
+    });
+
+    test("the same name isn't repeated close by, on other pieces of the street either", () => {
+        // Three quarters of the spacing of the line: 187.5 px
+        const make = (distance) => [
+            street("MAIN", 200, 300),
+            street("MAIN", 200 + distance, 300, { mx: 1e6 }),
+            street("SIDE", 200, 340, { mx: 2e6 })
+        ];
+
+        let p = new LabelPlacement();
+        p.run(make(150), createView(atlas), 0);
+        expect(placed(p)).toEqual(["MAIN", "SIDE"]);
+
+        p = new LabelPlacement();
+        p.run(make(200), createView(atlas), 0);
+        expect(placed(p)).toEqual(["MAIN", "MAIN", "SIDE"]);
+
+        // A line with labels closer to each other
+        p = new LabelPlacement();
+        const labels = make(150);
+        labels[1].line.spacing = 100;
+        p.run(labels, createView(atlas), 0);
+        expect(placed(p)).toEqual(["MAIN", "MAIN", "SIDE"]);
+    });
+
+    test("keeps the label while it is placed, and fades it out when its line has no place for it", () => {
+        const p = new LabelPlacement(300);
+        const a = street("MAIN", 400, 300);
+        const view = createView(atlas);
+
+        p.run([a], view, 0);
+        p.run([a], view, 300);
+
+        const state = p.states[0];
+        expect(state.fade).toBe(1);
+
+        // The street has moved on the screen: the glyphs follow it
+        a.sx = 420;
+        a.path = [320, -300, 420, -300, 520, -270];
+        p.changed = false;
+        p.run([a], view, 400);
+
+        expect(p.states[0]).toBe(state);
+        expect(p.changed).toBe(false);
+        expect(state.glyphs[9]).toBeLessThan(10.5);
+        expect(state.glyphs[10]).toBeGreaterThan(0);
+
+        // The street is too short now
+        a.path = [415, -300, 420, -300, 425, -300];
+        p.run([a], view, 500);
+        expect(state.target).toBe(0);
     });
 });

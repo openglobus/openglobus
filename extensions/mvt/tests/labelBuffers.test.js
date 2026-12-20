@@ -9,14 +9,28 @@ import {
     STATIC_STRIDE
 } from "../src/labels/labelBuffers";
 import { createFakeAtlas } from "./fakeAtlas";
-import { createLabel, shapeLabel } from "./labelFactory";
+import { createLabel, createLine, shapeLabel } from "./labelFactory";
 
 const atlas = createFakeAtlas();
 
 function createState(text, options = {}, state = {}) {
     const label = createLabel(text, options);
     shapeLabel(label, atlas);
-    return { key: text, label, t0: 0, from: 0, target: 1, fade: 1, anchor: "center", dot: false, pass: 1, ...state };
+    return {
+        key: text,
+        label,
+        t0: 0,
+        from: 0,
+        target: 1,
+        fade: 1,
+        anchor: "center",
+        dot: false,
+        pass: 1,
+        glyphs: null,
+        flip: false,
+        fits: true,
+        ...state
+    };
 }
 
 describe("label style", () => {
@@ -178,13 +192,67 @@ describe("LabelBuffers", () => {
 
         b.pack([a]);
 
-        expect(Array.from(b.dynamicData.slice(0, 2 * DYNAMIC_FLOATS))).toEqual([20, 0.4, 20, 0.4].map(Math.fround));
+        // Size and opacity, then the place of a glyph along a line: none for a label at a point
+        expect(Array.from(b.dynamicData.slice(0, 2 * DYNAMIC_FLOATS))).toEqual(
+            [20, 0.4, 0, 0, 0, 20, 0.4, 0, 0, 0].map(Math.fround)
+        );
 
         a.fade = 1;
         a.label.size = 22;
         b.packDynamic();
 
-        expect(Array.from(b.dynamicData.slice(0, 2 * DYNAMIC_FLOATS))).toEqual([22, 0.8, 22, 0.8].map(Math.fround));
+        expect(Array.from(b.dynamicData.slice(0, 2 * DYNAMIC_FLOATS))).toEqual(
+            [22, 0.8, 0, 0, 0, 22, 0.8, 0, 0, 0].map(Math.fround)
+        );
+    });
+
+    test("a label along a line has every glyph on its own, turned at its place", () => {
+        const b = new LabelBuffers();
+        const street = createState(
+            "AB",
+            { line: createLine(), style: { dot: true, italic: true } },
+            { fade: 0.5, glyphs: new Float32Array([-5, 1, 0.1, 5, 2, 0.2]), dot: true }
+        );
+        street.label.size = 20;
+
+        b.pack([street]);
+
+        // No dot
+        expect(b.count).toBe(2);
+
+        const f = new Float32Array(b.staticData);
+
+        // The quad of a glyph from its center on the line: left, top, width, height
+        expect(Array.from(f.slice(6, 10)).map((v) => +v.toFixed(4))).toEqual([-0.2, 0.45, 0.4, 0.7]);
+        expect(Array.from(f.slice(STATIC_FLOATS + 6, STATIC_FLOATS + 10)).map((v) => +v.toFixed(4))).toEqual([
+            -0.2, 0.45, 0.4, 0.7
+        ]);
+        // No offset of the whole text, the font, the baseline from the line for the slant
+        expect(Array.from(f.slice(14, 18)).map((v) => +v.toFixed(4))).toEqual([0, 0, 0, -0.25]);
+
+        // Size, opacity, then the place and the angle of the glyph
+        expect(Array.from(b.dynamicData.slice(0, 2 * DYNAMIC_FLOATS)).map((v) => +v.toFixed(4))).toEqual([
+            20, 0.5, -5, 1, 0.1, 20, 0.5, 5, 2, 0.2
+        ]);
+
+        // The line has no place for the text in the frame
+        street.fits = false;
+        b.packDynamic();
+        expect(Array.from(b.dynamicData.slice(0, 2 * DYNAMIC_FLOATS))).toEqual([20, 0, 0, 0, 0, 20, 0, 0, 0, 0]);
+    });
+
+    test("a label along a line isn't picked", () => {
+        const b = new LabelBuffers();
+        const street = createState("AB", { line: createLine() }, { glyphs: new Float32Array(6) }),
+            city = createState("Riga");
+        street.label.picking = { _pickingColorU: [0.1, 0.2, 0.3] };
+        city.label.picking = { _pickingColorU: [0.4, 0.5, 0.6] };
+
+        b.pack([street, city]);
+        b.packPicking();
+
+        expect(b.pickingCount).toBe(1);
+        expect(b.pickingData[10]).toBeCloseTo(0.4, 6);
     });
 
     test("skips labels that aren't shaped, and keeps the capacity", () => {

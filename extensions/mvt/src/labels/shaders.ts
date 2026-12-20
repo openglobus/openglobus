@@ -5,7 +5,8 @@ import { ShaderProgram } from "@openglobus/og";
  *
  * The anchor is the label point in world coordinates, split in two floats as the engine does,
  * so the labels don't jitter near the ground. The quad is built around the projected anchor
- * in css pixels, y is up.
+ * in css pixels, y is up. A glyph of a label along a line is moved from the anchor to its place
+ * on the line and turned there, the layer tells where it is in every frame.
  *
  * Text is drawn in two passes over the same instances, halos first and fills over them,
  * so a halo never covers a letter of its own or of a neighbour label.
@@ -87,6 +88,8 @@ in vec4 a_color;
 in vec4 a_halo;
 // Font size, pixels; opacity
 in vec2 a_dyn;
+// A glyph of a label along a line: its center from the label point, pixels, and its angle
+in vec3 a_turn;
 
 uniform float opacity;
 
@@ -135,7 +138,11 @@ void main() {
         v_radius = 0.0;
         v_local = vec2(0.0);
         v_uv = vec2(mix(a_uv.x, a_uv.z, a_corner.x), mix(a_uv.y, a_uv.w, a_corner.y));
-        px = p * a_dyn.x + a_offset.xy;
+        p *= a_dyn.x;
+        // Turned around the glyph center, zeros for a label at a point
+        float c = cos(a_turn.z);
+        float s = sin(a_turn.z);
+        px = vec2(p.x * c - p.y * s, p.x * s + p.y * c) + a_turn.xy + a_offset.xy;
     }
 
     gl_Position = toClip(anchorScreen + px, projPos, anchorVisibility);
@@ -299,7 +306,8 @@ export function createLabelProgram(): ShaderProgram {
             a_style: { type: "vec4", divisor: 1 },
             a_color: { type: "vec4", divisor: 1 },
             a_halo: { type: "vec4", divisor: 1 },
-            a_dyn: { type: "vec2", divisor: 1 }
+            a_dyn: { type: "vec2", divisor: 1 },
+            a_turn: { type: "vec3", divisor: 1 }
         },
         vertexShader: LABEL_VERT,
         fragmentShader: LABEL_FRAG

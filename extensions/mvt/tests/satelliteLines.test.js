@@ -53,6 +53,40 @@ describe("satelliteLines", () => {
         expect(takes("road-major", { class: "motorway", brunnel: "bridge" })).toBe(true);
     });
 
+    test("borders in the sea are drawn when they are asked for, dashed, under the borders on land", () => {
+        expect(ids(satelliteLines()).includes("border-maritime")).toBe(false);
+
+        const rules = satelliteLines({ maritimeBorders: true });
+        expect(ids(rules)).toEqual([
+            "road-minor",
+            "road-middle",
+            "road-primary",
+            "road-major",
+            "border-maritime",
+            "border-region",
+            "border-country"
+        ]);
+
+        const sea = rule(rules, "border-maritime");
+        expect(sea.layer).toBe("boundary");
+        expect(sea.dash).toEqual([4, 3]);
+        expect(sea.minZoom).toBeUndefined();
+
+        // Country borders in the sea only, as the tiles have them
+        expect(sea.filter({ admin_level: 2, maritime: 1 }, 5)).toBe(true);
+        expect(sea.filter({ admin_level: 2, maritime: 1, disputed: 1, adm0_l: "GRC" }, 7)).toBe(true);
+        expect(sea.filter({ admin_level: 2, maritime: 0 }, 5)).toBe(false);
+        expect(sea.filter({ admin_level: 2 }, 5)).toBe(false);
+        expect(sea.filter({ admin_level: 4, maritime: 1 }, 5)).toBe(false);
+
+        // Each border is drawn by one rule
+        expect(rule(rules, "border-country").filter({ admin_level: 2, maritime: 1 }, 5)).toBe(false);
+
+        expect(
+            ids(satelliteLines({ maritimeBorders: true, borders: false, regionBorders: false, roads: false }))
+        ).toEqual(["border-maritime"]);
+    });
+
     test("borders are taken by the administrative level, without the ones in the sea", () => {
         const rules = satelliteLines();
         const country = rule(rules, "border-country").filter,
@@ -66,6 +100,15 @@ describe("satelliteLines", () => {
         expect(region({ admin_level: 6 }, 5)).toBe(false);
     });
 
+    test("borders in the sea have a color of their own and follow the scale", () => {
+        const a = satelliteLines({ maritimeBorders: true }),
+            b = satelliteLines({ maritimeBorders: true, scale: 2, borderColor: "#00ff00", maritimeColor: "#123456" });
+
+        expect(rule(a, "border-maritime").color).not.toBe(rule(a, "border-country").color);
+        expect(rule(b, "border-maritime").color).toBe("#123456");
+        expect(widthAt(rule(b, "border-maritime"), 6)).toBeCloseTo(2 * widthAt(rule(a, "border-maritime"), 6), 9);
+    });
+
     test("region borders are dashed, country borders are solid", () => {
         const rules = satelliteLines();
         expect(rule(rules, "border-region").dash).toEqual([3, 2.5]);
@@ -73,7 +116,7 @@ describe("satelliteLines", () => {
     });
 
     test("lines get wider with the zoom, more important roads are wider", () => {
-        const rules = satelliteLines();
+        const rules = satelliteLines({ maritimeBorders: true });
 
         for (const r of rules) {
             let prev = 0;

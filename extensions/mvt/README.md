@@ -6,9 +6,12 @@ over satellite imagery, the way vector map styles for satellite imagery show the
 Names
 
 - wrapped text with a halo, sized by the zoom and by the importance of the place
-- dots at cities, the name beside its dot on the side that is free
+- dots at cities, the name over its dot
 - names that overlap more important ones are hidden, they fade in and out
 - a tilted camera has no names near the horizon, where they would crowd
+- mountains hide the names of the places behind them
+- street names go along the streets letter by letter, and follow them on the screen when the camera moves
+- house numbers on the closest zooms
 - one draw call for all the names
 - its own font, Google Sans, with Latin (Western, Central European, Vietnamese), Greek and Cyrillic letters
 
@@ -76,13 +79,19 @@ Names, `satelliteLabels`:
 |---|---|---|
 | `language` | `"en"` | `"en"`, `"latin"` (names in Latin letters), `"local"`, a language code (`"de"`), or a function of the feature properties |
 | `continents`, `countries`, `regions`, `cities`, `towns`, `villages`, `water` | `true` | Kinds of places |
+| `streets` | `true` | Street and road names, along the streets |
+| `houseNumbers` | `true` | House numbers, from the zoom 17 |
 | `regionRank` | `2` | Least important regions shown, 1 to 6 |
-| `dots` | `true` | Dots at cities and towns below zoom 8 |
+| `dots` | `true` | Dots at cities and towns below zoom 8, under their names |
 | `scale` | `1` | Text size multiplier |
 | `textColor`, `haloColor`, `waterColor` | white, dark, light blue | Colors |
 | `face` | layer font | Font face |
 
-The rules have ids (`continent`, `country`, `state`, `city`, `town`, `village`, `water`).
+The rules have ids (`continent`, `country`, `state`, `city`, `town`, `village`, `water`, and for the streets
+`street-major`, `street-primary`, `street-tertiary`, `street-minor`, `street-service`, `street-pedestrian`,
+`street-path`, and `housenumber`). Street names come by the road class as in the Mapbox styles: motorways
+from the zoom 10, main roads from 12, streets from 13, the rest from 15. House numbers come at 17, a few of them,
+each with space around.
 
 Borders and roads, `satelliteLines`:
 
@@ -90,14 +99,15 @@ Borders and roads, `satelliteLines`:
 |---|---|---|
 | `borders` | `true` | Country borders |
 | `regionBorders` | `true` | Borders of states and provinces, dashed |
+| `maritimeBorders` | `false` | Country borders in the sea, dashed: the outer edge of the territorial waters and the borders between the waters of two countries |
 | `roads` | `true` | Motorways, trunk and primary roads |
 | `minorRoads` | `true` | The other roads and streets, on close zooms |
 | `scale` | `1` | Line width multiplier |
-| `borderColor`, `roadColor` | reddish, bluish gray | Colors. The roads aren't white, so the white names over them stay readable |
+| `borderColor`, `roadColor`, `maritimeColor` | reddish, bluish gray, light blue | Colors. The roads aren't white, so the white names over them stay readable |
 | `roadOpacity` | `1` | Roads opacity multiplier |
 
-The rules have ids (`road-minor`, `road-middle`, `road-primary`, `road-major`, `border-region`, `border-country`),
-they are in the drawing order: roads under borders.
+The rules have ids (`road-minor`, `road-middle`, `road-primary`, `road-major`, `border-maritime`, `border-region`,
+`border-country`), they are in the drawing order: roads under borders, borders in the sea under the ones on land.
 
 `layer.setLabelRules(satelliteLabels(newOptions))` and `layer.setLineRules(satelliteLines(newOptions))`
 apply other options without loading the tiles again.
@@ -134,10 +144,36 @@ new MVTLayer("Peaks", {
 ```
 
 The zoom is the one of Mapbox GL and MapLibre styles (a 512 px world at zoom 0), `layer.getStyleZoom()` returns it.
+It is by the distance to the ground the camera looks at, the terrain: a city in the mountains has its closest
+zooms as one at the sea has. Tiles of the deepest zoom of the source are drawn on every zoom over it, so a rule
+may start above it, as the house numbers do.
 
 Label style: `face`, `size`, `opacity`, `color`, `haloColor`, `haloWidth`, `haloBlur`, `weight`
 (`"regular"`, `"medium"`, `"bold"`), `italic`, `textTransform`, `letterSpacing`, `lineHeight`, `maxWidth`,
 `justify`, `anchor` (one or several to try), `radialOffset`, `offset`, `padding`, `dot`, `allowOverlap`.
+
+A rule with `placement: "line"` puts the text along the line features of its layer, as a street name:
+
+```js
+{
+    id: "river-name",
+    layer: "waterway",
+    placement: "line",
+    minZoom: 11,
+    // Pixels between the names of a line, and how much the line may turn within a letter, degrees
+    spacing: 300,
+    maxAngle: 30,
+    label: { size: 12, italic: true, color: "#a8d8f8", letterSpacing: 0.1 }
+}
+```
+
+The text is one line. A line has its name in the middle, and more of them between as the camera gets closer,
+so a name stays where it is. It isn't shown where the line is too short for it or turns too sharply, and the
+same name isn't repeated closer than `spacing` on other pieces of the street. Its letters stand upright on
+the screen and follow the line as the camera moves and tilts.
+
+`maxCenterDistance` of a rule is the one of the layer for its labels only, a number or a function of the camera
+pitch in degrees. The street names of the preset have it: a tilted camera shows them in the near half of the view.
 
 Lines and polygons have rules of their own, drawn in the order they are given, polygons under lines:
 
@@ -168,17 +204,25 @@ with the same properties.
 
 Layer options besides the ones of a vector layer: `url` or `tileJson`, `labels`, `lines`, `fills`, `declutter`,
 `declutterPadding`, `declutterStrength`, `declutterInterval`, `labelScale`, `fadeDuration`, `maxCenterDistance`,
-`font`, `fontsSrc`, `lodSize`, `maxCachedTiles`, `tileBuildBudget`, `depthTest`, `pageSize`, `maxPages`, `pageBudget`
-(the last three are of the polygon textures).
+`terrainOcclusion`, `font`, `fontsSrc`, `lodSize`, `maxCachedTiles`, `tileBuildBudget`, `depthTest`, `pageSize`,
+`maxPages`, `pageBudget` (the last three are of the polygon textures).
 
 `maxCenterDistance` is for a tilted camera: names farther from the place it looks at than this are hidden,
 so a strip under the horizon stays free of them, and the lines fade out around the same distance. It is in screen
 heights, as `distance-from-center` of the Mapbox style spec, and 2 by default, the value Mapbox styles have.
 `Infinity` shows all the names and keeps the lines whole. It can be set later: `layer.maxCenterDistance = 3`.
 
+`terrainOcclusion` hides the names behind the terrain, it is on by default: a town behind a mountain has no name
+drawn over the mountain. A name is hidden whole, by the place its point is at, and fades as the other hidden names
+do; a hidden name takes no place, the names around it may have it. The layer finds such names by the depth
+of the terrain the engine draws in every frame: it is read back a few times a second while the view or the terrain
+changes, so a name follows a moving camera with a short delay. It needs the reverse depth of the planet camera,
+the default one, and the names on the terrain (`clampToGround`, the default too). It can be set later:
+`layer.terrainOcclusion = false`.
+
 The layer mouse events (`lclick`, `mouseenter`, ...) come with the label under the cursor:
-`e.pickingObject.properties` are the properties of its feature. Lines and polygons aren't picked,
-and don't hide what is under them from picking.
+`e.pickingObject.properties` are the properties of its feature. Names along lines, lines and polygons
+aren't picked, and don't hide what is under them from picking.
 
 Entities with a `geometry` added to the layer as to a vector layer aren't drawn: the layer draws
 its own polygons in their place.
@@ -214,5 +258,5 @@ made of is `fonts/GoogleSans[GRAD,opsz,wght].ttf`, from https://github.com/googl
 
 ## Not yet
 
-Labels along lines, road shields and icons, picking of lines and polygons, Mapbox style documents,
+Road shields and icons, picking of street names, lines and polygons, Mapbox style documents,
 scripts other than Latin, Greek and Cyrillic.

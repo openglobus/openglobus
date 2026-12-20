@@ -1,6 +1,7 @@
 import type { Planet, Renderer, ShaderProgram } from "@openglobus/og";
 import type { ILabelState } from "./label";
 import {
+    DYNAMIC_FLOATS,
     DYNAMIC_STRIDE,
     LabelBuffers,
     OFFSET_COLOR,
@@ -10,6 +11,7 @@ import {
     OFFSET_POS_HIGH,
     OFFSET_POS_LOW,
     OFFSET_STYLE,
+    OFFSET_TURN,
     OFFSET_UV,
     PICKING_STRIDE,
     STATIC_STRIDE
@@ -248,7 +250,7 @@ export class MVTLabelRenderer {
                 this._dynamicSize = b.dynamicData.byteLength;
                 gl.bufferData(gl.ARRAY_BUFFER, b.dynamicData, gl.STREAM_DRAW);
             } else {
-                gl.bufferSubData(gl.ARRAY_BUFFER, 0, b.dynamicData, 0, b.count * 2);
+                gl.bufferSubData(gl.ARRAY_BUFFER, 0, b.dynamicData, 0, b.count * DYNAMIC_FLOATS);
             }
         }
     }
@@ -344,6 +346,7 @@ export class MVTLabelRenderer {
 
         gl.bindBuffer(gl.ARRAY_BUFFER, this._dynamicBuffer);
         gl.vertexAttribPointer(a.a_dyn, 2, gl.FLOAT, false, DYNAMIC_STRIDE, 0);
+        gl.vertexAttribPointer(a.a_turn, 3, gl.FLOAT, false, DYNAMIC_STRIDE, OFFSET_TURN);
 
         // Halos and dot rings, then fills over them
         gl.uniform1i(u.u_pass, 0);

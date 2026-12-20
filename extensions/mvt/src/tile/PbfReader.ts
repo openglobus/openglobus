@@ -178,7 +178,9 @@ export class PbfReader {
 
     public skip(type: number) {
         if (type === PBF_VARINT) {
-            while (this.buf[this.pos++] > 0x7f) {}
+            while (this.buf[this.pos++] > 0x7f) {
+                // The bytes of the varint up to its last one
+            }
         } else if (type === PBF_BYTES) {
             this.pos = this.readVarint() + this.pos;
         } else if (type === PBF_FIXED32) {

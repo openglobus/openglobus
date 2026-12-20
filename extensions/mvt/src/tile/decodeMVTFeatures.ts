@@ -7,6 +7,8 @@ import {
     MASK_WORDS,
     MeshWriter
 } from "./geometry";
+import { decodePathLayer } from "./paths";
+import type { IMVTDecodedPathLayer } from "./paths";
 import { MVT_LINESTRING, MVT_POINT, MVT_POLYGON, tileCoordinatesToLonLat, VectorTile } from "./VectorTile";
 import type { IMVTLonLat, MVTProperties, MVTValue, VectorTileFeature, VectorTileLayer } from "./VectorTile";
 
@@ -20,6 +22,8 @@ export interface IMVTDecodeRequest {
     lineLayers?: string[];
     /** Source layers to make polygon meshes of. */
     fillLayers?: string[];
+    /** Source layers to read line features from, as lines of points for the labels along them. */
+    pathLayers?: string[];
 }
 
 /**
@@ -69,6 +73,7 @@ export interface IMVTDecodedTile {
     pointLayers: IMVTDecodedPointLayer[];
     lineLayers: IMVTDecodedGeometryLayer[];
     fillLayers: IMVTDecodedGeometryLayer[];
+    pathLayers: IMVTDecodedPathLayer[];
 }
 
 // Index of the first equal value for every value, null when all the values are different
@@ -187,12 +192,16 @@ function decodeGeometryLayer(layer: VectorTileLayer, isLine: boolean): IMVTDecod
  * @returns {IMVTDecodedTile} -
  */
 export function decodeMVTFeatures(data: ArrayBuffer, request: IMVTDecodeRequest): IMVTDecodedTile {
-    const res: IMVTDecodedTile = { pointLayers: [], lineLayers: [], fillLayers: [] };
+    const res: IMVTDecodedTile = { pointLayers: [], lineLayers: [], fillLayers: [], pathLayers: [] };
 
     const lineLayers = request.lineLayers || [],
-        fillLayers = request.fillLayers || [];
+        fillLayers = request.fillLayers || [],
+        pathLayers = request.pathLayers || [];
 
-    if (!data.byteLength || !(request.pointLayers.length || lineLayers.length || fillLayers.length)) {
+    if (
+        !data.byteLength ||
+        !(request.pointLayers.length || lineLayers.length || fillLayers.length || pathLayers.length)
+    ) {
         return res;
     }
 
@@ -212,6 +221,14 @@ export function decodeMVTFeatures(data: ArrayBuffer, request: IMVTDecodeRequest)
         const decoded = layer && decodeGeometryLayer(layer, false);
         if (decoded) {
             res.fillLayers.push(decoded);
+        }
+    }
+
+    for (let l = 0; l < pathLayers.length; l++) {
+        const layer = vt.layers[pathLayers[l]];
+        const decoded = layer && decodePathLayer(layer, getFirstIndexes(layer._values));
+        if (decoded) {
+            res.pathLayers.push(decoded);
         }
     }
 
@@ -315,16 +332,30 @@ export function getMVTDecodedTransferables(tile: IMVTDecodedTile): ArrayBuffer[]
             l.indexes.buffer as ArrayBuffer
         );
     }
+    const paths = tile.pathLayers || [];
+    for (let i = 0; i < paths.length; i++) {
+        const l = paths[i];
+        res.push(
+            l.classTagOffsets.buffer as ArrayBuffer,
+            l.classTags.buffer as ArrayBuffer,
+            l.classLineOffsets.buffer as ArrayBuffer,
+            l.lineOffsets.buffer as ArrayBuffer,
+            l.points.buffer as ArrayBuffer
+        );
+    }
     return res;
 }
 
 /**
  * Makes the properties object of the features of a class.
- * @param {IMVTDecodedGeometryLayer} layer - Decoded layer.
+ * @param {IMVTDecodedGeometryLayer | IMVTDecodedPathLayer} layer - Decoded layer.
  * @param {number} index - Class index.
  * @returns {MVTProperties} -
  */
-export function getMVTClassProperties(layer: IMVTDecodedGeometryLayer, index: number): MVTProperties {
+export function getMVTClassProperties(
+    layer: IMVTDecodedGeometryLayer | IMVTDecodedPathLayer,
+    index: number
+): MVTProperties {
     const props: MVTProperties = {};
     const { keys, values, classTags } = layer;
     for (let i = layer.classTagOffsets[index], end = layer.classTagOffsets[index + 1]; i < end; i += 2) {

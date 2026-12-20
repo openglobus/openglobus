@@ -101,7 +101,8 @@ export interface IMVTLabelStyle {
 export type MVTValueCallback<T> = (properties: MVTProperties, zoom: number) => T;
 
 /**
- * Rule that makes labels from the point features of one source layer.
+ * Rule that makes labels from the features of one source layer: of its point features,
+ * or along its line features (placement "line").
  * Every rule is applied independently, a feature matching two rules gets two labels.
  * @property {string} [id] - Rule id, unique in the layer. Default is its index in the rules.
  * @property {string} layer - Source layer name in the tile, e.g. "place".
@@ -112,6 +113,16 @@ export type MVTValueCallback<T> = (properties: MVTProperties, zoom: number) => T
  * @property {number | Function} [priority=0] - Labels with higher priority win in declutter.
  * @property {IMVTLabelStyle | Function} [label] - Label appearance, or a function returning it for a feature.
  * The function is called once when the tile is built, zoom dependent values are {@link MVTZoomValue}.
+ * @property {string} [placement="point"] - "point": a label at every point feature. "line": the text goes along
+ * the line features, letter by letter, as a street name does. It is one line of text, repeated along a long line,
+ * and it isn't shown where the line is too short or turns too sharply for it. As symbol-placement of the Mapbox style spec.
+ * @property {number} [spacing=250] - Line placement: distance between the labels of a line, pixels.
+ * The same text isn't repeated closer than that on other lines either.
+ * @property {number} [maxAngle=30] - Line placement: how much the line may turn within the length of a letter
+ * under a label, degrees.
+ * @property {number | Function} [maxCenterDistance] - With a tilted camera the labels of the rule farther from
+ * the place it looks at than this aren't shown, in screen heights, negative is closer than that place.
+ * A function gets the camera pitch in degrees. Default is maxCenterDistance of the layer.
  */
 export interface IMVTLabelRule {
     id?: string;
@@ -122,6 +133,10 @@ export interface IMVTLabelRule {
     text?: string | MVTValueCallback<string | null | undefined>;
     priority?: number | MVTValueCallback<number>;
     label?: IMVTLabelStyle | MVTValueCallback<IMVTLabelStyle>;
+    placement?: "point" | "line";
+    spacing?: number;
+    maxAngle?: number;
+    maxCenterDistance?: number | ((pitch: number) => number);
 }
 
 /**

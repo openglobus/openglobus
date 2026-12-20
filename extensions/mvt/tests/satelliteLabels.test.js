@@ -7,19 +7,36 @@ const style = (r, properties) => (typeof r.label === "function" ? r.label(proper
 const sizeAt = (r, properties, zoom) => evaluateZoomValue(style(r, properties).size, properties, zoom, 0);
 const priority = (r, properties) => (typeof r.priority === "function" ? r.priority(properties, 0) : r.priority);
 
+const STREETS = [
+    "street-major",
+    "street-primary",
+    "street-tertiary",
+    "street-minor",
+    "street-service",
+    "street-pedestrian",
+    "street-path"
+];
+
 describe("satelliteLabels", () => {
     test("makes a rule for every kind of places", () => {
-        expect(ids(satelliteLabels())).toEqual(["continent", "country", "state", "city", "town", "village", "water"]);
+        expect(ids(satelliteLabels({ streets: false, houseNumbers: false }))).toEqual([
+            "continent",
+            "country",
+            "state",
+            "city",
+            "town",
+            "village",
+            "water"
+        ]);
+        // And the street names and the house numbers
+        expect(ids(satelliteLabels()).slice(7)).toEqual([...STREETS, "housenumber"]);
         expect(OPENFREEMAP_TILEJSON).toMatch(/^https:/);
     });
 
     test("leaves out the kinds that are off", () => {
-        expect(ids(satelliteLabels({ regions: false, villages: false, water: false }))).toEqual([
-            "continent",
-            "country",
-            "city",
-            "town"
-        ]);
+        expect(
+            ids(satelliteLabels({ regions: false, villages: false, water: false, streets: false, houseNumbers: false }))
+        ).toEqual(["continent", "country", "city", "town"]);
         expect(
             satelliteLabels({
                 continents: false,
@@ -28,7 +45,9 @@ describe("satelliteLabels", () => {
                 cities: false,
                 towns: false,
                 villages: false,
-                water: false
+                water: false,
+                streets: false,
+                houseNumbers: false
             })
         ).toEqual([]);
     });
@@ -118,7 +137,8 @@ describe("satelliteLabels", () => {
                 const size = sizeAt(r, properties, z);
                 expect(size).toBeGreaterThanOrEqual(prev);
                 expect(size).toBeGreaterThanOrEqual(8);
-                expect(size).toBeLessThanOrEqual(26);
+                // The biggest names are of the capitals on the closest zooms
+                expect(size).toBeLessThanOrEqual(27);
                 prev = size;
             }
         }
@@ -178,13 +198,14 @@ describe("satelliteLabels", () => {
         expect(evaluateZoomValue(second.opacity, {}, 6, 1)).toBeGreaterThan(0);
     });
 
-    test("cities and towns have dots with the name beside, until the dots option is off", () => {
+    test("cities and towns have dots under their names, until the dots option is off", () => {
         let rules = satelliteLabels();
         const city = style(rule(rules, "city"), { rank: 3 });
 
         expect(city.dot.radius).toBeGreaterThan(0);
         expect(city.dot.maxZoom).toBe(8);
-        expect(city.anchor).toEqual(["left", "right", "bottom", "top"]);
+        // The bottom of the name is at the dot
+        expect(city.anchor).toBe("bottom");
         expect(style(rule(rules, "city"), { rank: 3, capital: 2 }).dot.radius).toBeGreaterThan(city.dot.radius);
         expect(style(rule(rules, "town"), { rank: 12 }).dot).toBeTruthy();
         expect(style(rule(rules, "country"), { rank: 1 }).dot).toBeUndefined();
@@ -217,5 +238,107 @@ describe("satelliteLabels", () => {
         expect(style(city, { rank: 3 })).toBe(style(city, { rank: 4 }));
         expect(style(city, { rank: 3 })).not.toBe(style(city, { rank: 9 }));
         expect(style(rule(rules, "country"), { rank: 1 })).toBe(style(rule(rules, "country"), { rank: 1 }));
+    });
+
+    test("city and country names are in the regular weight, the size tells them apart", () => {
+        const rules = satelliteLabels();
+        const country = rule(rules, "country"),
+            city = rule(rules, "city"),
+            town = rule(rules, "town");
+
+        for (const properties of [{ rank: 1 }, { rank: 2 }, { rank: 5 }]) {
+            expect(style(country, properties).weight).toBe(undefined);
+        }
+
+        for (const properties of [{ rank: 1 }, { rank: 4 }, { rank: 6 }, { rank: 9 }, { rank: 8, capital: 2 }]) {
+            expect(style(city, properties).weight).toBe(undefined);
+        }
+
+        expect(style(town, { rank: 12 }).weight).toBe(undefined);
+
+        // A big country, a capital, a city and a town at the same zoom
+        expect(sizeAt(country, { rank: 1 }, 5)).toBe(18);
+        expect(sizeAt(city, { rank: 1 }, 6)).toBe(13.5);
+        expect(sizeAt(country, { rank: 1 }, 7)).toBeGreaterThan(sizeAt(city, { rank: 1 }, 7) * 1.3);
+        expect(sizeAt(city, { rank: 1 }, 7)).toBeGreaterThan(sizeAt(city, { rank: 9 }, 7) * 1.3);
+        expect(sizeAt(city, { rank: 9 }, 7)).toBeGreaterThan(sizeAt(town, { rank: 12 }, 7));
+    });
+
+    test("street names go along the streets and come by the road class, as in the Mapbox styles", () => {
+        const rules = satelliteLabels().filter((r) => r.placement === "line");
+
+        expect(ids(rules)).toEqual(STREETS);
+        expect(rules.every((r) => r.layer === "transportation_name")).toBe(true);
+        expect(rules.map((r) => r.minZoom)).toEqual([10, 12, 13, 13, 15, 12, 15]);
+        expect(rules.every((r) => r.maxAngle === 30)).toBe(true);
+
+        const takes = (id, properties) => !!rule(rules, id).filter(properties, 14);
+
+        expect(takes("street-major", { class: "motorway" })).toBe(true);
+        expect(takes("street-major", { class: "primary" })).toBe(false);
+        expect(takes("street-primary", { class: "secondary" })).toBe(true);
+        expect(takes("street-minor", { class: "minor" })).toBe(true);
+        expect(takes("street-service", { class: "track" })).toBe(true);
+        // A street for walking is a path of the pedestrian subclass
+        expect(takes("street-pedestrian", { class: "path", subclass: "pedestrian" })).toBe(true);
+        expect(takes("street-pedestrian", { class: "path", subclass: "footway" })).toBe(false);
+        expect(takes("street-path", { class: "path", subclass: "footway" })).toBe(true);
+        expect(takes("street-path", { class: "path", subclass: "pedestrian" })).toBe(false);
+        // No names of the ferries and of what is being built
+        expect(rules.some((r) => r.filter({ class: "ferry" }, 14))).toBe(false);
+        expect(rules.some((r) => r.filter({ class: "minor_construction" }, 14))).toBe(false);
+    });
+
+    test("street names are in capitals, bigger for bigger roads, and below the places", () => {
+        const rules = satelliteLabels({ scale: 2, language: "local" });
+        const major = rule(rules, "street-major"),
+            minor = rule(rules, "street-minor"),
+            path = rule(rules, "street-path");
+
+        expect(style(major, {}).textTransform).toBe("uppercase");
+        expect(style(major, {}).letterSpacing).toBe(0.15);
+        expect(sizeAt(major, {}, 10)).toBe(18);
+        expect(sizeAt(major, {}, 18)).toBe(32);
+        expect(sizeAt(minor, {}, 14)).toBe(22);
+        expect(sizeAt(path, {}, 18)).toBe(26);
+
+        expect(major.text({ name: "Brīvības iela", name_en: "Freedom Street" })).toBe("Brīvības iela");
+        expect(rule(satelliteLabels(), "street-major").text({ name: "Brīvības iela" })).toBe("Brīvības iela");
+
+        expect(priority(major, {})).toBeGreaterThan(priority(minor, {}));
+        expect(priority(major, {})).toBeLessThan(priority(rule(rules, "village"), { class: "village", rank: 20 }));
+    });
+
+    test("a tilted camera has the street names of the near half of the view", () => {
+        const distance = rule(satelliteLabels(), "street-minor").maxCenterDistance;
+
+        expect(distance(0)).toBe(Infinity);
+        expect(distance(40)).toBe(Infinity);
+        expect(distance(50)).toBe(1);
+        expect(distance(57)).toBe(0);
+        expect(distance(70)).toBe(-0.2);
+    });
+
+    test("house numbers come on the closest zooms, a few of them, below everything else", () => {
+        const rules = satelliteLabels({ scale: 2 });
+        const house = rule(rules, "housenumber");
+
+        expect(house.layer).toBe("housenumber");
+        expect(house.text).toBe("housenumber");
+        expect(house.minZoom).toBe(17);
+        expect(house.placement).toBe(undefined);
+
+        // As the Mapbox styles: 11 px up to the zoom 18, 13 px from 20, with space around
+        expect(sizeAt(house, {}, 17)).toBe(22);
+        expect(sizeAt(house, {}, 20)).toBe(26);
+        expect(style(house, {}).padding).toBe(20);
+
+        expect(priority(house, {})).toBeLessThan(priority(rule(rules, "street-path"), {}));
+
+        // A tilted camera has them close by only
+        expect(house.maxCenterDistance(30)).toBe(Infinity);
+        expect(house.maxCenterDistance(45)).toBe(0.4);
+        expect(house.maxCenterDistance(57)).toBe(0);
+        expect(house.maxCenterDistance(65)).toBe(-0.4);
     });
 });

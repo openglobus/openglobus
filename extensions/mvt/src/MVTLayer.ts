@@ -19,19 +19,22 @@ import type { IMVTFillRule, IMVTLineRule } from "./drape/types";
 import { DEFAULT_FONT, ensureFont, getDefaultFontsSrc } from "./labels/fonts";
 import type { IFontInfo } from "./labels/fonts";
 import { DEFAULT_SIZE, resolveStyle } from "./labels/label";
-import type { IMVTLabel, IMVTLabelPicking, IResolvedStyle } from "./labels/label";
+import type { ILabelLine, IMVTLabel, IMVTLabelPicking, IResolvedStyle } from "./labels/label";
+import { getLineGlyphs, isPathReversed, LINE_FITS, placeGlyphsOnPath } from "./labels/lineLayout";
 import { MVTLabelRenderer } from "./labels/MVTLabelRenderer";
 import { LabelPlacement } from "./labels/placement";
+import { OCCLUSION_HIDDEN, OCCLUSION_UNKNOWN, TerrainOcclusion } from "./labels/TerrainOcclusion";
 import type { IPlacementView } from "./labels/placement";
 import { fitTextToAtlas, shapeText } from "./labels/shaping";
 import { transformText } from "./labels/styleValue";
 import { getHorizonDip, getHorizonMargin } from "./labels/horizon";
-import { resolutionAtDistance, zoomFromResolution } from "./labels/styleZoom";
+import { resolutionAtDistance, resolutionFromZoom, zoomFromResolution } from "./labels/styleZoom";
 import type { IMVTLabelRule, IMVTLabelStyle } from "./labels/types";
-import { decodeMVTFeatures, getMVTDecodedProperties } from "./tile/decodeMVTFeatures";
+import { decodeMVTFeatures, getMVTClassProperties, getMVTDecodedProperties } from "./tile/decodeMVTFeatures";
 import type { IMVTDecodedTile, IMVTDecodeRequest } from "./tile/decodeMVTFeatures";
 import { inverseLat, inverseLon, POLE, POLE2 } from "./tile/mercator";
 import { getMVTWorker } from "./tile/MVTWorker";
+import type { IMVTDecodedPathLayer } from "./tile/paths";
 import type { MVTProperties } from "./tile/VectorTile";
 
 export interface IMVTLayerParams extends IVectorParams {
@@ -77,6 +80,12 @@ export interface IMVTLayerParams extends IVectorParams {
      */
     maxCenterDistance?: number;
     /**
+     * Hides the labels behind the terrain: a town behind a mountain has no name on the mountain. A label is hidden
+     * whole, by the place its point is at, and fades as the other hidden labels do. Labels are tested
+     * when they are put on the terrain, see clampToGround. Default is true.
+     */
+    terrainOcclusion?: boolean;
+    /**
      * Font face of the labels without a face of their own. Default is "GoogleSans-Regular-LGC",
      * the font of the extension with Latin, Greek and Cyrillic letters.
      */
@@ -100,7 +109,7 @@ export interface IMVTLayerParams extends IVectorParams {
      * Tests the label pixels against the scene depth when the camera looks along the surface, so mountains
      * hide the labels behind them. A label is flat on the screen while the ground under it isn't, so the ground
      * in front of the label point cuts the text too: depthOffset pulls the labels to the camera against that.
-     * Default is false, a label is hidden only behind the horizon and is never cut.
+     * Default is false: a label is never cut, the ones behind the terrain are hidden whole, see terrainOcclusion.
      */
     depthTest?: boolean;
     /**
@@ -167,6 +176,36 @@ const MAX_VIEW_DISTANCE = 1 / Math.cos((85 * Math.PI) / 180);
 // is hidden as one near the horizon only far away.
 const HORIZON_MIN_DROP = 0.5;
 
+// Labels along a line (street names): distance between the labels of a line, pixels, and how much
+// the line may turn within a letter under a label, degrees. As symbol-spacing and the text-max-angle
+// of the road labels of Mapbox styles.
+const DEFAULT_LINE_SPACING = 250;
+const DEFAULT_LINE_MAX_ANGLE = 30;
+
+// Labels of a line come in levels: the middle of the line, then its quarters, its eighths and so on.
+// A level comes when its labels are a spacing apart on the screen, the labels before it stay where they are.
+const MAX_LINE_LEVELS = 12;
+
+// A line shorter than this has no labels, meters
+const MIN_LINE_LENGTH = 5;
+
+// A label that isn't on the terrain yet is looked for this far out of the screen, pixels
+const LAZY_CLAMP_MARGIN = 512;
+
+// A rule that makes more labels than this of a tile has them put on the terrain one by one, when a label
+// is about to be shown: house numbers are thousands in a tile, and a few of them are on the screen
+const LAZY_CLAMP_LABELS = 200;
+
+// The depth of the terrain is read for this long after the view or the terrain has changed, milliseconds:
+// the terrain that has come is drawn in full a bit later, and the labels are put on it
+const DEPTH_SETTLE_TIME = 500;
+
+// A label waits this long before it fades in, milliseconds, when it isn't sure that the terrain doesn't hide it.
+// One that has come to the screen since the depth of the terrain was drawn: the next depth tells, and a label
+// behind the terrain isn't shown at all. And one that was behind the terrain: seen for a moment between two peaks
+// while the camera moves, it would blink.
+const OCCLUSION_DELAY = 250;
+
 // Zooms a tile may be farther than the screen center before a coarser tile is taken for it
 const FAR_ZOOM_TOLERANCE = 0.5;
 
@@ -209,9 +248,16 @@ interface IMVTTile {
     y: number;
     state: number;
     labels: IMVTLabel[];
+    /** Lines the labels of the line rules go along. Their labels are in labels, made as the camera gets closer. */
+    lines: ITileLine[];
+    /** Style zoom the labels of the lines are made up to. */
+    anchorZoom: number;
     /** Decoded features, kept so the labels and the draws are made again when the rules change. */
     decoded: IMVTDecodedTile | null;
-    /** Source layers the tile was decoded for, with the kind of their features: "point:place", "line:boundary". */
+    /**
+     * Source layers the tile was decoded for, with the kind of their features:
+     * "point:place", "line:boundary", "path:transportation_name".
+     */
     decodedLayers: string[];
     /** What the line and fill rules draw of the tile, made when a terrain tile first needs it. */
     drape: ITileDrape | null;
@@ -223,6 +269,32 @@ interface IMVTTile {
     nodes: Node[];
     hasShownDescendants: boolean;
     clampSignature: number;
+    /** Changes with the terrain under the tile: the labels put on the terrain one by one are put again then. */
+    clampStamp: number;
+    /** The ground of the tile is about this high over the ellipsoid, meters. */
+    groundHeight: number;
+    /** Rendered nodes of the tile by their tile index, and their zooms, for putting a label on the terrain. */
+    clampIndex: Map<string, Node>;
+    clampZooms: number[];
+}
+
+/**
+ * Line feature the labels of a rule go along, a street, with what its labels share.
+ */
+interface ITileLine {
+    line: ILabelLine;
+    rule: number;
+    ruleId: string;
+    properties: MVTProperties;
+    sourceText: string;
+    priority: number;
+    style: IResolvedStyle;
+    minZoom: number;
+    maxZoom: number;
+    /** Order of the line in the tile, its labels go after it in the order of their levels. */
+    order: number;
+    /** Levels of labels made. */
+    levels: number;
 }
 
 function tileKey(z: number, x: number, y: number): string {
@@ -239,7 +311,8 @@ function getDecodedLayers(request: IMVTDecodeRequest): string[] {
         .map((l) => "point:" + l)
         .concat(
             (request.lineLayers || []).map((l) => "line:" + l),
-            (request.fillLayers || []).map((l) => "fill:" + l)
+            (request.fillLayers || []).map((l) => "fill:" + l),
+            (request.pathLayers || []).map((l) => "path:" + l)
         );
 }
 
@@ -248,9 +321,10 @@ function getRuleId(rule: IMVTLabelRule, index: number): string {
 }
 
 // A rule is applied to the tiles around its style zoom range: the drawn tile zoom
-// is about the style zoom near the camera and lower far from it
-function isRuleTile(rule: IMVTLabelRule, z: number): boolean {
-    return z >= Math.floor(rule.minZoom ?? 0) - 1 && z <= Math.ceil(rule.maxZoom ?? Infinity);
+// is about the style zoom near the camera and lower far from it. The deepest tiles there are
+// are drawn on every zoom over theirs, so they have the rules of those zooms too: house numbers.
+function isRuleTile(rule: IMVTLabelRule, z: number, maxNativeZoom: number): boolean {
+    return z >= Math.min(Math.floor(rule.minZoom ?? 0) - 1, maxNativeZoom) && z <= Math.ceil(rule.maxZoom ?? Infinity);
 }
 
 const _lonLat = new LonLat();
@@ -289,6 +363,8 @@ const _res = new Vec3();
  * @param {number} [options.maxCenterDistance=2] - With a tilted camera the labels farther from the place it looks at
  * than this are hidden, so there are none near the horizon, and the lines fade out there. In screen heights,
  * Infinity shows all the labels and keeps the lines whole.
+ * @param {boolean} [options.terrainOcclusion=true] - Hides the labels behind the terrain, as a town behind
+ * a mountain.
  * @param {string} [options.font="GoogleSans-Regular-LGC"] - Font face of the labels without a face of their own.
  * @param {string | null} [options.fontsSrc] - Directory url with the font atlas files.
  * @param {number} [options.maxCachedTiles=256] - Decoded tiles kept in memory.
@@ -296,7 +372,8 @@ const _res = new Vec3();
  * with deeper ones. 1024 draws a tile at 512 to 1024 px as Mapbox GL does, the default takes tiles a zoom deeper.
  * @param {boolean} [options.clampToGround=true] - Clamp labels to the terrain.
  * @param {boolean} [options.depthTest=false] - Tests the label pixels against the scene depth when the camera looks
- * along the surface. Mountains hide the labels behind them then, but the ground in front of a label cuts its text.
+ * along the surface. The ground in front of a label cuts its text then; without it the labels behind the terrain
+ * are hidden whole, see options.terrainOcclusion.
  * @param {number} [options.depthOffset=-300] - Depth offset along the camera ray in meters, used with depthTest:
  * it keeps terrain slopes from cutting labels at short distances.
  * @param {number} [options.tileBuildBudget=4] - Main thread time per frame for building loaded tiles, milliseconds.
@@ -332,6 +409,28 @@ export class MVTLayer extends Vector {
     protected _labelScale: number;
 
     protected _maxCenterDistance: number;
+
+    protected _terrainOcclusion: boolean;
+
+    /** Depth of the terrain the labels behind it are found by. */
+    protected _occlusion: TerrainOcclusion;
+
+    /** The view has changed since the depth was asked for. */
+    protected _depthStale: boolean;
+
+    /** The depth is read again until this time, and once more after it: then it is done. */
+    protected _depthUntil: number;
+
+    protected _depthDone: boolean;
+
+    /** When the depth was asked for the last time. */
+    protected _depthTime: number;
+
+    /** The depth the labels were placed by, see TerrainOcclusion.stamp. */
+    protected _depthStamp: number;
+
+    /** Drawn terrain nodes and whether each has its terrain: the terrain is drawn another way when it changes. */
+    protected _terrainSignature: number;
 
     /**
      * The horizon of the camera in the frame. Where the labels near it are hidden from: the sine of the angle
@@ -468,9 +567,20 @@ export class MVTLayer extends Vector {
 
     protected _defaultStyle: IMVTLabelStyle;
 
-    protected _clampNodeIndex: Map<string, Node>;
+    /** Own horizon limits of the label rules that have maxCenterDistance, by the rule index; empty without them. */
+    protected _ruleHorizonSin: number[];
 
-    protected _clampZooms: number[];
+    /** Glyphs of the labels along lines are to be put on their lines again: the view has changed. */
+    protected _lineLayoutDirty: boolean;
+
+    /** A label was moved to the terrain on its own since the labels were given to the renderer. */
+    protected _lazyMoved: boolean;
+
+    /** Screen points of a line under a label: x, y of each, y is up. */
+    protected _linePath: Float64Array;
+
+    /** Glyphs of a label along its line, the result of _layoutLine. */
+    protected _lineGlyphs: Float32Array;
 
     protected _hasMaxNativeZoom: boolean;
 
@@ -547,10 +657,21 @@ export class MVTLayer extends Vector {
         this._candidatesDirty = false;
         this._viewChanged = false;
         this._lastVisibilityTime = 0;
+        this._terrainOcclusion = options.terrainOcclusion ?? true;
+        this._occlusion = new TerrainOcclusion();
+        this._depthStale = true;
+        this._depthUntil = 0;
+        this._depthDone = false;
+        this._depthTime = 0;
+        this._depthStamp = 0;
+        this._terrainSignature = -1;
         this._styleZoom = 0;
         this._viewDistance = 1;
-        this._clampNodeIndex = new Map();
-        this._clampZooms = [];
+        this._ruleHorizonSin = [];
+        this._lineLayoutDirty = false;
+        this._lazyMoved = false;
+        this._linePath = new Float64Array(256);
+        this._lineGlyphs = new Float32Array(192);
 
         this._labelRenderer = new MVTLabelRenderer();
         this._labelRenderer.depthTest = options.depthTest ?? false;
@@ -566,11 +687,15 @@ export class MVTLayer extends Vector {
             strength: 1,
             scale: 1,
             project: (label, out) => this._projectLabel(label, out),
-            shape: (label) => this._shapeLabel(label)
+            shape: (label) => this._shapeLabel(label),
+            layoutLine: (label, flipped) => this._layoutLine(label, flipped),
+            lineFlip: false
         };
 
         this._onViewChange = () => {
             this._viewChanged = true;
+            this._depthStale = true;
+            this._lineLayoutDirty = true;
         };
     }
 
@@ -667,6 +792,23 @@ export class MVTLayer extends Vector {
     }
 
     /**
+     * Hides the labels behind the terrain.
+     * @public
+     * @type {boolean}
+     */
+    public get terrainOcclusion(): boolean {
+        return this._terrainOcclusion;
+    }
+
+    public set terrainOcclusion(occlusion: boolean) {
+        if (occlusion !== this._terrainOcclusion) {
+            this._terrainOcclusion = occlusion;
+            this._depthStale = true;
+            this.updateLabelVisibility();
+        }
+    }
+
+    /**
      * Time a label fades in or out, milliseconds.
      * @public
      * @type {number}
@@ -725,6 +867,7 @@ export class MVTLayer extends Vector {
         this._labelRenderer.detach();
         this._lineRenderer.detach();
         this._pageRenderer.detach();
+        this._occlusion.detach();
         return res;
     }
 
@@ -1006,8 +1149,12 @@ export class MVTLayer extends Vector {
         const zoomShift = 1 - Math.log2(Math.max(1, this.lodSize) / 512);
         const viewDistance = this._viewDistance;
 
+        let terrainSignature = nodes.length;
+
         for (let i = 0; i < nodes.length; i++) {
             const node = nodes[i];
+
+            terrainSignature += node.__id * 2 + (node.segment.terrainReady ? 1 : 0);
 
             if (node.segment._projection.id !== EPSG3857.id) {
                 continue;
@@ -1095,6 +1242,23 @@ export class MVTLayer extends Vector {
             }
         }
 
+        // Labels of the lines for the zoom. A tile shown from far away has the ones for its own zoom
+        for (let i = 0; i < shown.length; i++) {
+            const tile = shown[i];
+            if (tile.lines.length) {
+                const anchorZoom =
+                    tile.z >= this.maxNativeZoom
+                        ? Math.ceil(styleZoom) + 1
+                        : Math.min(Math.ceil(styleZoom), tile.z) + 1;
+                if (anchorZoom > tile.anchorZoom) {
+                    tile.anchorZoom = anchorZoom;
+                    if (this._growLineLabels(tile, anchorZoom)) {
+                        shownChanged = true;
+                    }
+                }
+            }
+        }
+
         if (shownChanged) {
             this._visibilityDirty = true;
             this._candidatesDirty = true;
@@ -1106,9 +1270,15 @@ export class MVTLayer extends Vector {
         const labelRenderer = this._labelRenderer;
         const now = performance.now();
 
-        // What is hidden depends on the view when labels hide each other or the ones near the horizon are hidden.
-        // These passes are throttled, new labels stay hidden until the next one.
-        const viewDependent = this._declutter || this._maxCenterDistance < Infinity;
+        const occluded = this._isOcclusionOn();
+
+        if (occluded) {
+            this._updateOcclusion(now, terrainSignature);
+        }
+
+        // What is hidden depends on the view when labels hide each other, or the ones near the horizon
+        // or behind the terrain are hidden. These passes are throttled, new labels stay hidden until the next one.
+        const viewDependent = this._declutter || this._maxCenterDistance < Infinity || occluded;
 
         if (viewDependent ? this._visibilityDirty || this._viewChanged : this._visibilityDirty) {
             if (!viewDependent || now - this._lastVisibilityTime >= this.declutterInterval) {
@@ -1127,8 +1297,19 @@ export class MVTLayer extends Vector {
             dynamic = true;
         }
 
-        if (placement.changed || clamped) {
+        const repack = placement.changed || clamped || this._lazyMoved;
+
+        // Glyphs of the labels along lines follow their lines on the screen
+        if (this._lineLayoutDirty || repack || dynamic) {
+            this._lineLayoutDirty = false;
+            if (this._layoutLineLabels()) {
+                dynamic = true;
+            }
+        }
+
+        if (repack) {
             placement.changed = false;
+            this._lazyMoved = false;
             this._assignPicking();
             labelRenderer.setLabels(placement.states);
         } else if (dynamic) {
@@ -1150,7 +1331,8 @@ export class MVTLayer extends Vector {
     }
 
     /**
-     * Returns the style zoom of the camera view: the ground resolution is taken where the camera looks.
+     * Returns the style zoom of the camera view: the ground resolution is taken where the camera looks,
+     * on the terrain.
      * A camera tilted to the horizon looks at the ground far away, and past the planet at none: the distance
      * is limited, so the zoom doesn't fall and jump back while the camera is being tilted.
      * @protected
@@ -1163,9 +1345,16 @@ export class MVTLayer extends Vector {
         const cameraHeight = Math.max(1, cam._lonLat.height),
             radius = p.ellipsoid.getEquatorialSize();
 
+        // The camera looks at the ground, which is the terrain: over a city in the mountains the ellipsoid
+        // is far under it, and the labels of the closest zooms would never come. The ground the camera
+        // looks at is taken as high as the one under the camera.
+        const altitude = cam.getAltitude();
+        const groundHeight = altitude > 0 ? altitude : cameraHeight;
+        const toGround = groundHeight / cameraHeight;
+
         // A camera that looks at the horizon or over it sees no farther than the horizon
         const maxDistance = Math.min(
-            MAX_VIEW_DISTANCE * cameraHeight,
+            MAX_VIEW_DISTANCE * groundHeight,
             Math.sqrt(cameraHeight * (2 * radius + cameraHeight))
         );
 
@@ -1175,7 +1364,7 @@ export class MVTLayer extends Vector {
         const hit = p.ellipsoid.hitRay(cam.eye, cam.getForward());
 
         if (hit) {
-            const hitDistance = cam.eye.distance(hit);
+            const hitDistance = cam.eye.distance(hit) * toGround;
             if (hitDistance < maxDistance) {
                 distance = Math.max(1, hitDistance);
                 lat = p.ellipsoid.cartesianToLonLat(hit).lat;
@@ -1703,6 +1892,8 @@ export class MVTLayer extends Vector {
                 y,
                 state: TILE_LOADING,
                 labels: [],
+                lines: [],
+                anchorZoom: -Infinity,
                 decoded: null,
                 decodedLayers: [],
                 drape: null,
@@ -1711,7 +1902,11 @@ export class MVTLayer extends Vector {
                 shownFrame: 0,
                 nodes: [],
                 hasShownDescendants: false,
-                clampSignature: -1
+                clampSignature: -1,
+                clampStamp: 0,
+                groundHeight: 0,
+                clampIndex: new Map(),
+                clampZooms: []
             };
             this._tiles.set(key, tile);
             this._loadTile(tile);
@@ -1810,12 +2005,15 @@ export class MVTLayer extends Vector {
     protected _createDecodeRequest(tile: IMVTTile): IMVTDecodeRequest {
         const pointLayers: string[] = [],
             lineLayers: string[] = [],
-            fillLayers: string[] = [];
+            fillLayers: string[] = [],
+            pathLayers: string[] = [];
 
         for (let i = 0; i < this._labelRules.length; i++) {
             const rule = this._labelRules[i];
-            if (isRuleTile(rule, tile.z) && pointLayers.indexOf(rule.layer) === -1) {
-                pointLayers.push(rule.layer);
+            // Labels at points, or along lines
+            const layers = rule.placement === "line" ? pathLayers : pointLayers;
+            if (isRuleTile(rule, tile.z, this.maxNativeZoom) && layers.indexOf(rule.layer) === -1) {
+                layers.push(rule.layer);
             }
         }
 
@@ -1834,7 +2032,7 @@ export class MVTLayer extends Vector {
             }
         }
 
-        return { z: tile.z, x: tile.x, y: tile.y, pointLayers, lineLayers, fillLayers };
+        return { z: tile.z, x: tile.x, y: tile.y, pointLayers, lineLayers, fillLayers, pathLayers };
     }
 
     /**
@@ -1920,7 +2118,12 @@ export class MVTLayer extends Vector {
         for (let r = 0; r < rules.length; r++) {
             const rule = rules[r];
 
-            if (!isRuleTile(rule, z)) {
+            if (!isRuleTile(rule, z, this.maxNativeZoom)) {
+                continue;
+            }
+
+            if (rule.placement === "line") {
+                this._createTileLines(tile, decoded, rule, r);
                 continue;
             }
 
@@ -1942,6 +2145,9 @@ export class MVTLayer extends Vector {
 
             const layerProperties = properties[layer.name] || (properties[layer.name] = []);
             const points = layer.points;
+
+            // A lot of labels: each is put on the terrain when it is about to be shown
+            const owner = layer.order.length > LAZY_CLAMP_LABELS ? tile : null;
 
             for (let i = 0; i < layer.order.length; i++) {
                 const props = layerProperties[i] || (layerProperties[i] = getMVTDecodedProperties(layer, i));
@@ -2003,11 +2209,251 @@ export class MVTLayer extends Vector {
                         weightBias: 0,
                         clampNodeId: -1,
                         clampTerrainReady: false,
-                        picking: null
+                        picking: null,
+                        line: null,
+                        lineIndex: 0,
+                        ax: _xyz.x,
+                        ay: _xyz.y,
+                        az: _xyz.z,
+                        owner,
+                        clampStamp: -1,
+                        occluded: false,
+                        fadeDelay: 0
                     });
                 }
             }
         }
+    }
+
+    /**
+     * Makes the lines of a line rule the labels go along: the line features of its source layer.
+     * The labels come later, see _growLineLabels.
+     * @protected
+     */
+    protected _createTileLines(tile: IMVTTile, decoded: IMVTDecodedTile, rule: IMVTLabelRule, ruleIndex: number) {
+        let layer: IMVTDecodedPathLayer | null = null;
+        const pathLayers = decoded.pathLayers || [];
+        for (let i = 0; i < pathLayers.length; i++) {
+            if (pathLayers[i].name === rule.layer) {
+                layer = pathLayers[i];
+                break;
+            }
+        }
+
+        if (!layer) {
+            return;
+        }
+
+        const z = tile.z;
+        const ellipsoid = this._planet!.ellipsoid;
+        const tileSize = POLE2 / Math.pow(2, z);
+        const ruleId = getRuleId(rule, ruleIndex);
+
+        const minZoom = rule.minZoom ?? -Infinity,
+            maxZoom = rule.maxZoom ?? Infinity;
+
+        const spacing = rule.spacing && rule.spacing > 0 ? rule.spacing : DEFAULT_LINE_SPACING,
+            maxAngle = ((rule.maxAngle ?? DEFAULT_LINE_MAX_ANGLE) * Math.PI) / 180;
+
+        const classes = layer.classLineOffsets.length - 1;
+
+        for (let c = 0; c < classes; c++) {
+            const props = getMVTClassProperties(layer, c);
+
+            if (rule.filter && !rule.filter(props, z)) {
+                continue;
+            }
+
+            const textValue = typeof rule.text === "function" ? rule.text(props, z) : props[rule.text || "name"];
+
+            if (textValue == null || textValue === "") {
+                continue;
+            }
+
+            const priority = typeof rule.priority === "function" ? rule.priority(props, z) : rule.priority || 0;
+
+            const style = this._resolveStyle(
+                (typeof rule.label === "function" ? rule.label(props, z) : rule.label) || this._defaultStyle
+            );
+
+            const sourceText = transformText(String(textValue), style.textTransform);
+
+            // Starts loading the font
+            this._getFont(style.face);
+
+            for (let l = layer.classLineOffsets[c], end = layer.classLineOffsets[c + 1]; l < end; l++) {
+                const from = layer.lineOffsets[l],
+                    count = layer.lineOffsets[l + 1] - from;
+
+                if (count < 2) {
+                    continue;
+                }
+
+                const uv = layer.points.slice(from * 2, (from + count) * 2);
+                const points = new Float64Array(count * 3),
+                    dist = new Float64Array(count);
+
+                for (let i = 0; i < count; i++) {
+                    _lonLat.lon = inverseLon(-POLE + (tile.x + uv[i * 2]) * tileSize);
+                    _lonLat.lat = inverseLat(POLE - (tile.y + uv[i * 2 + 1]) * tileSize);
+                    _lonLat.height = 0;
+
+                    ellipsoid.lonLatToCartesianRes(_lonLat, _xyz);
+
+                    points[i * 3] = _xyz.x;
+                    points[i * 3 + 1] = _xyz.y;
+                    points[i * 3 + 2] = _xyz.z;
+
+                    if (i) {
+                        dist[i] =
+                            dist[i - 1] +
+                            Math.hypot(
+                                _xyz.x - points[i * 3 - 3],
+                                _xyz.y - points[i * 3 - 2],
+                                _xyz.z - points[i * 3 - 1]
+                            );
+                    }
+                }
+
+                const length = dist[count - 1];
+
+                if (!(length >= MIN_LINE_LENGTH)) {
+                    continue;
+                }
+
+                tile.lines.push({
+                    line: {
+                        points,
+                        uv,
+                        dist,
+                        count,
+                        length,
+                        spacing,
+                        maxAngle,
+                        height: 0,
+                        glyphs: null,
+                        shaped: null,
+                        text: sourceText,
+                        owner: tile
+                    },
+                    rule: ruleIndex,
+                    ruleId,
+                    properties: props,
+                    sourceText,
+                    priority: priority || 0,
+                    style,
+                    minZoom,
+                    maxZoom,
+                    order: tile.lines.length,
+                    levels: 0
+                });
+            }
+        }
+    }
+
+    /**
+     * Makes the labels of the tile lines for the zooms up to the given one. A line has a label in its
+     * middle, then in its quarters, in its eighths and so on: a level of them comes at the zoom its labels
+     * are a spacing apart on the screen at. The labels made before stay, so a name stays where it is
+     * while the camera gets closer and the new ones come between.
+     * @protected
+     * @returns {boolean} - True if labels were made.
+     */
+    protected _growLineLabels(tile: IMVTTile, zoom: number): boolean {
+        const lines = tile.lines;
+        const z = tile.z;
+        const tileSize = POLE2 / Math.pow(2, z);
+
+        // Ground meters in a pixel at the zoom 0, at the tile
+        const resolution = resolutionFromZoom(0, inverseLat(POLE - (tile.y + 0.5) * tileSize));
+
+        let grown = false;
+
+        for (let i = 0; i < lines.length; i++) {
+            const tl = lines[i],
+                line = tl.line;
+
+            for (; tl.levels < MAX_LINE_LEVELS; tl.levels++) {
+                const k = tl.levels;
+                const parts = Math.pow(2, k + 1);
+
+                // The zoom the labels of the level are a spacing apart at
+                const levelZoom = k === 0 ? -Infinity : Math.log2((line.spacing * resolution * parts) / line.length);
+
+                if (levelZoom > zoom || levelZoom >= tl.maxZoom) {
+                    break;
+                }
+
+                // The places between the ones of the levels before
+                for (let j = 1; j < parts; j += 2) {
+                    const d = (line.length * j) / parts;
+
+                    let s = 0;
+                    while (s < line.count - 2 && line.dist[s + 1] < d) {
+                        s++;
+                    }
+
+                    const segment = line.dist[s + 1] - line.dist[s];
+                    const t = segment > 0 ? (d - line.dist[s]) / segment : 0;
+
+                    const u = line.uv[s * 2] + (line.uv[s * 2 + 2] - line.uv[s * 2]) * t,
+                        v = line.uv[s * 2 + 1] + (line.uv[s * 2 + 3] - line.uv[s * 2 + 1]) * t;
+
+                    // In the tile buffer it is of the tile next to this one
+                    if (!(u >= 0 && v >= 0 && u < 1 && v < 1)) {
+                        continue;
+                    }
+
+                    const p = line.points;
+                    const x = p[s * 3] + (p[s * 3 + 3] - p[s * 3]) * t,
+                        y = p[s * 3 + 1] + (p[s * 3 + 4] - p[s * 3 + 1]) * t,
+                        zz = p[s * 3 + 2] + (p[s * 3 + 5] - p[s * 3 + 2]) * t;
+
+                    tile.labels.push({
+                        rule: tl.rule,
+                        ruleId: tl.ruleId,
+                        properties: tl.properties,
+                        sourceText: tl.sourceText,
+                        text: tl.sourceText,
+                        priority: tl.priority,
+                        zoom: z,
+                        // The levels before go first, so their labels keep their places
+                        order: tl.order + (k + j / parts) / (MAX_LINE_LEVELS + 1),
+                        minZoom: Math.max(tl.minZoom, levelZoom),
+                        maxZoom: tl.maxZoom,
+                        u,
+                        v,
+                        mx: -POLE + (tile.x + u) * tileSize,
+                        my: POLE - (tile.y + v) * tileSize,
+                        x,
+                        y,
+                        z: zz,
+                        style: tl.style,
+                        size: DEFAULT_SIZE,
+                        opacity: 1,
+                        shaped: null,
+                        fontIndex: -1,
+                        weightBias: 0,
+                        clampNodeId: -1,
+                        clampTerrainReady: false,
+                        picking: null,
+                        line,
+                        lineIndex: s,
+                        ax: x,
+                        ay: y,
+                        az: zz,
+                        owner: tile,
+                        clampStamp: -1,
+                        occluded: false,
+                        fadeDelay: 0
+                    });
+
+                    grown = true;
+                }
+            }
+        }
+
+        return grown;
     }
 
     /**
@@ -2028,10 +2474,11 @@ export class MVTLayer extends Vector {
         }
 
         tile.clampSignature = signature;
+        tile.clampStamp++;
 
         // Nodes are the tile itself or its descendants, find each label's node by tile index
-        const index = this._clampNodeIndex;
-        const zooms = this._clampZooms;
+        const index = tile.clampIndex;
+        const zooms = tile.clampZooms;
         index.clear();
         zooms.length = 0;
         for (let i = 0; i < nodes.length; i++) {
@@ -2042,40 +2489,131 @@ export class MVTLayer extends Vector {
             }
         }
 
+        // How high the ground of the tile is, by the middle of its first node
+        if (nodes.length) {
+            const seg = nodes[0].segment;
+            const size = POLE2 / Math.pow(2, seg.tileZoom);
+
+            _merc.lon = -POLE + (seg.tileX + 0.5) * size;
+            _merc.lat = POLE - (seg.tileY + 0.5) * size;
+
+            _lonLat.lon = inverseLon(_merc.lon);
+            _lonLat.lat = inverseLat(_merc.lat);
+            _lonLat.height = 0;
+
+            this._planet!.ellipsoid.lonLatToCartesianRes(_lonLat, _xyz);
+            _res.copy(_xyz);
+            seg.getTerrainPoint(_xyz, _merc, _res);
+
+            tile.groundHeight = _res.length() - _xyz.length();
+        }
+
         const labels = tile.labels;
         let moved = false;
 
         for (let i = 0; i < labels.length; i++) {
-            const label = labels[i];
-            for (let j = 0; j < zooms.length; j++) {
-                const s = Math.pow(2, zooms[j] - tile.z);
-                const node = index.get(
-                    tileKey(zooms[j], Math.floor((tile.x + label.u) * s), Math.floor((tile.y + label.v) * s))
-                );
-                if (node) {
-                    const seg = node.segment;
-                    if (label.clampNodeId !== node.__id || label.clampTerrainReady !== seg.terrainReady) {
-                        label.clampNodeId = node.__id;
-                        label.clampTerrainReady = seg.terrainReady;
-                        // The segment takes the position inside it in its projection, Web Mercator here
-                        _merc.lon = label.mx;
-                        _merc.lat = label.my;
-                        _xyz.set(label.x, label.y, label.z);
-                        _res.copy(_xyz);
-                        seg.getTerrainPoint(_xyz, _merc, _res);
-                        if (_res.x !== label.x || _res.y !== label.y || _res.z !== label.z) {
-                            label.x = _res.x;
-                            label.y = _res.y;
-                            label.z = _res.z;
-                            moved = true;
-                        }
-                    }
-                    break;
-                }
+            // The labels of a line or of a rule with a lot of them are mostly out of the screen:
+            // each is put on the terrain when it is about to be shown, see _clampLazyLabel
+            if (!labels[i].owner && this._clampLabel(tile, labels[i])) {
+                moved = true;
             }
         }
 
         return moved;
+    }
+
+    /**
+     * Puts the label on the terrain of the node of the tile it is in.
+     * @protected
+     * @returns {boolean} - True if the label has moved.
+     */
+    protected _clampLabel(tile: IMVTTile, label: IMVTLabel): boolean {
+        const zooms = tile.clampZooms;
+
+        for (let j = 0; j < zooms.length; j++) {
+            const s = Math.pow(2, zooms[j] - tile.z);
+            const node = tile.clampIndex.get(
+                tileKey(zooms[j], Math.floor((tile.x + label.u) * s), Math.floor((tile.y + label.v) * s))
+            );
+            if (node) {
+                const seg = node.segment;
+                if (label.clampNodeId !== node.__id || label.clampTerrainReady !== seg.terrainReady) {
+                    label.clampNodeId = node.__id;
+                    label.clampTerrainReady = seg.terrainReady;
+                    // The segment takes the position inside it in its projection, Web Mercator here
+                    _merc.lon = label.mx;
+                    _merc.lat = label.my;
+                    // From the ellipsoid, where the label was made
+                    _xyz.set(label.ax, label.ay, label.az);
+                    _res.copy(_xyz);
+                    seg.getTerrainPoint(_xyz, _merc, _res);
+                    if (_res.x !== label.x || _res.y !== label.y || _res.z !== label.z) {
+                        label.x = _res.x;
+                        label.y = _res.y;
+                        label.z = _res.z;
+                        return true;
+                    }
+                }
+                break;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Puts a label that is put on the terrain on its own there, when the terrain under its tile has changed.
+     * A label far out of the screen is left as it is.
+     * @protected
+     * @returns {boolean} - False for a label out of the screen.
+     */
+    protected _clampLazyLabel(label: IMVTLabel): boolean {
+        const line = label.line,
+            tile = label.owner as IMVTTile;
+
+        if (label.clampStamp === tile.clampStamp) {
+            return true;
+        }
+
+        // Where the label is about: at the height of the ground under its line, or under its tile
+        const height = line && line.height ? line.height : tile.groundHeight;
+        const k = 1 + height / Math.sqrt(label.ax * label.ax + label.ay * label.ay + label.az * label.az);
+        const x = label.ax * k,
+            y = label.ay * k,
+            z = label.az * k;
+
+        const m = this._planet!.camera.frustums[0].projectionViewMatrix._m;
+        const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+
+        if (w <= 0) {
+            return false;
+        }
+
+        const view = this._placementView;
+        const sx = (1 + (m[0] * x + m[4] * y + m[8] * z + m[12]) / w) * view.width * 0.5,
+            sy = (1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) * view.height * 0.5;
+
+        if (
+            sx < -LAZY_CLAMP_MARGIN ||
+            sy < -LAZY_CLAMP_MARGIN ||
+            sx > view.width + LAZY_CLAMP_MARGIN ||
+            sy > view.height + LAZY_CLAMP_MARGIN
+        ) {
+            return false;
+        }
+
+        label.clampStamp = tile.clampStamp;
+
+        if (this._clampLabel(tile, label)) {
+            if (line) {
+                line.height =
+                    Math.sqrt(label.x * label.x + label.y * label.y + label.z * label.z) -
+                    Math.sqrt(label.ax * label.ax + label.ay * label.ay + label.az * label.az);
+            }
+            this._lazyMoved = true;
+        }
+
+        return true;
     }
 
     /**
@@ -2106,6 +2644,55 @@ export class MVTLayer extends Vector {
     }
 
     /**
+     * Labels behind the terrain are hidden: of a layer that puts its labels on the terrain. Labels left
+     * on the ellipsoid are under the terrain, all of them would be behind it.
+     * @protected
+     */
+    protected _isOcclusionOn(): boolean {
+        return this._terrainOcclusion && (this.clampToGround || this.relativeToGround);
+    }
+
+    /**
+     * Asks for the depth of the terrain while the view or the terrain changes and a while after,
+     * and has the labels placed again when a depth has come.
+     * @protected
+     */
+    protected _updateOcclusion(now: number, terrainSignature: number) {
+        const occlusion = this._occlusion;
+        const renderer = this._planet!.renderer!;
+
+        if (!occlusion.isAttached && renderer.isInitialized()) {
+            occlusion.attach(this._planet!);
+        }
+
+        if (this._depthStale || terrainSignature !== this._terrainSignature) {
+            this._depthStale = false;
+            this._terrainSignature = terrainSignature;
+            this._depthUntil = now + DEPTH_SETTLE_TIME;
+            this._depthDone = false;
+        }
+
+        if (occlusion.stamp !== this._depthStamp) {
+            this._depthStamp = occlusion.stamp;
+            this._visibilityDirty = true;
+        }
+
+        if (!occlusion.isAttached || this._depthDone) {
+            return;
+        }
+
+        if (!occlusion.isReading && now - this._depthTime >= this.declutterInterval) {
+            this._depthTime = now;
+            // The last depth is asked for when the time is over, it is of the terrain as it stays
+            this._depthDone = now > this._depthUntil;
+            occlusion.request();
+        }
+
+        // The depth is read when a frame is drawn
+        renderer.requestRedraw();
+    }
+
+    /**
      * Sets where the labels near the horizon are hidden from, and the lines fade out, for the camera view.
      * @protected
      */
@@ -2116,7 +2703,21 @@ export class MVTLayer extends Vector {
         horizon.fadeFrom = NO_FADE_FROM;
         horizon.fadeTo = NO_FADE_TO;
 
-        if (!(this._maxCenterDistance < Infinity)) {
+        const rules = this._labelRules;
+        const ruleSin = this._ruleHorizonSin;
+
+        // Rules with a distance of their own, as the street names that are shown closer
+        let ownRules = false;
+        for (let i = 0; i < rules.length; i++) {
+            if (rules[i].maxCenterDistance !== undefined) {
+                ownRules = true;
+                break;
+            }
+        }
+
+        ruleSin.length = 0;
+
+        if (!(this._maxCenterDistance < Infinity) && !ownRules) {
             return;
         }
 
@@ -2128,7 +2729,13 @@ export class MVTLayer extends Vector {
             Math.max(-1, Math.min(1, -(forward.x * up.x + forward.y * up.y + forward.z * up.z)))
         );
         const dip = getHorizonDip(cam._lonLat.height, ellipsoid.getEquatorialSize());
-        const margin = getHorizonMargin(lookDown, dip, cam.getViewAngle(), this._maxCenterDistance);
+        const viewAngle = cam.getViewAngle();
+        const margin = getHorizonMargin(lookDown, dip, viewAngle, this._maxCenterDistance);
+
+        horizon.x = up.x;
+        horizon.y = up.y;
+        horizon.z = up.z;
+        horizon.minDrop = HORIZON_MIN_DROP * Math.max(0, cam.getAltitude());
 
         if (margin > 0) {
             horizon.sin = Math.sin(Math.min(Math.PI / 2, dip + margin));
@@ -2137,10 +2744,20 @@ export class MVTLayer extends Vector {
                 horizon.fadeFrom + 1e-6,
                 Math.sin(Math.min(Math.PI / 2, dip + LINE_FADE_TO * margin))
             );
-            horizon.x = up.x;
-            horizon.y = up.y;
-            horizon.z = up.z;
-            horizon.minDrop = HORIZON_MIN_DROP * Math.max(0, cam.getAltitude());
+        }
+
+        if (ownRules) {
+            const pitch = 90 - (lookDown * 180) / Math.PI;
+
+            for (let i = 0; i < rules.length; i++) {
+                const d = rules[i].maxCenterDistance;
+                if (d === undefined) {
+                    ruleSin[i] = horizon.sin;
+                } else {
+                    const m = getHorizonMargin(lookDown, dip, viewAngle, typeof d === "function" ? d(pitch) : d);
+                    ruleSin[i] = m > 0 ? Math.sin(Math.min(Math.PI / 2, dip + m)) : -1;
+                }
+            }
         }
     }
 
@@ -2152,6 +2769,17 @@ export class MVTLayer extends Vector {
     protected _projectLabel(label: IMVTLabel, out: number[]): boolean {
         const cam = this._planet!.camera;
         const eye = cam.eye;
+
+        if (label.owner) {
+            // Behind the horizon it isn't put on the terrain
+            if (label.ax * (eye.x - label.ax) + label.ay * (eye.y - label.ay) + label.az * (eye.z - label.az) <= 0) {
+                return false;
+            }
+            if ((this.clampToGround || this.relativeToGround) && !this._clampLazyLabel(label)) {
+                return false;
+            }
+        }
+
         const x = label.x,
             y = label.y,
             z = label.z;
@@ -2162,14 +2790,16 @@ export class MVTLayer extends Vector {
         }
 
         const horizon = this._horizon;
+        const ruleSin = this._ruleHorizonSin;
+        const sin = ruleSin.length ? ruleSin[label.rule] : horizon.sin;
 
         // Not near the horizon of a tilted camera
-        if (horizon.sin > -1) {
+        if (sin > -1) {
             const dx = x - eye.x,
                 dy = y - eye.y,
                 dz = z - eye.z;
             const drop = -(dx * horizon.x + dy * horizon.y + dz * horizon.z);
-            if (Math.max(drop, horizon.minDrop) < horizon.sin * Math.sqrt(dx * dx + dy * dy + dz * dz)) {
+            if (Math.max(drop, horizon.minDrop) < sin * Math.sqrt(dx * dx + dy * dy + dz * dz)) {
                 return false;
             }
         }
@@ -2179,6 +2809,21 @@ export class MVTLayer extends Vector {
 
         if (w <= 0) {
             return false;
+        }
+
+        label.fadeDelay = 0;
+
+        // Not behind the terrain
+        if (this._isOcclusionOn()) {
+            const wasOccluded = label.occluded;
+            const occlusion = this._occlusion.depth.getOcclusion(x, y, z, wasOccluded);
+            label.occluded = occlusion === OCCLUSION_HIDDEN;
+            if (label.occluded) {
+                return false;
+            }
+            if (wasOccluded || occlusion === OCCLUSION_UNKNOWN) {
+                label.fadeDelay = OCCLUSION_DELAY;
+            }
         }
 
         const view = this._placementView;
@@ -2207,18 +2852,188 @@ export class MVTLayer extends Vector {
         }
 
         const atlas = font.atlas;
+        const line = label.line;
 
-        label.text = fitTextToAtlas(label.sourceText, atlas);
-        label.shaped = shapeText(label.text, atlas, {
-            maxWidth: style.maxWidth,
-            lineHeight: style.lineHeight,
-            letterSpacing: style.letterSpacing
-        });
+        if (line) {
+            // One line of text, the same for the labels of the line
+            if (!line.shaped) {
+                line.text = fitTextToAtlas(label.sourceText, atlas);
+                line.shaped = shapeText(line.text, atlas, {
+                    maxWidth: 0,
+                    lineHeight: style.lineHeight,
+                    letterSpacing: style.letterSpacing
+                });
+                line.glyphs = getLineGlyphs(line.shaped, style.textTransform === "uppercase");
+            }
+            label.text = line.text;
+            label.shaped = line.shaped;
+        } else {
+            label.text = fitTextToAtlas(label.sourceText, atlas);
+            label.shaped = shapeText(label.text, atlas, {
+                maxWidth: style.maxWidth,
+                lineHeight: style.lineHeight,
+                letterSpacing: style.letterSpacing
+            });
+        }
+
         label.fontIndex = font.index;
         // The stroke growth is in em, the atlas keeps the distance as a part of its range
         label.weightBias = atlas.distanceRange ? (style.weight * atlas.gliphSize) / atlas.distanceRange : 0;
 
         return true;
+    }
+
+    /**
+     * Lays the text of a label along its line as the line is on the screen: the points of the line around
+     * the label go to the screen, the glyphs are put along them from the label point. The line is taken
+     * as high over the ellipsoid as the label is, the ground under a name is about level.
+     * @protected
+     * @param {IMVTLabel} label - Label of a line, shaped.
+     * @param {boolean} flipped - Whether the text is turned around now.
+     * @returns {Float32Array | null} - Three numbers a glyph, see ILabelState.glyphs; null when the line
+     * has no place for the text. The array is used again by the next call. lineFlip of the placement view
+     * tells whether the text is turned around.
+     */
+    protected _layoutLine(label: IMVTLabel, flipped: boolean): Float32Array | null {
+        const line = label.line!,
+            glyphs = line.glyphs;
+
+        if (!glyphs || !glyphs.count) {
+            return null;
+        }
+
+        const view = this._placementView;
+        const m = this._planet!.camera.frustums[0].projectionViewMatrix._m;
+        const hw = view.width * 0.5,
+            hh = view.height * 0.5;
+
+        const size = label.size;
+
+        // The way the text takes from its middle, and some more for the turns
+        const need = (glyphs.width * 0.5 + 1.25) * size;
+
+        const lx = label.x - label.ax,
+            ly = label.y - label.ay,
+            lz = label.z - label.az;
+
+        let w = m[3] * label.x + m[7] * label.y + m[11] * label.z + m[15];
+
+        if (w <= 0) {
+            return null;
+        }
+
+        const ax = (1 + (m[0] * label.x + m[4] * label.y + m[8] * label.z + m[12]) / w) * hw,
+            ay = (1 + (m[1] * label.x + m[5] * label.y + m[9] * label.z + m[13]) / w) * hh;
+
+        const p = line.points;
+
+        if (this._linePath.length < (line.count + 1) * 4) {
+            this._linePath = new Float64Array((line.count + 1) * 8);
+        }
+
+        // The points before the label go from the middle of the array down, the ones after it up
+        const path = this._linePath;
+        const middle = (path.length >> 2) * 2;
+
+        path[middle] = ax;
+        path[middle + 1] = ay;
+
+        let first = middle,
+            last = middle;
+
+        for (let side = 0; side < 2; side++) {
+            let px = ax,
+                py = ay,
+                way = 0;
+
+            for (
+                let i = side ? label.lineIndex + 1 : label.lineIndex;
+                i >= 0 && i < line.count && way < need;
+                i += side ? 1 : -1
+            ) {
+                const x = p[i * 3] + lx,
+                    y = p[i * 3 + 1] + ly,
+                    z = p[i * 3 + 2] + lz;
+
+                w = m[3] * x + m[7] * y + m[11] * z + m[15];
+
+                // Behind the camera
+                if (w <= 0) {
+                    break;
+                }
+
+                const sx = (1 + (m[0] * x + m[4] * y + m[8] * z + m[12]) / w) * hw,
+                    sy = (1 + (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) * hh;
+
+                way += Math.hypot(sx - px, sy - py);
+                px = sx;
+                py = sy;
+
+                if (side) {
+                    last += 2;
+                    path[last] = sx;
+                    path[last + 1] = sy;
+                } else {
+                    first -= 2;
+                    path[first] = sx;
+                    path[first + 1] = sy;
+                }
+            }
+        }
+
+        const count = (last - first) / 2 + 1,
+            anchor = (middle - first) / 2;
+
+        const points = path.subarray(first, last + 2);
+
+        const flip = isPathReversed(points, count, anchor, glyphs.width * 0.5 * size, flipped);
+
+        if (this._lineGlyphs.length < glyphs.count * 3) {
+            this._lineGlyphs = new Float32Array(glyphs.count * 6);
+        }
+
+        view.lineFlip = flip;
+
+        return placeGlyphsOnPath(points, count, anchor, glyphs, size, flip, line.maxAngle, this._lineGlyphs) ===
+            LINE_FITS
+            ? this._lineGlyphs
+            : null;
+    }
+
+    /**
+     * Puts the glyphs of the drawn labels along lines where their lines are on the screen now.
+     * A label whose line has no place for it in the frame isn't drawn in it.
+     * @protected
+     * @returns {boolean} - True if there are such labels.
+     */
+    protected _layoutLineLabels(): boolean {
+        const states = this._placement.states;
+        const view = this._placementView;
+
+        let any = false;
+
+        for (let i = 0; i < states.length; i++) {
+            const state = states[i],
+                label = state.label;
+
+            if (!label.line || !state.glyphs) {
+                continue;
+            }
+
+            any = true;
+
+            const glyphs = this._layoutLine(label, state.flip);
+
+            if (glyphs && state.glyphs.length <= glyphs.length) {
+                state.glyphs.set(glyphs.subarray(0, state.glyphs.length));
+                state.flip = view.lineFlip;
+                state.fits = true;
+            } else {
+                state.fits = false;
+            }
+        }
+
+        return any;
     }
 
     /**
@@ -2313,7 +3128,8 @@ export class MVTLayer extends Vector {
 
         for (let i = 0; i < states.length; i++) {
             const label = states[i].label;
-            if (!label.picking) {
+            // A label along a line has no box to pick it by
+            if (!label.picking && !label.line) {
                 const picking: IMVTLabelPicking = {
                     properties: label.properties,
                     text: label.sourceText,
@@ -2343,6 +3159,8 @@ export class MVTLayer extends Vector {
             }
         }
         tile.labels = [];
+        tile.lines = [];
+        tile.anchorZoom = -Infinity;
         tile.clampSignature = -1;
     }
 

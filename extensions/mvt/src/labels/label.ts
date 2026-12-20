@@ -1,5 +1,6 @@
 import { utils } from "@openglobus/og";
 import type { MVTProperties } from "../tile/VectorTile";
+import type { ILineGlyphs } from "./lineLayout";
 import { getAnchorOrigin, getTextBox } from "./shaping";
 import type { IShapedText } from "./shaping";
 import { getItalicSkew, getStyleAnchors, getWeightBias, isZoomDependent } from "./styleValue";
@@ -57,6 +58,37 @@ export interface IResolvedStyle {
 }
 
 /**
+ * Line the labels go along, a street, with what the labels on it share.
+ */
+export interface ILabelLine {
+    /** Points of the line on the ellipsoid: x, y, z of each. */
+    points: Float64Array;
+    /** Tile-relative position of the points: u, v of each. */
+    uv: Float32Array;
+    /** Way from the line start to every point, meters. */
+    dist: Float64Array;
+    /** Points count and the line length, meters. */
+    count: number;
+    length: number;
+    /** Distance between the labels of the line, pixels. */
+    spacing: number;
+    /** The line may turn this much within a letter under a label, radians. */
+    maxAngle: number;
+    /**
+     * The ground under the line is about this high over the ellipsoid, meters: taken from the last
+     * of its labels put on the terrain.
+     */
+    height: number;
+    /** Text of the labels with the letters missing in the font replaced, laid out, null until the font is loaded. */
+    text: string;
+    shaped: IShapedText | null;
+    /** Glyphs of the text for laying them along the line. */
+    glyphs: ILineGlyphs | null;
+    /** Tile of the line. */
+    owner: unknown;
+}
+
+/**
  * Label of a tile feature.
  */
 export interface IMVTLabel {
@@ -99,6 +131,28 @@ export interface IMVTLabel {
     clampTerrainReady: boolean;
     /** Object the renderer picking returns for the label, made when the label is first drawn. */
     picking: IMVTLabelPicking | null;
+    /** Line the label text goes along, null for a label at a point. */
+    line: ILabelLine | null;
+    /** Where the label is on its line: it is between the points lineIndex and lineIndex + 1. */
+    lineIndex: number;
+    /** The label point on the ellipsoid. With x, y, z it tells how high the terrain is there. */
+    ax: number;
+    ay: number;
+    az: number;
+    /**
+     * Tile of a label that is put on the terrain on its own, when it is about to be shown: a label
+     * of a line, or of a rule with a lot of labels. Null for a label put there with its tile.
+     */
+    owner: unknown;
+    /** Terrain state of its tile such a label was put on the terrain in. */
+    clampStamp: number;
+    /** The terrain hides the label point from the camera, by the depth of the terrain read last. */
+    occluded: boolean;
+    /**
+     * Time the label waits before it fades in, milliseconds: while it isn't known whether the terrain
+     * hides it, see OCCLUSION_UNKNOWN.
+     */
+    fadeDelay: number;
 }
 
 /**
@@ -120,7 +174,7 @@ export interface IMVTLabelPicking {
 export interface ILabelState {
     key: string;
     label: IMVTLabel;
-    /** Fade: opacity goes from `from` at time t0 to target, 0 or 1. */
+    /** Fade: opacity goes from `from` at time t0 to target, 0 or 1. A label that waits has t0 ahead, see fadeDelay. */
     t0: number;
     from: number;
     target: number;
@@ -131,6 +185,15 @@ export interface ILabelState {
     dot: boolean;
     /** Last placement pass the label was placed in. */
     pass: number;
+    /**
+     * Label along a line: where its glyphs are in the frame, three numbers a glyph: x, y of its center
+     * from the label point, pixels, y is up, and its angle. Null for a label at a point.
+     */
+    glyphs: Float32Array | null;
+    /** Label along a line: the text goes against the line, so it isn't upside down. */
+    flip: boolean;
+    /** Label along a line: its line is long and straight enough for it in the frame. */
+    fits: boolean;
 }
 
 function toByte(v: number): number {

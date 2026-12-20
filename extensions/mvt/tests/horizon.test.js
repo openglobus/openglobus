@@ -62,6 +62,19 @@ describe("getHorizonMargin", () => {
         expect(getHorizonMargin(10 * RAD, 20 * RAD, VIEW_ANGLE, 2)).toBe(strip);
     });
 
+    test("a distance may be closer than the view center", () => {
+        const lookDown = 30 * RAD;
+        const at = (d) => getHorizonMargin(lookDown, 0, VIEW_ANGLE, d);
+
+        // The center itself is seen 30 degrees under the horizon
+        expect(at(0)).toBeCloseTo(lookDown, 10);
+        expect(at(-0.2)).toBeGreaterThan(at(0));
+        expect(at(-0.2)).toBeCloseTo(flatAngle(lookDown, -0.2), 10);
+        expect(at(1)).toBeLessThan(at(0));
+        // Never behind the camera
+        expect(at(-100)).toBeLessThanOrEqual(Math.PI / 2);
+    });
+
     test("a longer distance hides less, an infinite one nothing", () => {
         const lookDown = 20 * RAD;
         expect(getHorizonMargin(lookDown, 0, VIEW_ANGLE, 4)).toBeLessThan(getHorizonMargin(lookDown, 0, VIEW_ANGLE, 2));

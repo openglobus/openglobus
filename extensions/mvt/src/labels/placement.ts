@@ -30,6 +30,14 @@ export interface IPlacementView {
     project(label: IMVTLabel, out: number[]): boolean;
     /** Lays out the label text, returns false while the font isn't loaded. */
     shape(label: IMVTLabel): boolean;
+    /**
+     * Lays the text of a label along its line as it is in the view: three numbers a glyph, x, y of its center
+     * from the label point, pixels, y is up, and its angle. Null when the line has no place for the text there.
+     * The array is used again by the next call. flipped tells whether the text is turned around now,
+     * lineFlip is set to whether it is after the call.
+     */
+    layoutLine(label: IMVTLabel, flipped: boolean): Float32Array | null;
+    lineFlip: boolean;
 }
 
 /** Tile coordinate units of a vector tile. */
@@ -41,6 +49,10 @@ const IDENTITY_TOLERANCE = 4;
 
 // Labels this far out of the screen aren't laid out, pixels
 const SCREEN_MARGIN = 256;
+
+// The same text along lines isn't repeated closer than this part of the labels spacing of its line:
+// a street comes in pieces, each with labels of its own
+const REPEAT_DISTANCE = 0.75;
 
 const CENTER: MVTAnchor[] = ["center"];
 
@@ -107,6 +119,9 @@ export class LabelPlacement {
 
     protected _pass: number;
 
+    /** Where the texts along lines are placed in the pass: x, y of each by the text. */
+    protected _repeats: Map<string, number[]>;
+
     constructor(fadeDuration: number = 300) {
         this.fadeDuration = fadeDuration;
         this.states = [];
@@ -115,6 +130,7 @@ export class LabelPlacement {
         this._byKey = new Map();
         this._declutter = new LabelDeclutter();
         this._pass = 0;
+        this._repeats = new Map();
     }
 
     /**
@@ -180,6 +196,116 @@ export class LabelPlacement {
         }
     }
 
+    protected _isRepeated(text: string, x: number, y: number, distance: number): boolean {
+        const list = this._repeats.get(text);
+        if (list) {
+            const d2 = distance * distance;
+            for (let i = 0; i < list.length; i += 2) {
+                const dx = list[i] - x,
+                    dy = list[i + 1] - y;
+                if (dx * dx + dy * dy < d2) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Places a label along a line: its glyphs are where the line is on the screen, each has a small box.
+     * @protected
+     * @returns {boolean} - True if the label is placed.
+     */
+    protected _placeLine(
+        label: IMVTLabel,
+        key: string,
+        state: ILabelState | null,
+        sx: number,
+        sy: number,
+        view: IPlacementView,
+        pass: number,
+        now: number
+    ): boolean {
+        const line = label.line!,
+            style = label.style;
+
+        const glyphs = view.layoutLine(label, state ? state.flip : false);
+
+        if (!glyphs) {
+            return false;
+        }
+
+        const n = label.shaped!.count;
+
+        if (this._isRepeated(label.sourceText, sx, sy, line.spacing * REPEAT_DISTANCE)) {
+            return false;
+        }
+
+        if (view.declutter && !style.allowOverlap) {
+            const grid = this._declutter;
+            const padding = style.padding >= 0 ? style.padding : view.padding;
+            const r = label.size * 0.5 * view.strength + padding;
+
+            for (let j = 0; j < n; j++) {
+                const x = sx + glyphs[j * 3],
+                    y = sy - glyphs[j * 3 + 1];
+                if (grid.collides(x - r, y - r, x + r, y + r)) {
+                    return false;
+                }
+            }
+
+            for (let j = 0; j < n; j++) {
+                const x = sx + glyphs[j * 3],
+                    y = sy - glyphs[j * 3 + 1];
+                grid.insert(x - r, y - r, x + r, y + r);
+            }
+        }
+
+        let list = this._repeats.get(label.sourceText);
+        if (!list) {
+            list = [];
+            this._repeats.set(label.sourceText, list);
+        }
+        list.push(sx, sy);
+
+        if (!state) {
+            state = {
+                key,
+                label,
+                t0: now + label.fadeDelay,
+                from: 0,
+                target: 1,
+                fade: 0,
+                anchor: "center",
+                dot: false,
+                pass,
+                glyphs: new Float32Array(n * 3),
+                flip: view.lineFlip,
+                fits: true
+            };
+            this._add(state);
+            this.changed = true;
+            this.isAnimating = true;
+        } else {
+            if (state.label !== label) {
+                state.label = label;
+                this.changed = true;
+            }
+            if (!state.glyphs || state.glyphs.length !== n * 3) {
+                state.glyphs = new Float32Array(n * 3);
+                this.changed = true;
+            }
+            state.flip = view.lineFlip;
+            state.fits = true;
+            this._setTarget(state, 1, now);
+            state.pass = pass;
+        }
+
+        state.glyphs!.set(glyphs.subarray(0, n * 3));
+
+        return true;
+    }
+
     /**
      * Places the labels.
      * @public
@@ -195,6 +321,8 @@ export class LabelPlacement {
 
         const grid = this._declutter;
         grid.reset(width, height);
+
+        this._repeats.clear();
 
         for (let k = 0; k < candidates.length; k++) {
             const label = candidates[k],
@@ -236,6 +364,11 @@ export class LabelPlacement {
 
             // The feature is already placed, by its label of another tile
             if (state && state.pass === pass) {
+                continue;
+            }
+
+            if (label.line) {
+                this._placeLine(label, key, state, sx, sy, view, pass, now);
                 continue;
             }
 
@@ -313,13 +446,16 @@ export class LabelPlacement {
                 state = {
                     key,
                     label,
-                    t0: now,
+                    t0: now + label.fadeDelay,
                     from: 0,
                     target: 1,
                     fade: 0,
                     anchor: placed,
                     dot,
-                    pass
+                    pass,
+                    glyphs: null,
+                    flip: false,
+                    fits: true
                 };
                 this._add(state);
                 this.changed = true;

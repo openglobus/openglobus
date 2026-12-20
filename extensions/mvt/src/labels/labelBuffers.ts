@@ -15,13 +15,19 @@ import { getJustify, getLineShift } from "./shaping";
  *   22 a_color    4 bytes   fill color
  *   23 a_halo     4 bytes   halo or ring color
  *
- * Dynamic buffer, 2 floats: font size in pixels, opacity. It is all that changes while the labels
- * fade or the zoom changes.
+ * Dynamic buffer, 5 floats: font size in pixels, opacity; then the place of the glyph of a label along
+ * a line: x, y of its center from the label point, pixels, and its angle. It is all that changes while
+ * the labels fade, the zoom changes or the camera moves.
+ *
+ * A glyph of a label along a line has its quad (a_plane) from its own center on the line,
+ * and is turned around it.
  */
 export const STATIC_FLOATS = 24;
 export const STATIC_STRIDE = STATIC_FLOATS * 4;
-export const DYNAMIC_FLOATS = 2;
+export const DYNAMIC_FLOATS = 5;
 export const DYNAMIC_STRIDE = DYNAMIC_FLOATS * 4;
+/** Bytes to the glyph place in a dynamic instance. */
+export const OFFSET_TURN = 8;
 
 export const OFFSET_POS_HIGH = 0;
 export const OFFSET_POS_LOW = 12;
@@ -48,8 +54,10 @@ function getHigh(value: number): number {
 }
 
 function getInstanceCount(state: ILabelState): number {
-    const shaped = state.label.shaped;
-    return (shaped ? shaped.count : 0) + (state.dot && state.label.style.dot ? 1 : 0);
+    const label = state.label,
+        shaped = label.shaped;
+    // A label along a line has no dot
+    return (shaped ? shaped.count : 0) + (!label.line && state.dot && label.style.dot ? 1 : 0);
 }
 
 /**
@@ -108,7 +116,7 @@ export class LabelBuffers {
      * @param {ILabelState[]} states - Drawn labels.
      */
     public pack(states: ILabelState[]) {
-        this._states = states.filter((s) => s.label.shaped);
+        this._states = states.filter((s) => s.label.shaped && (!s.label.line || s.label.line.glyphs));
 
         let count = 0;
         for (let i = 0; i < this._states.length; i++) {
@@ -137,12 +145,58 @@ export class LabelBuffers {
                 yl = label.y - yh,
                 zl = label.z - zh;
 
+            const g = shaped.glyphs;
+
+            // Along a line: every glyph is on its own
+            if (label.line) {
+                const lg = label.line.glyphs!,
+                    planes = lg.planes;
+
+                for (let j = 0; j < shaped.count; j++) {
+                    const o = k * STATIC_FLOATS,
+                        q = j * 8;
+
+                    f[o] = xh;
+                    f[o + 1] = yh;
+                    f[o + 2] = zh;
+                    f[o + 3] = xl;
+                    f[o + 4] = yl;
+                    f[o + 5] = zl;
+
+                    f[o + 6] = planes[j * 4];
+                    f[o + 7] = planes[j * 4 + 1];
+                    f[o + 8] = planes[j * 4 + 2];
+                    f[o + 9] = planes[j * 4 + 3];
+
+                    f[o + 10] = g[q + 4];
+                    f[o + 11] = g[q + 5];
+                    f[o + 12] = g[q + 6];
+                    f[o + 13] = g[q + 7];
+
+                    f[o + 14] = 0;
+                    f[o + 15] = 0;
+                    f[o + 16] = label.fontIndex;
+                    f[o + 17] = -lg.centerY;
+
+                    f[o + 18] = style.haloWidth;
+                    f[o + 19] = style.haloBlur;
+                    f[o + 20] = label.weightBias;
+                    f[o + 21] = style.skew;
+
+                    u8.set(style.color, o * 4 + OFFSET_COLOR);
+                    u8.set(style.haloColor, o * 4 + OFFSET_HALO);
+
+                    k++;
+                }
+
+                continue;
+            }
+
             const hasDot = state.dot && !!style.dot;
 
             getLabelLayout(label, state.anchor, hasDot, _layout);
 
             const justify = getJustify(style.justify, state.anchor);
-            const g = shaped.glyphs;
 
             // The dot first, so the text of the label is drawn over it
             if (hasDot) {
@@ -211,7 +265,7 @@ export class LabelBuffers {
     }
 
     /**
-     * Writes sizes and opacities of the packed labels.
+     * Writes sizes and opacities of the packed labels, and the glyph places of the labels along lines.
      * @public
      */
     public packDynamic() {
@@ -223,15 +277,45 @@ export class LabelBuffers {
                 label = state.label;
 
             const opacity = state.fade * label.opacity;
+            const n = label.shaped!.count;
+
+            if (label.line) {
+                const g = state.glyphs;
+
+                // Not drawn in a frame its line has no place for it
+                const visible = state.fits && g && g.length >= n * 3 ? opacity : 0;
+
+                for (let j = 0; j < n; j++) {
+                    d[k++] = label.size;
+                    d[k++] = visible;
+                    if (visible) {
+                        d[k++] = g![j * 3];
+                        d[k++] = g![j * 3 + 1];
+                        d[k++] = g![j * 3 + 2];
+                    } else {
+                        d[k++] = 0;
+                        d[k++] = 0;
+                        d[k++] = 0;
+                    }
+                }
+
+                continue;
+            }
 
             if (state.dot && label.style.dot) {
                 d[k++] = 1;
                 d[k++] = opacity;
+                d[k++] = 0;
+                d[k++] = 0;
+                d[k++] = 0;
             }
 
-            for (let j = 0, n = label.shaped!.count; j < n; j++) {
+            for (let j = 0; j < n; j++) {
                 d[k++] = label.size;
                 d[k++] = opacity;
+                d[k++] = 0;
+                d[k++] = 0;
+                d[k++] = 0;
             }
         }
     }
@@ -258,8 +342,8 @@ export class LabelBuffers {
 
             const color = picking && picking._pickingColorU;
 
-            // Fading out labels aren't picked
-            if (!color || state.target === 0) {
+            // Fading out labels aren't picked, nor the ones along lines: they have no box
+            if (!color || state.target === 0 || label.line) {
                 continue;
             }
 

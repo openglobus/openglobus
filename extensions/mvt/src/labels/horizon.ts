@@ -31,12 +31,13 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
  * PI / 2 looking straight down, negative looking up.
  * @param {number} dip - Angle of the horizon under the horizontal plane, radians.
  * @param {number} viewAngle - Vertical field of view, degrees.
- * @param {number} distance - Labels are shown up to this distance from the view center, screen heights.
- * Infinity shows all of them.
+ * @param {number} distance - Labels are shown up to this distance from the view center, screen heights,
+ * negative is closer than the center. Infinity shows all of them.
  * @returns {number} - Zero when nothing is hidden.
  */
 export function getHorizonMargin(lookDown: number, dip: number, viewAngle: number, distance: number): number {
-    if (!(distance >= 0)) {
+    // Not a number, or no limit
+    if (!(distance < Infinity)) {
         return 0;
     }
 
@@ -49,9 +50,10 @@ export function getHorizonMargin(lookDown: number, dip: number, viewAngle: numbe
     // The view center is seen at the angle beta under the horizon, at the distance D from the camera.
     // A point c * D farther along the ground is seen at atan(sin(beta) / (cos(beta) + c)).
     const beta = Math.max(MIN_VIEW_DEPRESSION, Math.min(HALF_PI, lookDown - dip));
+    // Negative for a point closer than the view center
     const c = 2 * distance * Math.tan(viewAngle * RAD * 0.5);
 
-    return tilt * Math.atan2(Math.sin(beta), Math.cos(beta) + c);
+    return tilt * Math.atan2(Math.sin(beta), Math.max(1e-6, Math.cos(beta) + c));
 }
 
 /**

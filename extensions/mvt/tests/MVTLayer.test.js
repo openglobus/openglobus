@@ -1,9 +1,11 @@
 import { EPSG3857, EPSG4326, LonLat, Vec3, wgs84 } from "@openglobus/og";
 import { MVTLayer } from "../src/MVTLayer";
+import { createDepthCamera, TerrainDepth } from "../src/labels/TerrainOcclusion";
 import { decodeMVTFeatures } from "../src/tile/decodeMVTFeatures";
-import { MVT_POINT } from "../src/tile/VectorTile";
+import { MVT_LINESTRING, MVT_POINT } from "../src/tile/VectorTile";
 import { encodeDrapeTile, FILL_RULES, LINE_RULES } from "./drapeFixtures";
 import { createFakeAtlas } from "./fakeAtlas";
+import { createLabel, createLine, shapeLabel } from "./labelFactory";
 import { command, encodeTile, zigzag } from "./pbfWriter";
 
 // No worker by default, tiles are decoded right away
@@ -813,7 +815,7 @@ describe("MVTLayer labels", () => {
         });
 
         test("the style zoom doesn't fall or jump while the camera is tilted to the horizon and over it", () => {
-            const zoomAt = (pitch) => {
+            const zoomAt = (pitch, altitude = HEIGHT) => {
                 const { layer, planet } = createLayer(options);
                 const eye = wgs84.lonLatToCartesian(new LonLat(0, 0, HEIGHT));
                 const up = wgs84.getSurfaceNormal3v(eye);
@@ -826,6 +828,7 @@ describe("MVTLayer labels", () => {
                 planet.camera.eye = eye;
                 planet.camera.getForward = () => forward;
                 planet.camera.getViewAngle = () => 47;
+                planet.camera.getAltitude = () => altitude;
                 planet.camera._lonLat = { lon: 0, lat: 0, height: HEIGHT };
 
                 return MVTLayer.prototype._getCameraStyleZoom.call(layer, planet.camera);
@@ -849,6 +852,13 @@ describe("MVTLayer labels", () => {
             // At the horizon and over it, no ground under the view center
             expect(zoomAt(89)).toBeCloseTo(tilted, 2);
             expect(zoomAt(100)).toBeCloseTo(tilted, 2);
+
+            // The ground is the terrain: a kilometer under the camera over a plateau four kilometers high
+            expect(zoomAt(0, 1000)).toBeCloseTo(zoomAt(0) + Math.log2(5), 6);
+            expect(zoomAt(60, 1000)).toBeCloseTo(zoomAt(60) + Math.log2(5), 6);
+            expect(zoomAt(100, 1000)).toBeCloseTo(tilted + Math.log2(5), 2);
+            // The camera of a planet without a terrain
+            expect(zoomAt(0, 0)).toBeCloseTo(zoomAt(0), 6);
         });
 
         test("places the labels again when the distance is set", async () => {
@@ -866,6 +876,252 @@ describe("MVTLayer labels", () => {
             ctx.frame([node(10, 582, 312)]);
 
             expect(ctx.drawn().length).toBe(0);
+        });
+    });
+
+    describe("behind the terrain", () => {
+        const R = 6371000;
+
+        // The camera is 10 km over the pole and looks down. The terrain it has drawn is at the distance
+        // in all of the frame.
+        function createView(distance, layerOptions = {}) {
+            const { layer, planet } = createLayer({ ...options, ...layerOptions });
+
+            layer._placementView.width = 800;
+            layer._placementView.height = 600;
+
+            planet.camera.eye = { x: 0, y: 0, z: R + 10000 };
+            planet.camera.frustums[0].projectionViewMatrix._m = [1e-5, 0, 0, 0, 0, 1e-5, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1];
+
+            // The reverse projection, the depth is near / distance
+            const camera = createDepthCamera();
+            camera.eyeZ = R + 10000;
+            camera.view.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+            camera.projection.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, -1, 0, 0, 10, 0]);
+            camera.frustums.set([0, -1, 10, 0]);
+            camera.frustumCount = 1;
+            camera.zeroToOne = true;
+
+            const data = new Uint8Array(16 * 16 * 4);
+            const value = Math.round((10 / distance) * 16777216);
+            for (let i = 0; i < data.length; i += 4) {
+                data[i] = value >> 16;
+                data[i + 1] = (value >> 8) & 255;
+                data[i + 2] = value & 255;
+                data[i + 3] = 10;
+            }
+
+            layer._occlusion.depth.set(data, 16, 16, camera);
+
+            const project = MVTLayer.prototype._projectLabel.bind(layer);
+
+            // A label on the ground, x meters from the point under the camera
+            const label = (x = 0) => ({ x, y: 0, z: R, occluded: false, fadeDelay: 0 });
+
+            return { layer, project, label };
+        }
+
+        test("a label behind the terrain isn't shown", () => {
+            // A mountain half the way to the ground
+            let view = createView(5000);
+            let label = view.label();
+
+            expect(view.project(label, [])).toBe(false);
+            expect(label.occluded).toBe(true);
+
+            // The terrain is the ground the label is on
+            view = createView(10000);
+            label = view.label();
+
+            const out = [];
+            expect(view.project(label, out)).toBe(true);
+            expect(label.occluded).toBe(false);
+            expect(out).toEqual([400, 300]);
+        });
+
+        test("unless the layer doesn't hide such labels", () => {
+            const view = createView(5000, { terrainOcclusion: false });
+            const label = view.label();
+
+            expect(view.layer.terrainOcclusion).toBe(false);
+            expect(view.project(label, [])).toBe(true);
+            expect(label.occluded).toBe(false);
+
+            view.layer.terrainOcclusion = true;
+            expect(view.project(label, [])).toBe(false);
+
+            view.layer.terrainOcclusion = false;
+            expect(view.project(label, [])).toBe(true);
+        });
+
+        test("labels that aren't put on the terrain are under it, they aren't tested", () => {
+            const view = createView(5000, { clampToGround: false });
+            expect(view.project(view.label(), [])).toBe(true);
+
+            view.layer.relativeToGround = true;
+            expect(view.project(view.label(), [])).toBe(false);
+        });
+
+        test("a label that was behind the terrain waits before it fades in", () => {
+            const view = createView(10000);
+            const label = view.label();
+
+            expect(view.project(label, [])).toBe(true);
+            expect(label.fadeDelay).toBe(0);
+
+            label.occluded = true;
+            expect(view.project(label, [])).toBe(true);
+            expect(label.occluded).toBe(false);
+            expect(label.fadeDelay).toBe(250);
+
+            // Seen once more, it is sure
+            expect(view.project(label, [])).toBe(true);
+            expect(label.fadeDelay).toBe(0);
+        });
+
+        test("a label that has come to the screen since the depth was drawn waits too", () => {
+            const view = createView(5000);
+            // Three half screens to the right in the frame of the depth
+            const label = view.label(30000);
+
+            expect(view.project(label, [])).toBe(true);
+            expect(label.occluded).toBe(false);
+            expect(label.fadeDelay).toBe(250);
+        });
+
+        // A depth reader that reads nothing
+        function createReader(ctx) {
+            const occlusion = {
+                isAttached: true,
+                isReading: false,
+                stamp: 0,
+                attach: vi.fn(),
+                detach: vi.fn(),
+                request: vi.fn(),
+                depth: new TerrainDepth()
+            };
+            ctx.layer._occlusion = occlusion;
+
+            // The time of the test from the start: the frames before the first one of it have it too
+            const now = vi.spyOn(performance, "now").mockReturnValue(0);
+            const nodes = [node(10, 582, 312)];
+
+            const frame = (time) => {
+                now.mockReturnValue(time);
+                ctx.frame(nodes);
+            };
+
+            return { occlusion, nodes, frame };
+        }
+
+        test("the depth is asked for while the view changes and a while after", () => {
+            const ctx = createLayer({ ...options, declutterInterval: 100 });
+            const { occlusion, frame } = createReader(ctx);
+
+            frame(1000);
+            expect(occlusion.request).toHaveBeenCalledTimes(1);
+            expect(ctx.renderer.requestRedraw).toHaveBeenCalled();
+
+            // Not more often than the labels are placed
+            frame(1050);
+            expect(occlusion.request).toHaveBeenCalledTimes(1);
+
+            frame(1100);
+            expect(occlusion.request).toHaveBeenCalledTimes(2);
+
+            frame(1450);
+            expect(occlusion.request).toHaveBeenCalledTimes(3);
+
+            // Half a second after the change the last one, of the terrain as it stays
+            frame(1600);
+            expect(occlusion.request).toHaveBeenCalledTimes(4);
+
+            ctx.renderer.requestRedraw.mockClear();
+            frame(1800);
+            frame(3000);
+            expect(occlusion.request).toHaveBeenCalledTimes(4);
+            expect(ctx.renderer.requestRedraw).not.toHaveBeenCalled();
+
+            ctx.layer._onViewChange();
+            frame(3100);
+            expect(occlusion.request).toHaveBeenCalledTimes(5);
+        });
+
+        test("the depth is asked for when the drawn terrain changes", () => {
+            const ctx = createLayer(options);
+            const { occlusion, nodes, frame } = createReader(ctx);
+
+            frame(1000);
+            frame(2000);
+            frame(3000);
+            const count = occlusion.request.mock.calls.length;
+
+            // The terrain of the node has come
+            nodes[0].segment.terrainReady = true;
+            frame(4000);
+            expect(occlusion.request).toHaveBeenCalledTimes(count + 1);
+
+            frame(5000);
+            frame(6000);
+            const settled = occlusion.request.mock.calls.length;
+
+            // Another node is drawn
+            nodes.push(node(10, 583, 312));
+            frame(7000);
+            expect(occlusion.request).toHaveBeenCalledTimes(settled + 1);
+        });
+
+        test("no depth is asked for while one is being read, the frames go on", () => {
+            const ctx = createLayer(options);
+            const { occlusion, frame } = createReader(ctx);
+
+            occlusion.isReading = true;
+            frame(1000);
+            frame(1100);
+
+            expect(occlusion.request).not.toHaveBeenCalled();
+            expect(ctx.renderer.requestRedraw).toHaveBeenCalled();
+
+            occlusion.isReading = false;
+            frame(1200);
+            expect(occlusion.request).toHaveBeenCalledTimes(1);
+        });
+
+        test("the labels are placed again when a depth has come", async () => {
+            const ctx = createLayer(options);
+            const { occlusion, frame } = createReader(ctx);
+
+            load(ctx);
+            await fontLoaded();
+
+            frame(1000);
+            frame(2000);
+            frame(3000);
+
+            const place = vi.spyOn(ctx.layer, "_placeLabels");
+
+            frame(4000);
+            expect(place).not.toHaveBeenCalled();
+
+            occlusion.stamp++;
+            frame(5000);
+            expect(place).toHaveBeenCalledTimes(1);
+
+            frame(6000);
+            expect(place).toHaveBeenCalledTimes(1);
+        });
+
+        test("no depth is asked for by a layer that doesn't hide the labels behind the terrain", () => {
+            const ctx = createLayer({ ...options, terrainOcclusion: false });
+            const { occlusion, frame } = createReader(ctx);
+
+            frame(1000);
+            frame(1100);
+            expect(occlusion.request).not.toHaveBeenCalled();
+
+            ctx.layer.terrainOcclusion = true;
+            frame(1200);
+            expect(occlusion.request).toHaveBeenCalledTimes(1);
         });
     });
 
@@ -1372,5 +1628,539 @@ describe("MVTLayer terrain textures", () => {
 
         expect(ctx.layer._pageQueue.length).toBe(0);
         expect(m.isLoading).toBe(false);
+    });
+});
+
+describe("MVTLayer street names", () => {
+    const STREETS = { id: "street", layer: "transportation_name", placement: "line", minZoom: 12 };
+    const PLACES = { id: "place", layer: "place" };
+
+    const line = (...points) => {
+        const g = [command(1, 1), zigzag(points[0][0]), zigzag(points[0][1]), command(2, points.length - 1)];
+        for (let i = 1; i < points.length; i++) {
+            g.push(zigzag(points[i][0] - points[i - 1][0]), zigzag(points[i][1] - points[i - 1][1]));
+        }
+        return g;
+    };
+
+    // Two streets and a place. "Main" is half the tile long, 667 m there. "Edge" goes on into the tile buffer
+    const tileData = () =>
+        encodeTile([
+            {
+                name: "transportation_name",
+                extent: 4096,
+                features: [
+                    {
+                        type: MVT_LINESTRING,
+                        properties: { name: "Main", class: "minor" },
+                        geometry: line([1024, 2048], [3072, 2048])
+                    },
+                    {
+                        type: MVT_LINESTRING,
+                        properties: { name: "Edge", class: "minor" },
+                        geometry: line([3072, 1024], [4608, 1024])
+                    },
+                    {
+                        type: MVT_LINESTRING,
+                        properties: { class: "minor" },
+                        geometry: line([0, 0], [100, 0])
+                    }
+                ]
+            },
+            {
+                name: "place",
+                extent: 4096,
+                features: [
+                    {
+                        type: MVT_POINT,
+                        properties: { name: "Riga" },
+                        geometry: [command(1, 1), zigzag(2048), zigzag(1024)]
+                    }
+                ]
+            }
+        ]);
+
+    const TILE = "14/9289/5023";
+
+    function createStreets(options = {}) {
+        const ctx = createLayer({ labels: [STREETS, PLACES], ...options });
+        const { layer } = ctx;
+
+        // The streets in a row, the places aside
+        layer._projectLabel = (label, out) => {
+            out[0] = label.line ? 100 + Math.floor(label.order) * 200 : 700;
+            out[1] = label.line ? 100 + (label.order % 1) * 4000 : 500;
+            return true;
+        };
+
+        // Every glyph at the label point
+        layer._layoutLine = (label) => new Float32Array(label.shaped.count * 3);
+
+        const nodes = [node(14, 9289, 5023)];
+
+        ctx.load = async (zoom = 14) => {
+            ctx.view.zoom = zoom;
+            ctx.frame(nodes);
+            ctx.respond(`/${TILE}.pbf`, "ready", tileData());
+            // The tile is built, its labels ask for the font
+            ctx.frame(nodes);
+            await fontLoaded();
+            ctx.frame(nodes);
+        };
+
+        ctx.zoomTo = (zoom) => {
+            ctx.view.zoom = zoom;
+            ctx.frame(nodes);
+        };
+
+        ctx.tile = () => layer._tiles.get(TILE);
+
+        ctx.streetLabels = (name) =>
+            ctx
+                .tile()
+                .labels.filter((l) => l.line && l.sourceText === name)
+                .sort((a, b) => a.u - b.u);
+
+        return ctx;
+    }
+
+    test("the lines of a line rule are read with the tile, once", async () => {
+        const ctx = createStreets();
+        await ctx.load();
+
+        expect(ctx.requests.length).toBe(0);
+
+        const tile = ctx.tile();
+        expect(tile.decodedLayers).toEqual(["point:place", "path:transportation_name"]);
+        // The street without a name has no labels
+        expect(tile.lines.map((l) => l.sourceText)).toEqual(["Main", "Edge"]);
+
+        const main = tile.lines[0].line;
+        expect(main.count).toBe(2);
+        expect(main.length).toBeGreaterThan(660);
+        expect(main.length).toBeLessThan(675);
+        expect(main.spacing).toBe(250);
+        expect(main.maxAngle).toBeCloseTo(Math.PI / 6, 10);
+        expect(main.owner).toBe(tile);
+    });
+
+    test("a street has a name in its middle first, more of them come between as the camera gets closer", async () => {
+        const ctx = createStreets();
+        await ctx.load(14);
+
+        let main = ctx.streetLabels("Main");
+        expect(main.length).toBe(1);
+
+        const first = main[0];
+        expect(first.u).toBeCloseTo(0.5, 6);
+        expect(first.v).toBeCloseTo(0.5, 6);
+        expect(first.minZoom).toBe(12);
+        expect(first.line).toBe(ctx.tile().lines[0].line);
+        expect(first.lineIndex).toBe(0);
+        // On the ellipsoid, at the place of the tile point
+        const ll = wgs84.cartesianToLonLat(new Vec3(first.x, first.y, first.z));
+        expect(ll.lon).toBeCloseTo(-180 + (9289.5 / 16384) * 360, 6);
+        expect(Math.abs(ll.height)).toBeLessThan(1);
+
+        // The quarters come when the names would be 250 px apart, the eighths a zoom later
+        ctx.zoomTo(15.5);
+        main = ctx.streetLabels("Main");
+
+        expect(main.map((l) => +l.u.toFixed(4))).toEqual([0.3125, 0.375, 0.4375, 0.5, 0.5625, 0.625, 0.6875]);
+        expect(main[3]).toBe(first);
+
+        const quarter = main[1],
+            eighth = main[0];
+        expect(quarter.minZoom).toBeGreaterThan(15.9);
+        expect(quarter.minZoom).toBeLessThan(16.1);
+        expect(eighth.minZoom).toBeCloseTo(quarter.minZoom + 1, 6);
+
+        // The names made before go first, so they keep their places
+        expect(first.order).toBeLessThan(quarter.order);
+        expect(quarter.order).toBeLessThan(eighth.order);
+
+        // Nothing new when the camera goes back
+        ctx.zoomTo(14);
+        expect(ctx.streetLabels("Main").length).toBe(7);
+    });
+
+    test("a name in the tile buffer is of the tile next to this one", async () => {
+        const ctx = createStreets();
+        await ctx.load(15.5);
+
+        // The middle and the first quarter of the street, its third quarter is out of the tile
+        expect(ctx.streetLabels("Edge").map((l) => +l.u.toFixed(4))).toEqual([0.8438, 0.9375]);
+    });
+
+    test("street names are drawn letter by letter, and aren't picked", async () => {
+        const ctx = createStreets();
+        await ctx.load(14);
+
+        expect(ctx.drawn()).toEqual(["Edge", "Main", "Riga"]);
+
+        const buffers = ctx.layer._labelRenderer.buffers;
+        expect(buffers.count).toBe(12);
+
+        const street = ctx.layer._placement.states.find((s) => s.label.text === "Main");
+        expect(street.glyphs.length).toBe(12);
+        expect(street.fits).toBe(true);
+        expect(street.label.shaped).toBe(street.label.line.shaped);
+        expect(street.label.line.glyphs.count).toBe(4);
+
+        // Only the place has a picking object
+        expect(ctx.renderer.assignPickingColor).toHaveBeenCalledTimes(1);
+        expect(street.label.picking).toBe(null);
+    });
+
+    test("the glyphs follow their street in every frame the camera has moved in", async () => {
+        const ctx = createStreets();
+        await ctx.load(14);
+
+        const { layer, planet } = ctx;
+        const street = layer._placement.states.find((s) => s.label.text === "Main");
+        const layout = (layer._layoutLine = vi.fn((label) => new Float32Array(label.shaped.count * 3).fill(2)));
+
+        // No pass in these frames
+        layer.declutterInterval = 1e9;
+
+        ctx.frame(planet.quadTreeStrategy._renderedNodes);
+        expect(layout).not.toHaveBeenCalled();
+
+        // The camera has moved
+        layer._onViewChange();
+        ctx.frame(planet.quadTreeStrategy._renderedNodes);
+
+        expect(layout).toHaveBeenCalledTimes(2);
+        expect(Array.from(street.glyphs)).toEqual(new Array(12).fill(2));
+        // It is in the buffer of the renderer: size, opacity, then the place of the glyph
+        const d = layer._labelRenderer.buffers.dynamicData;
+        const k = layer._labelRenderer.buffers.states.indexOf(street);
+        expect(k).toBeGreaterThan(-1);
+        expect(Array.from(d).filter((v) => v === 2).length).toBe(24);
+
+        // The street has no place for its name in a frame: the name isn't drawn in it
+        layer._layoutLine = () => null;
+        layer._onViewChange();
+        ctx.frame(planet.quadTreeStrategy._renderedNodes);
+        expect(street.fits).toBe(false);
+    });
+
+    test("the rules are changed without loading the tile again", async () => {
+        const ctx = createStreets();
+        await ctx.load(14);
+
+        ctx.layer.setLabelRules([PLACES]);
+        expect(ctx.requests.length).toBe(0);
+        expect(ctx.tile().lines).toEqual([]);
+        expect(ctx.tile().labels.map((l) => l.sourceText)).toEqual(["Riga"]);
+
+        ctx.layer.setLabelRules([{ ...STREETS, filter: (p) => p.name === "Edge" }, PLACES]);
+        ctx.zoomTo(14);
+        expect(ctx.requests.length).toBe(0);
+        expect(ctx.tile().lines.map((l) => l.sourceText)).toEqual(["Edge"]);
+        expect(ctx.streetLabels("Edge").length).toBe(1);
+
+        // Lines of a layer that wasn't read
+        ctx.layer.setLabelRules([STREETS, { layer: "waterway", placement: "line" }]);
+        ctx.zoomTo(14);
+        expect(ctx.requested()).toEqual([`${TILE}.pbf`]);
+    });
+
+    test("a name is put on the terrain when it is about to be shown", () => {
+        const { layer, planet } = createLayer({ labels: [STREETS] });
+
+        const getTerrainPoint = vi.fn((xyz, merc, res) => res.set(xyz.x, xyz.y + 30, xyz.z));
+        const terrain = { __id: 7, segment: { terrainReady: true, getTerrainPoint } };
+
+        const tile = {
+            z: 14,
+            x: 0,
+            y: 0,
+            clampStamp: 1,
+            groundHeight: 0,
+            clampIndex: new Map([["14/0/0", terrain]]),
+            clampZooms: [14]
+        };
+
+        const label = createLabel("Main", { line: createLine(), x: 0, y: 100, z: 0 });
+        label.owner = tile;
+
+        layer._placementView.width = 800;
+        layer._placementView.height = 600;
+
+        const m = (planet.camera.frustums[0].projectionViewMatrix._m = new Array(16).fill(0));
+        m[15] = 1;
+
+        const clamp = () => MVTLayer.prototype._clampLazyLabel.call(layer, label);
+
+        expect(clamp()).toBe(true);
+        expect(label.y).toBe(130);
+        expect(label.ay).toBe(100);
+        // The ground under the street is about that high
+        expect(label.line.height).toBeCloseTo(30, 6);
+        expect(layer._lazyMoved).toBe(true);
+
+        // Once for a state of the terrain
+        expect(clamp()).toBe(true);
+        expect(getTerrainPoint).toHaveBeenCalledTimes(1);
+
+        tile.clampStamp = 2;
+        terrain.segment.terrainReady = false;
+        clamp();
+        expect(getTerrainPoint).toHaveBeenCalledTimes(2);
+
+        // Far out of the screen it is left as it is
+        tile.clampStamp = 3;
+        terrain.segment.terrainReady = true;
+        m[12] = 5;
+        expect(clamp()).toBe(false);
+        expect(getTerrainPoint).toHaveBeenCalledTimes(2);
+        expect(label.clampStamp).toBe(2);
+    });
+
+    test("the names of the streets out of the screen aren't put on the terrain", async () => {
+        const ctx = createStreets();
+        const nodes = [node(14, 9289, 5023)];
+        const getTerrainPoint = (nodes[0].segment.getTerrainPoint = vi.fn((xyz, merc, res) => res.copy(xyz)));
+
+        ctx.view.zoom = 15.5;
+        ctx.frame(nodes);
+        ctx.respond(`/${TILE}.pbf`, "ready", tileData());
+        await fontLoaded();
+        ctx.frame(nodes);
+
+        // Nine names of the streets, and the place only is on the terrain.
+        // And the tile asks how high its ground is.
+        expect(ctx.tile().labels.length).toBe(10);
+        expect(getTerrainPoint).toHaveBeenCalledTimes(2);
+    });
+
+    describe("on the screen", () => {
+        const atlas = createFakeAtlas();
+
+        // A pixel of the screen is a unit of the world: the screen center is at its origin, y is up
+        function createScreen(points, anchor, lineIndex) {
+            const { layer, planet } = createLayer({ labels: [STREETS] });
+
+            layer._placementView.width = 800;
+            layer._placementView.height = 600;
+
+            const m = (planet.camera.frustums[0].projectionViewMatrix._m = new Array(16).fill(0));
+            m[0] = 1 / 400;
+            m[5] = 1 / 300;
+            m[15] = 1;
+
+            const label = createLabel("MAIN", { line: createLine(), x: anchor[0], y: anchor[1], z: anchor[2] });
+            label.line.points = new Float64Array(points);
+            label.line.count = points.length / 3;
+            label.lineIndex = lineIndex;
+            label.size = 20;
+            shapeLabel(label, atlas);
+
+            const layout = (flipped = false) => {
+                const g = MVTLayer.prototype._layoutLine.call(layer, label, flipped);
+                return g && Array.from(g.subarray(0, 12)).map((v) => +v.toFixed(3));
+            };
+
+            return { layer, label, layout };
+        }
+
+        test("lays the text along the street as it is on the screen", () => {
+            const { layer, layout } = createScreen([-100, 0, 0, 0, 0, 0, 100, 0, 0], [-20, 0, 0], 0);
+
+            // 20 px letters, 10 px apart, from the label point
+            expect(layout()).toEqual([-15, 0, 0, -5, 0, 0, 5, 0, 0, 15, 0, 0]);
+            expect(layer._placementView.lineFlip).toBe(false);
+        });
+
+        test("turns the text around on a street that goes from right to left", () => {
+            const { layer, layout } = createScreen([100, 0, 0, 0, 0, 0, -100, 0, 0], [-20, 0, 0], 1);
+
+            const g = layout();
+            expect(g.filter((v, i) => i % 3 === 0)).toEqual([-15, -5, 5, 15]);
+            // Against the street that goes to the left: upright
+            expect(Math.cos(g[2])).toBeCloseTo(1, 4);
+            expect(layer._placementView.lineFlip).toBe(true);
+        });
+
+        test("follows a turn of the street", () => {
+            const { layout } = createScreen([-100, 0, 0, 0, 0, 0, 94, 34.2, 0], [0, 0, 0], 0);
+
+            const g = layout();
+            expect(g.slice(0, 6)).toEqual([-15, 0, 0, -5, 0, 0]);
+            // 20 degrees up
+            expect(g[8]).toBeCloseTo(0.349, 2);
+            expect(g[7]).toBeGreaterThan(1);
+        });
+
+        test("the street is as high as its name is on the terrain", () => {
+            // The street was made on the ellipsoid, the name is 40 over it
+            const { label, layout } = createScreen([-100, 0, 0, 0, 0, 0, 100, 0, 0], [-20, 0, 0], 0);
+            label.y = 40;
+
+            expect(layout()).toEqual([-15, 0, 0, -5, 0, 0, 5, 0, 0, 15, 0, 0]);
+        });
+
+        test("gives nothing where the street is too short or turns too sharply", () => {
+            expect(createScreen([-20, 0, 0, 20, 0, 0], [0, 0, 0], 0).layout()).toBe(null);
+            expect(createScreen([-100, 0, 0, 0, 0, 0, 0, 100, 0], [0, 0, 0], 0).layout()).toBe(null);
+        });
+    });
+
+    describe("of a tilted camera", () => {
+        const RAD = Math.PI / 180;
+        const HEIGHT = 5000;
+
+        // As the Mapbox styles: the near half of the view from 60 degrees of the pitch
+        const NEAR = { ...STREETS, maxCenterDistance: (pitch) => (pitch > 60 ? -0.2 : Infinity) };
+
+        function createView(pitch) {
+            const { layer, planet } = createLayer({ labels: [PLACES, NEAR] });
+
+            const eye = wgs84.lonLatToCartesian(new LonLat(0, 0, HEIGHT));
+            const up = wgs84.getSurfaceNormal3v(eye);
+            const north = wgs84
+                .lonLatToCartesian(new LonLat(0, 0.01, HEIGHT))
+                .sub(eye)
+                .normalize();
+            const forward = up.scaleTo(-Math.cos(pitch * RAD)).add(north.scaleTo(Math.sin(pitch * RAD)));
+
+            planet.camera.eye = eye;
+            planet.camera.getForward = () => forward;
+            planet.camera.getViewAngle = () => 47;
+            planet.camera.getAltitude = () => HEIGHT;
+            planet.camera._lonLat = { height: HEIGHT };
+
+            layer._placementView.width = 800;
+            layer._placementView.height = 600;
+
+            MVTLayer.prototype._updateHorizon.call(layer, planet.camera);
+
+            // A label of the rule the given kilometers north of the camera
+            const shown = (rule, km) =>
+                MVTLayer.prototype._projectLabel.call(
+                    layer,
+                    { rule, ...wgs84.lonLatToCartesian(new LonLat(0, km / 111.32, 0)) },
+                    []
+                );
+
+            return { layer, shown };
+        }
+
+        test("a rule has its own distance the labels are shown up to", () => {
+            // The camera looks at the ground 18.7 km away
+            const { layer, shown } = createView(75);
+
+            expect(layer._ruleHorizonSin.length).toBe(2);
+            expect(layer._ruleHorizonSin[0]).toBe(layer._horizon.sin);
+            expect(layer._ruleHorizonSin[1]).toBeGreaterThan(layer._horizon.sin);
+
+            // The places up to about 40 km, the street names closer than the place the camera looks at
+            expect(shown(0, 30)).toBe(true);
+            expect(shown(0, 60)).toBe(false);
+            expect(shown(1, 10)).toBe(true);
+            expect(shown(1, 20)).toBe(false);
+        });
+
+        test("the distance of a rule is by the camera pitch", () => {
+            const { layer, shown } = createView(55);
+
+            // No limit of its own at this pitch, nor the one of the layer
+            expect(layer._ruleHorizonSin[1]).toBe(-1);
+            expect(shown(1, 60)).toBe(true);
+            expect(shown(0, 60)).toBe(false);
+        });
+
+        test("without such rules the layer has one limit", () => {
+            const { layer, planet } = createLayer({ labels: [PLACES, STREETS] });
+            planet.camera.eye = wgs84.lonLatToCartesian(new LonLat(0, 0, HEIGHT));
+            const up = wgs84.getSurfaceNormal3v(planet.camera.eye);
+            planet.camera.getForward = () => up.scaleTo(-1);
+            planet.camera.getViewAngle = () => 47;
+            planet.camera.getAltitude = () => HEIGHT;
+            planet.camera._lonLat = { height: HEIGHT };
+
+            MVTLayer.prototype._updateHorizon.call(layer, planet.camera);
+
+            expect(layer._ruleHorizonSin).toEqual([]);
+        });
+    });
+
+    describe("house numbers", () => {
+        const NUMBERS = { id: "housenumber", layer: "housenumber", text: "housenumber", minZoom: 17 };
+
+        // Houses in rows of 20 across the tile
+        const houses = (count) =>
+            encodeTile([
+                {
+                    name: "housenumber",
+                    extent: 4096,
+                    features: Array.from({ length: count }, (v, i) => ({
+                        type: MVT_POINT,
+                        properties: { housenumber: String(i + 1) },
+                        geometry: [command(1, 1), zigzag(100 + (i % 20) * 190), zigzag(100 + Math.floor(i / 20) * 190)]
+                    }))
+                }
+            ]);
+
+        async function createHouses(count, zoom) {
+            const ctx = createLayer({ labels: [NUMBERS] });
+            const nodes = [node(14, 9289, 5023)];
+            const getTerrainPoint = (nodes[0].segment.getTerrainPoint = vi.fn((xyz, merc, res) => res.copy(xyz)));
+
+            ctx.view.zoom = zoom;
+            ctx.frame(nodes);
+
+            if (ctx.requests.length) {
+                ctx.respond(`/${TILE}.pbf`, "ready", houses(count));
+                ctx.frame(nodes);
+                await fontLoaded();
+                ctx.frame(nodes);
+            }
+
+            return { ...ctx, nodes, getTerrainPoint, tile: () => ctx.layer._tiles.get(TILE) };
+        }
+
+        test("a rule of the zooms over the deepest tiles is of these tiles", async () => {
+            // The tiles are up to the zoom 14, the numbers come at 17
+            let ctx = await createHouses(3, 14.5);
+            expect(ctx.tile().decodedLayers).toEqual(["point:housenumber"]);
+            expect(ctx.tile().labels.map((l) => l.sourceText)).toEqual(["1", "2", "3"]);
+            expect(ctx.tile().labels[0].minZoom).toBe(17);
+            // Not shown yet
+            expect(ctx.drawn()).toEqual([]);
+
+            // The camera gets closer
+            ctx.view.zoom = 17.5;
+            ctx.layer._onViewChange();
+            ctx.frame(ctx.nodes);
+            expect(ctx.drawn()).toEqual(["1", "2", "3"]);
+
+            // A tile that isn't the deepest has no such rule: nothing to load it for
+            ctx = createLayer({ labels: [NUMBERS] });
+            ctx.view.zoom = 11.5;
+            ctx.frame([node(12, 2322, 1255)]);
+            expect(ctx.requests.length).toBe(1);
+            expect(ctx.layer._createDecodeRequest({ z: 12, x: 2322, y: 1255 }).pointLayers).toEqual([]);
+            expect(ctx.layer._createDecodeRequest({ z: 14, x: 9289, y: 5023 }).pointLayers).toEqual(["housenumber"]);
+        });
+
+        test("a few labels of a rule are put on the terrain with their tile", async () => {
+            const ctx = await createHouses(3, 14.5);
+
+            expect(ctx.tile().labels.every((l) => l.owner === null)).toBe(true);
+            // Each of them, and the ground height of the tile
+            expect(ctx.getTerrainPoint).toHaveBeenCalledTimes(4);
+        });
+
+        test("a lot of labels are put on the terrain one by one, when they are about to be shown", async () => {
+            const ctx = await createHouses(240, 14.5);
+            const tile = ctx.tile();
+
+            expect(tile.labels.length).toBe(240);
+            expect(tile.labels.every((l) => l.owner === tile)).toBe(true);
+            // Only the ground height of the tile
+            expect(ctx.getTerrainPoint).toHaveBeenCalledTimes(1);
+        });
     });
 });

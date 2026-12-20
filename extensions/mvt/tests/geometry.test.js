@@ -388,7 +388,7 @@ describe("decodeMVTFeatures geometry", () => {
     });
 
     test("an empty tile or request gives nothing", () => {
-        const empty = { pointLayers: [], lineLayers: [], fillLayers: [] };
+        const empty = { pointLayers: [], lineLayers: [], fillLayers: [], pathLayers: [] };
         expect(decodeMVTFeatures(new ArrayBuffer(0), request({ lineLayers: ["transportation"] }))).toEqual(empty);
         expect(decodeMVTFeatures(data.slice(0), request({}))).toEqual(empty);
     });
