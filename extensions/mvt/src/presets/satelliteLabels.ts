@@ -1,7 +1,7 @@
 import type { IMVTLabelRule, MVTColor } from "../labels/types";
-import { SATELLITE_SOFT_STYLE } from "./satelliteStyle";
+import { SATELLITE_STYLE } from "./satelliteStyle";
 import { labelRulesFromStyle } from "./styleJson";
-import type { IMVTStyle, MVTNameLanguage } from "./styleJson";
+import type { MVTNameLanguage } from "./styleJson";
 
 /**
  * TileJSON of OpenFreeMap, free vector tiles of the OpenMapTiles schema.
@@ -34,10 +34,8 @@ export const OPENFREEMAP_ATTRIBUTION =
  * @property {number} [scale=1] - Text size multiplier.
  * @property {MVTColor} [textColor="#ffffff"] - Text color.
  * @property {MVTColor} [haloColor="rgba(0,0,0,0.8)"] - Text halo color.
- * @property {MVTColor} [waterColor="#5cbeff"] - Water names color, "#a8d8f8" in the satellite style.
+ * @property {MVTColor} [waterColor="#5cbeff"] - Water names color.
  * @property {string} [face] - Font face, default is the layer font.
- * @property {IMVTStyle} [style=SATELLITE_SOFT_STYLE] - Style document the rules are made of: SATELLITE_STYLE,
- * or a document of the same rules, kinds and variables.
  */
 export interface ISatelliteLabelsOptions {
     language?: MVTNameLanguage;
@@ -57,7 +55,6 @@ export interface ISatelliteLabelsOptions {
     haloColor?: MVTColor;
     waterColor?: MVTColor;
     face?: string;
-    style?: IMVTStyle;
 }
 
 /**
@@ -67,8 +64,8 @@ export interface ISatelliteLabelsOptions {
  *
  * Street names go along the streets, in capitals.
  *
- * The rules are made of the "labels" of the style document satelliteSoft.json (SATELLITE_SOFT_STYLE), or of the style
- * of the options, the options set its kinds and variables.
+ * The rules are made of the "labels" of the style document satellite.json (SATELLITE_STYLE), the options set
+ * its kinds and variables.
  *
  * Rule ids are "continent", "country", "state", "city", "town", "village" and "water", and for the street
  * names "street-major", "street-primary", "street-tertiary", "street-minor", "street-service",
@@ -82,7 +79,7 @@ export interface ISatelliteLabelsOptions {
  * @returns {IMVTLabelRule[]} -
  */
 export function satelliteLabels(options: ISatelliteLabelsOptions = {}): IMVTLabelRule[] {
-    return labelRulesFromStyle(options.style || SATELLITE_SOFT_STYLE, {
+    return labelRulesFromStyle(SATELLITE_STYLE, {
         kinds: {
             continents: options.continents,
             countries: options.countries,

@@ -1,4 +1,5 @@
 import {
+    applyFillOverrides,
     applyLabelOverrides,
     applyLineOverrides,
     cleanOverrides,
@@ -10,13 +11,9 @@ import {
     sizeSignature
 } from "../sandbox/styleOverrides";
 import { interpolateStops as layerInterpolateStops } from "../src/labels/styleValue";
-import { satelliteLabels as presetLabels } from "../src/presets/satelliteLabels";
-import { satelliteLines as presetLines } from "../src/presets/satelliteLines";
-import { SATELLITE_STYLE } from "../src/presets/satelliteStyle";
-
-// The rules of the satellite style: the default one of the presets is the soft one, made of it
-const satelliteLabels = (options = {}) => presetLabels({ style: SATELLITE_STYLE, ...options });
-const satelliteLines = (options = {}) => presetLines({ style: SATELLITE_STYLE, ...options });
+import { satelliteFills } from "../src/presets/satelliteFills";
+import { satelliteLabels } from "../src/presets/satelliteLabels";
+import { satelliteLines } from "../src/presets/satelliteLines";
 
 const rule = (rules, id) => rules.find((r) => r.id === id);
 
@@ -162,24 +159,54 @@ describe("applyLineOverrides", () => {
     });
 
     test("sets and removes a dash and the zoom limits", () => {
-        const rules = satelliteLines();
+        const rules = satelliteLines({ maritimeBorders: true });
 
         let res = applyLineOverrides(rules, {
             "border-country": { dash: [6, 2], minZoom: 3, maxZoom: 9 },
-            "border-region": { dash: null, minZoom: null }
+            "border-maritime": { dash: null },
+            "road-major": { minZoom: null }
         });
 
         expect(rule(res, "border-country").dash).toEqual([6, 2]);
         expect(rule(res, "border-country").minZoom).toBe(3);
         expect(rule(res, "border-country").maxZoom).toBe(9);
 
-        expect(rule(rules, "border-region").dash).toBeDefined();
-        expect("dash" in rule(res, "border-region")).toBe(false);
-        expect("minZoom" in rule(res, "border-region")).toBe(false);
+        expect(rule(rules, "border-maritime").dash).toBeDefined();
+        expect("dash" in rule(res, "border-maritime")).toBe(false);
+        expect(rule(rules, "road-major").minZoom).toBeDefined();
+        expect("minZoom" in rule(res, "road-major")).toBe(false);
 
         // An override of a rule the preset doesn't have now
         res = applyLineOverrides(satelliteLines({ roads: false }), { "road-major": { color: "#fff" } });
-        expect(res.map((r) => r.id)).toEqual(["border-region", "border-country"]);
+        expect(res.map((r) => r.id)).toEqual(["stream", "river", "border-region", "border-country"]);
+    });
+});
+
+describe("applyFillOverrides", () => {
+    test("without overrides the rules are the ones of the preset", () => {
+        const rules = satelliteFills();
+        expect(applyFillOverrides(rules)).toEqual(rules);
+        expect(applyFillOverrides(rules, { "road-major": { color: "#fff" } })[0]).toBe(rules[0]);
+    });
+
+    test("replaces the color and the opacity, sets and removes the zoom limits", () => {
+        const rules = satelliteFills();
+
+        let [water] = applyFillOverrides(rules, { "water-area": { color: "#102030", opacity: 0.5, minZoom: 4 } });
+        expect(water).toMatchObject({ id: "water-area", layer: "water", color: "#102030", opacity: 0.5, minZoom: 4 });
+        expect(water.maxZoom).toBe(16);
+        expect(water.filter).toBe(rules[0].filter);
+        // The rule of the preset isn't changed
+        expect(rules[0].color).toBe("#2e5060");
+        expect("minZoom" in rules[0]).toBe(false);
+
+        [water] = applyFillOverrides(rules, { "water-area": { maxZoom: null } });
+        expect("maxZoom" in water).toBe(false);
+        expect(water.opacity).toEqual(rules[0].opacity);
+    });
+
+    test("a hidden rule is left out", () => {
+        expect(applyFillOverrides(satelliteFills(), { "water-area": { hidden: true } })).toEqual([]);
     });
 });
 
@@ -310,7 +337,7 @@ describe("cleanOverrides", () => {
                 lines: {
                     "road-major": { color: "#fff", width: undefined, hidden: false },
                     "road-minor": { hidden: false },
-                    "border-region": { dash: null }
+                    "border-maritime": { dash: null }
                 },
                 labels: {
                     city: { style: { color: undefined }, sizes: {}, sizeScale: 1, opacityScale: 1 },
@@ -318,11 +345,28 @@ describe("cleanOverrides", () => {
                 }
             })
         ).toEqual({
-            lines: { "road-major": { color: "#fff" }, "border-region": { dash: null } },
+            lines: { "road-major": { color: "#fff" }, "border-maritime": { dash: null } },
             labels: { town: { style: { italic: false }, sizeScale: 1.2, minZoom: null } }
         });
 
         expect(cleanOverrides({ lines: {}, labels: { city: {} } })).toEqual({});
         expect(cleanOverrides(undefined)).toEqual({});
+    });
+
+    test("keeps the fills, the lines and the labels, nothing else", () => {
+        expect(
+            cleanOverrides({
+                fills: {
+                    "water-area": { color: "#102030", opacity: undefined, maxZoom: null },
+                    park: { hidden: false }
+                },
+                lines: { "road-major": { color: "#fff" } },
+                icons: { city: { hidden: true } }
+            })
+        ).toEqual({
+            fills: { "water-area": { color: "#102030", maxZoom: null } },
+            lines: { "road-major": { color: "#fff" } }
+        });
+        expect(cleanOverrides({ fills: { "water-area": {} } })).toEqual({});
     });
 });

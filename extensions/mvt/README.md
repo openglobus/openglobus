@@ -1,7 +1,7 @@
 # @openglobus/ext-mvt
 
-Mapbox Vector Tiles for [openglobus](https://github.com/openglobus/openglobus): place names, borders and roads
-over satellite imagery, the way vector map styles for satellite imagery show them.
+Mapbox Vector Tiles for [openglobus](https://github.com/openglobus/openglobus): place names, borders, roads
+and water over satellite imagery, the way vector map styles for satellite imagery show them.
 
 Names
 
@@ -16,7 +16,7 @@ Names
 - in Arial by default, with all the Latin (Western, Central European, Vietnamese), Greek and Cyrillic letters;
   Google Sans with the same letters comes with the extension too
 
-Lines (borders, roads)
+Lines (borders, roads, rivers)
 
 - drawn as lines every frame, not as a picture of them: as sharp at any zoom, their width is in screen pixels
   and follows the zoom smoothly
@@ -24,7 +24,13 @@ Lines (borders, roads)
 - a tilted camera has them fading out toward the horizon, where they would run into one another
 - solid or dashed, any width and color by the zoom
 
-Polygons are drawn into textures of the terrain tiles. Tiles are decoded and meshed in a worker.
+Polygons (water)
+
+- drawn into textures of the terrain tiles, so they cover the terrain as the imagery does
+- the seas, the lakes and the wide rivers are evened with a dark blue on far zooms, which goes away
+  on close ones, where the water itself is seen
+
+Tiles are decoded and meshed in a worker.
 
 ## Usage
 
@@ -34,6 +40,7 @@ import {
     MVTLayer,
     satelliteLabels,
     satelliteLines,
+    satelliteFills,
     OPENFREEMAP_TILEJSON,
     OPENFREEMAP_ATTRIBUTION
 } from "@openglobus/ext-mvt";
@@ -46,6 +53,7 @@ globe.planet.addLayer(
         attribution: OPENFREEMAP_ATTRIBUTION,
         labels: satelliteLabels({ language: "en" }),
         lines: satelliteLines(),
+        fills: satelliteFills(),
         // Where the fonts directory of the package is served from
         fontsSrc: "/assets/ext-mvt/fonts"
     })
@@ -73,7 +81,7 @@ const layer = new exports.MVTLayer("Place names", {
 
 ## The presets
 
-`satelliteLabels(options)` and `satelliteLines(options)` return rules for tiles of the
+`satelliteLabels(options)`, `satelliteLines(options)` and `satelliteFills(options)` return rules for tiles of the
 [OpenMapTiles schema](https://openmaptiles.org/schema/), e.g. the free tiles of [OpenFreeMap](https://openfreemap.org).
 
 Names, `satelliteLabels`:
@@ -96,49 +104,49 @@ The rules have ids (`continent`, `country`, `state`, `city`, `town`, `village`, 
 from the zoom 10, main roads from 12, streets from 13, the rest from 15. House numbers come at 17, a few of them,
 each with space around.
 
-Borders and roads, `satelliteLines`:
+Borders, roads and rivers, `satelliteLines`:
 
 | Option | Default | |
 |---|---|---|
 | `borders` | `true` | Country borders |
-| `regionBorders` | `true` | Borders of states and provinces, dashed: the satellite style has them, the default one hasn't |
+| `regionBorders` | `true` | Borders of states and provinces (administrative level 4), dashed, from the zoom 3 |
 | `maritimeBorders` | `false` | Country borders in the sea, dashed: the outer edge of the territorial waters and the borders between the waters of two countries |
 | `roads` | `true` | Motorways, trunk and primary roads |
 | `minorRoads` | `true` | The other roads and streets, on close zooms |
+| `rivers` | `true` | Rivers and canals, from the zoom 5 |
+| `streams` | `true` | Streams, from the zoom 12, thinner and fainter. They are drawn when the rivers are |
 | `scale` | `1` | Line width multiplier |
-| `borderColor`, `roadColor`, `maritimeColor` | light orange, bluish gray, light blue, the first two see-through | Colors. The roads aren't white, so the white names over them stay readable |
+| `borderColor`, `regionBorderColor`, `roadColor`, `maritimeColor` | light orange, the country borders see-through; bluish gray, see-through; light blue | Colors. The roads aren't white, so the white names over them stay readable |
+| `riverColor` | blue, `"#5cbeff"` | Rivers and streams color |
 | `roadOpacity` | `1` | Roads opacity multiplier |
 
-The rules have ids (`road-minor`, `road-middle`, `road-primary`, `road-major`, `border-maritime`, `border-region`,
-`border-country`), they are in the drawing order: roads under borders, borders in the sea under the ones on land.
+The rules have ids (`stream`, `river`, `road-minor`, `road-middle`, `road-primary`, `road-major`,
+`border-maritime`, `border-region`, `border-country`), they are in the drawing order: streams and rivers under roads,
+roads under borders, borders in the sea and of regions under the country borders on land. A river is a line along its whole way: a narrow one is its line only, a wide one has it
+in the middle of its water, which `satelliteFills` draws.
 
-`layer.setLabelRules(satelliteLabels(newOptions))` and `layer.setLineRules(satelliteLines(newOptions))`
-apply other options without loading the tiles again.
+Water, `satelliteFills`:
 
-Both presets have a `style` option too, the style document they are made of (see below): there are two of them.
+| Option | Default | |
+|---|---|---|
+| `waterAreas` | `true` | Seas, lakes and wide rivers |
+| `waterAreaColor` | dark blue, `"#2e5060"` | Color |
+| `waterAreaOpacity` | `1` | Opacity multiplier |
 
-| Style | |
-|---|---|
-| `SATELLITE_SOFT_STYLE`, `"satellite-soft"` | The default: see-through roads, wide light country borders and no region borders, blue water names, countries, towns and villages from closer zooms |
-| `SATELLITE_STYLE`, `"satellite"` | Thin reddish borders, dashed ones for regions, roads that aren't see-through, light blue water names, villages from the zoom 9 |
+The rule has the id `water-area`. The imagery of the water has waves, sun glints and seams of its pictures:
+the color evens it at the opacity 0.8 up to the zoom 10 and is gone at the zoom 16, as in the Mapbox satellite
+style. A layer without `fills` has no textures of its own.
 
-```js
-labels: satelliteLabels({ style: SATELLITE_STYLE, villages: false }),
-lines: satelliteLines({ style: SATELLITE_STYLE })
-```
-
-`MVT_STYLES` has them by name, the default one first. Both have the same rules, kinds and variables, so the options
-are the same, with defaults of their own for the colors. A few rules of the soft style have their colors in them:
-the halos of towns, villages and house numbers.
+`layer.setLabelRules(satelliteLabels(newOptions))`, `layer.setLineRules(satelliteLines(newOptions))` and
+`layer.setFillRules(satelliteFills(newOptions))` apply other options without loading the tiles again.
 
 ## Styles in JSON
 
-The styles of the presets are style documents, [`src/presets/satelliteSoft.json`](src/presets/satelliteSoft.json)
-(`SATELLITE_SOFT_STYLE`, made in the style editor) and [`src/presets/satellite.json`](src/presets/satellite.json)
-(`SATELLITE_STYLE`): the colors, sizes, widths, filters and priorities of all their rules are there, and the options
-of the presets set their `kinds` and `variables`.
-`labelRulesFromStyle(style, options)` and `lineRulesFromStyle(style, options)` make the rules of a style document,
-or of your own document of the same form:
+The presets are kept as a style document, [`src/presets/satellite.json`](src/presets/satellite.json), exported as
+`SATELLITE_STYLE`: the colors, sizes, widths, filters and priorities of all their rules are there, and the options
+of the presets set its `kinds` and `variables`. `labelRulesFromStyle(style, options)`,
+`lineRulesFromStyle(style, options)` and `fillRulesFromStyle(style, options)` make the rules of it, or of your own
+document of the same form:
 
 ```js
 const style = await (await fetch("/styles/my-style.json")).json();
@@ -146,12 +154,13 @@ const style = await (await fetch("/styles/my-style.json")).json();
 new MVTLayer("Overlay", {
     tileJson: OPENFREEMAP_TILEJSON,
     labels: labelRulesFromStyle(style, { language: "de", kinds: { villages: false }, variables: { textColor: "#ffe" } }),
-    lines: lineRulesFromStyle(style, { scale: 1.5 })
+    lines: lineRulesFromStyle(style, { scale: 1.5 }),
+    fills: fillRulesFromStyle(style)
 });
 ```
 
-A document has `version: 1`, `variables`, `kinds` (on by default or not), shared label `styles`, and the `labels`
-and `lines` rules. A rule is a rule of the layer with data where the layer takes functions:
+A document has `version: 1`, `variables`, `kinds` (on by default or not), shared label `styles`, and the `labels`,
+`lines` and `fills` rules. A rule is a rule of the layer with data where the layer takes functions:
 
 | | |
 |---|---|
@@ -163,7 +172,7 @@ and `lines` rules. A rule is a rule of the layer with data where the layer takes
 | `label` | A style, or `{ "variants": [{ "when": filter, "style": style }, ...] }`: the first one the feature passes |
 | style | The label style of the layer, `"extends": "name"` of `styles`, and `"if": { "variable": { ... } }` adds values while the variable is on |
 | `maxCenterDistance` | A number, `null` for none, or `{ "pitch": [[0, null], [40, 1], [60, -0.2]] }`: a distance from a camera pitch on |
-| `opacityScale` | Of a line rule: multiplies its opacity, a variable mostly (`"@roadOpacity"`) |
+| `opacityScale` | Of a line or a fill rule: multiplies its opacity, a variable mostly (`"@roadOpacity"`) |
 
 `scale` of the options multiplies the label sizes or the line widths, `face` is the font of all the label styles.
 A wrong document throws an error that tells the rule and what is wrong in it.
@@ -305,11 +314,12 @@ The tests are run with the tests of the engine, `npm test` in the repository roo
 The style editor is a page of its own, `styleEditor.html` next to the demo
 (http://localhost:3000/extensions/mvt/styleEditor.html, or the "Style editor" link of the demo, which opens it
 at the view of the demo). The color, the width and the opacity by the zoom, the dash and the zooms of every line rule
-of the presets, and the colors, the halo, the weight, the letters and the sizes by the zoom of every label rule
-are changed there and seen at once. What is changed is kept in the browser, and shown as JSON by the rule id,
-to take it to another browser. The style is chosen there, the soft one at first, every style has its own changes.
-"export" saves the style document of the style with the changes in it, `satelliteSoft.json` or `satellite.json`:
-put it in place of the one in `src/presets` and build, and the style is the one of the editor.
+of the presets, the color, the opacity and the zooms of the water, and the colors, the halo, the weight, the letters
+and the sizes by the zoom of every label rule are changed there and seen at once. The list has all the rules of the
+presets, also the ones turned off on the page, as the sea borders at first: they are dimmed, marked "off", and are
+changed as the others, the change is seen when they are turned on. What is changed is kept in the browser, and shown
+as JSON by the rule id, to take it to another browser. "export" saves `satellite.json`, the style document of the presets with the changes
+in it: put it in place of `src/presets/satellite.json` and build, and the presets are the ones of the editor.
 A changed rule has its values in it instead of the variables, a hidden rule isn't in it, the other rules and the
 shared styles stay as they are. The demo draws the presets as they are. The scripts of the pages are in `sandbox/`,
 the package has neither the pages nor them.

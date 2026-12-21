@@ -3,11 +3,12 @@
  * and how the changes are put into the rules. Plain data, so it can be kept and copied as JSON:
  *
  * {
+ *     fills: { "water-area": { color: "#204060", opacity: 0.5, maxZoom: 14 } },
  *     lines: { "road-major": { color: "#ffcc00", width: { stops: [[5, 1], [12, 3]], base: 1.4 }, dash: [4, 2] } },
  *     labels: { city: { style: { color: "#ffeeaa", haloWidth: 2 }, sizeScale: 1.2, sizes: { "2:10.5 4:12": 14 } } }
  * }
  *
- * A line rule has its values in the rule, they are replaced. A label rule has a style, or a function that gives
+ * A fill or a line rule has its values in the rule, they are replaced. A label rule has a style, or a function that gives
  * a style for a feature: countries of different ranks have different sizes. The style values of the override
  * are put into every style of the rule, and the sizes are set by the size the style had, its signature.
  */
@@ -229,6 +230,46 @@ export function applyLineOverrides(rules, overrides = {}) {
     return res;
 }
 
+const FILL_KEYS = ["color", "opacity"];
+
+/**
+ * Puts the overrides into fill rules.
+ * @param {Object[]} rules - Fill rules of a preset.
+ * @param {Object} [overrides] - Overrides by the rule id.
+ * @returns {Object[]} - New rules, without the hidden ones.
+ */
+export function applyFillOverrides(rules, overrides = {}) {
+    const res = [];
+
+    for (let i = 0; i < rules.length; i++) {
+        const o = overrides[rules[i].id];
+
+        if (!o) {
+            res.push(rules[i]);
+            continue;
+        }
+
+        if (o.hidden) {
+            continue;
+        }
+
+        const rule = { ...rules[i] };
+
+        for (const key of FILL_KEYS) {
+            if (o[key] !== undefined) {
+                rule[key] = o[key];
+            }
+        }
+
+        setLimit(rule, "minZoom", o.minZoom);
+        setLimit(rule, "maxZoom", o.maxZoom);
+
+        res.push(rule);
+    }
+
+    return res;
+}
+
 const EMPTY_STYLE = {};
 
 /**
@@ -312,19 +353,22 @@ export function applyLabelOverrides(rules, overrides = {}, onVariant) {
     return res;
 }
 
+/** Kinds of rules the overrides are kept for, in the drawing order. */
+export const OVERRIDE_KINDS = ["fills", "lines", "labels"];
+
 function isEmptyObject(o) {
     return !o || (typeof o === "object" && !Array.isArray(o) && Object.keys(o).length === 0);
 }
 
 /**
  * Removes what changes nothing from the overrides: values that aren't set and empty objects.
- * @param {Object} overrides - { lines, labels }.
+ * @param {Object} overrides - { fills, lines, labels }.
  * @returns {Object} - New overrides.
  */
 export function cleanOverrides(overrides) {
     const res = {};
 
-    for (const kind of ["lines", "labels"]) {
+    for (const kind of OVERRIDE_KINDS) {
         const rules = (overrides && overrides[kind]) || {};
         const out = {};
 

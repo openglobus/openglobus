@@ -1,9 +1,9 @@
-import type { IMVTLineRule } from "../drape/types";
+import type { IMVTFillRule, IMVTLineRule } from "../drape/types";
 import type { IMVTLabelRule, IMVTLabelStyle, MVTZoomValue } from "../labels/types";
 import type { MVTProperties, MVTValue } from "../tile/VectorTile";
 
 /**
- * Styles in JSON: the line and label rules of a style as data, so they can be kept in a file, changed
+ * Styles in JSON: the fill, line and label rules of a style as data, so they can be kept in a file, changed
  * without code and sent around. The rules of the layer take functions (filters, a style for a feature),
  * a style document has them as conditions on the feature properties, and this module makes the rules of it.
  *
@@ -26,7 +26,8 @@ import type { MVTProperties, MVTValue } from "../tile/VectorTile";
  *         "id": "road-major", "kind": "roads", "layer": "transportation",
  *         "filter": { "class": ["motorway", "trunk"], "brunnel": { "not": "tunnel" } },
  *         "color": "#b8c3d2", "width": { "stops": [[4, 0.75], [18, 22]], "base": 1.4 }
- *     }]
+ *     }],
+ *     "fills": [{ "id": "water-area", "kind": "waterAreas", "layer": "water", "color": "#2f74c8", "opacity": 0.5 }]
  * }
  *
  * - A string "@name" is the value of the variable: the options of the presets set the variables.
@@ -128,6 +129,21 @@ export interface IMVTStyleLineRule {
 }
 
 /**
+ * Fill rule of a style document, see IMVTFillRule. opacityScale multiplies the opacity, a variable mostly.
+ */
+export interface IMVTStyleFillRule {
+    id: string;
+    kind?: string | string[];
+    layer: string;
+    minZoom?: number;
+    maxZoom?: number;
+    filter?: MVTStyleFilter;
+    color?: MVTStyleValue;
+    opacity?: MVTStyleValue;
+    opacityScale?: MVTStyleValue;
+}
+
+/**
  * Style document.
  */
 export interface IMVTStyle {
@@ -141,6 +157,8 @@ export interface IMVTStyle {
     styles?: Record<string, IMVTStyleLabelStyle>;
     labels?: IMVTStyleLabelRule[];
     lines?: IMVTStyleLineRule[];
+    /** Polygons, drawn under the lines. */
+    fills?: IMVTStyleFillRule[];
 }
 
 export type MVTNameLanguage =
@@ -625,6 +643,15 @@ export function labelRulesFromStyle(style: IMVTStyle, options: IMVTStyleOptions 
     return rules;
 }
 
+// The opacity of a line or a fill rule, multiplied by its opacityScale
+function compileOpacity(r: IMVTStyleLineRule | IMVTStyleFillRule, ctx: IContext): MVTZoomValue {
+    const k = r.opacityScale === undefined ? 1 : (resolve(r.opacityScale, ctx) as number);
+    if (typeof k !== "number") {
+        fail(ctx, `"opacityScale" is a number`);
+    }
+    return scaleValue(resolve(r.opacity, ctx), k) as MVTZoomValue;
+}
+
 /**
  * Makes the line rules of a style document.
  * @param {IMVTStyle} style - Style document.
@@ -660,17 +687,57 @@ export function lineRulesFromStyle(style: IMVTStyle, options: IMVTStyleOptions =
             rule.color = resolve(r.color, ctx) as IMVTLineRule["color"];
         }
         if (r.opacity !== undefined) {
-            const k = r.opacityScale === undefined ? 1 : (resolve(r.opacityScale, ctx) as number);
-            if (typeof k !== "number") {
-                fail(ctx, `"opacityScale" is a number`);
-            }
-            rule.opacity = scaleValue(resolve(r.opacity, ctx), k) as MVTZoomValue;
+            rule.opacity = compileOpacity(r, ctx);
         }
         if (r.width !== undefined) {
             rule.width = scaleValue(resolve(r.width, ctx), options.scale ?? 1) as MVTZoomValue;
         }
         if (r.dash !== undefined) {
             rule.dash = resolve(r.dash, ctx) as [number, number];
+        }
+
+        rules.push(rule);
+    }
+
+    return rules;
+}
+
+/**
+ * Makes the fill rules of a style document.
+ * @param {IMVTStyle} style - Style document.
+ * @param {IMVTStyleOptions} [options] - Kinds and variables.
+ * @returns {Array.<IMVTFillRule>} - Rules of the kinds that are on, in the drawing order.
+ */
+export function fillRulesFromStyle(style: IMVTStyle, options: IMVTStyleOptions = {}): IMVTFillRule[] {
+    const ctx = createContext(style, options);
+    const rules: IMVTFillRule[] = [];
+
+    for (const r of style.fills || []) {
+        if (!isOn(r.kind, style, options)) {
+            continue;
+        }
+
+        ctx.where = `fill rule "${r.id}"`;
+
+        const rule: IMVTFillRule = {
+            id: r.id,
+            layer: r.layer
+        };
+
+        if (r.minZoom !== undefined) {
+            rule.minZoom = r.minZoom;
+        }
+        if (r.maxZoom !== undefined) {
+            rule.maxZoom = r.maxZoom;
+        }
+        if (r.filter !== undefined) {
+            rule.filter = compileFilter(r.filter, ctx);
+        }
+        if (r.color !== undefined) {
+            rule.color = resolve(r.color, ctx) as IMVTFillRule["color"];
+        }
+        if (r.opacity !== undefined) {
+            rule.opacity = compileOpacity(r, ctx);
         }
 
         rules.push(rule);

@@ -1,18 +1,22 @@
 {
     "version": 1,
     "name": "satellite",
-    "description": "Place names, borders and roads over satellite imagery, for vector tiles of the OpenMapTiles schema",
+    "description": "Place names, borders, roads and water over satellite imagery, for vector tiles of the OpenMapTiles schema",
     "variables": {
         "textColor": "#ffffff",
         "haloColor": "rgba(0,0,0,0.8)",
         "streetHaloColor": "rgba(20,20,20,0.9)",
-        "waterColor": "#a8d8f8",
+        "waterColor": "#5cbeff",
         "regionRank": 2,
         "dots": true,
-        "roadColor": "#b8c3d2",
-        "borderColor": "#f08298",
+        "roadColor": "rgba(184,195,210,0.6)",
+        "borderColor": "rgba(255,196,148,0.5)",
+        "regionBorderColor": "#ffc494",
         "maritimeColor": "#7fd0ff",
-        "roadOpacity": 1
+        "roadOpacity": 1,
+        "waterAreaColor": "#2e5060",
+        "waterAreaOpacity": 1,
+        "riverColor": "#5cbeff"
     },
     "kinds": {
         "continents": true,
@@ -28,7 +32,10 @@
         "minorRoads": true,
         "borders": true,
         "regionBorders": true,
-        "maritimeBorders": false
+        "maritimeBorders": false,
+        "waterAreas": true,
+        "rivers": true,
+        "streams": true
     },
     "styles": {
         "base": {
@@ -120,7 +127,7 @@
             "id": "country",
             "kind": "countries",
             "layer": "place",
-            "minZoom": 1,
+            "minZoom": 1.5,
             "maxZoom": 10,
             "filter": {
                 "class": "country"
@@ -149,7 +156,7 @@
                             "extends": "base",
                             "size": {
                                 "stops": [
-                                    [1, 12],
+                                    [2, 12],
                                     [3, 15],
                                     [5, 18],
                                     [7, 21.5],
@@ -170,7 +177,7 @@
                             "extends": "base",
                             "size": {
                                 "stops": [
-                                    [1, 11.5],
+                                    [2, 11.5],
                                     [3, 13.5],
                                     [5, 16],
                                     [7, 19],
@@ -185,7 +192,7 @@
                             "extends": "base",
                             "size": {
                                 "stops": [
-                                    [1, 11],
+                                    [2, 11],
                                     [3, 12.5],
                                     [5, 15],
                                     [7, 17],
@@ -327,7 +334,7 @@
             "id": "city",
             "kind": "cities",
             "layer": "place",
-            "minZoom": 2,
+            "minZoom": 4.5,
             "maxZoom": 15,
             "filter": {
                 "class": "city"
@@ -496,7 +503,7 @@
             "id": "town",
             "kind": "towns",
             "layer": "place",
-            "minZoom": 6,
+            "minZoom": 7.5,
             "maxZoom": 16,
             "filter": {
                 "class": "town"
@@ -531,14 +538,15 @@
                             "maxZoom": 9
                         }
                     }
-                }
+                },
+                "haloColor": "#000000"
             }
         },
         {
             "id": "village",
             "kind": "villages",
             "layer": "place",
-            "minZoom": 9,
+            "minZoom": 11,
             "filter": {
                 "class": ["village", "suburb", "hamlet", "quarter", "neighbourhood", "island"]
             },
@@ -570,13 +578,14 @@
                             "extends": "base",
                             "size": {
                                 "stops": [
-                                    [9, 9.5],
-                                    [12, 12],
+                                    [10.5, 8.5],
+                                    [12, 9.5],
                                     [15, 15]
                                 ]
                             },
                             "opacity": 1,
-                            "maxWidth": 7
+                            "maxWidth": 7,
+                            "haloColor": "#000000"
                         }
                     },
                     {
@@ -584,13 +593,14 @@
                             "extends": "base",
                             "size": {
                                 "stops": [
-                                    [9, 9.5],
-                                    [12, 11],
+                                    [10, 8.5],
+                                    [12, 8.5],
                                     [15, 15]
                                 ]
                             },
                             "opacity": 0.85,
-                            "maxWidth": 7
+                            "maxWidth": 7,
+                            "haloColor": "#000000"
                         }
                     }
                 ]
@@ -896,16 +906,16 @@
             "priority": 10,
             "label": {
                 "color": "@textColor",
-                "haloColor": "@streetHaloColor",
+                "haloColor": "#141414",
                 "haloWidth": 1.5,
-                "haloBlur": 0.5,
-                "weight": "bold",
+                "haloBlur": 0,
+                "weight": "regular",
                 "maxWidth": 10,
                 "padding": 20,
                 "size": {
                     "stops": [
-                        [18, 11],
-                        [20, 13]
+                        [18, 13.75],
+                        [20, 16.25]
                     ]
                 }
             }
@@ -1043,33 +1053,6 @@
             "dash": [4, 3]
         },
         {
-            "id": "border-region",
-            "kind": "regionBorders",
-            "layer": "boundary",
-            "minZoom": 3,
-            "filter": {
-                "admin_level": 4,
-                "maritime": {
-                    "truthy": false
-                }
-            },
-            "color": "@borderColor",
-            "opacity": {
-                "stops": [
-                    [3, 0.35],
-                    [6, 0.6]
-                ]
-            },
-            "width": {
-                "stops": [
-                    [3, 0.5],
-                    [7, 0.9],
-                    [12, 1.4]
-                ]
-            },
-            "dash": [3, 2.5]
-        },
-        {
             "id": "border-country",
             "kind": "borders",
             "layer": "boundary",
@@ -1084,11 +1067,13 @@
             "width": {
                 "stops": [
                     [0, 0.6],
-                    [4, 1],
-                    [8, 1.5],
-                    [12, 2.25]
+                    [4, 2.75],
+                    [8, 3],
+                    [12, 8]
                 ]
-            }
+            },
+            "minZoom": 2
         }
-    ]
+    ],
+    "fills": []
 }

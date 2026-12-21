@@ -1,16 +1,5 @@
 import { LonLat } from "@openglobus/og";
-import {
-    createFly,
-    DEFAULT_STYLE,
-    ensureSandboxFont,
-    fillFontSelect,
-    fillStyleSelect,
-    FONTS,
-    keepViewOnLink,
-    styleFileName,
-    styleFromUrl,
-    styleStorageKey
-} from "../sandbox/demo";
+import { createFly, ensureSandboxFont, fillFontSelect, FONTS, keepViewOnLink } from "../sandbox/demo";
 
 function createGlobe() {
     const camera = {
@@ -117,59 +106,5 @@ describe("sandbox pages", () => {
         globe.planet.camera.position = new LonLat(24.1, 56.95, 10);
         link.dispatchEvent(new MouseEvent("mousedown"));
         expect(link.getAttribute("href")).toBe("styleEditor.html?lon=24.10000&lat=56.95000&zoom=7.26");
-    });
-});
-
-describe("styles of the pages", () => {
-    const STYLES = {
-        satellite: { version: 1, name: "satellite", description: "The default" },
-        "satellite-soft": { version: 1, name: "satellite-soft" }
-    };
-
-    test("the style of the url, when there is one of the name", () => {
-        expect(DEFAULT_STYLE).toBe("satellite-soft");
-        expect(styleFromUrl(STYLES, "?style=satellite&zoom=3")).toBe("satellite");
-        expect(styleFromUrl(STYLES, "?style=satellite-soft")).toBe("satellite-soft");
-        expect(styleFromUrl(STYLES, "?style=nope")).toBe("satellite-soft");
-        expect(styleFromUrl(STYLES, "?style=toString")).toBe("satellite-soft");
-        expect(styleFromUrl(STYLES, "")).toBe("satellite-soft");
-    });
-
-    test("a select of the styles", () => {
-        const select = document.createElement("select");
-        select.append(document.createElement("option"));
-        fillStyleSelect(select, STYLES, "satellite-soft");
-
-        expect([...select.options].map((o) => o.value)).toEqual(["satellite", "satellite-soft"]);
-        expect(select.options[0].title).toBe("The default");
-        expect(select.value).toBe("satellite-soft");
-    });
-
-    test("the file and the storage of a style", () => {
-        expect(styleFileName("satellite")).toBe("satellite.json");
-        expect(styleFileName("satellite-soft")).toBe("satelliteSoft.json");
-        // The changes made before there were styles are of the default one
-        expect(styleStorageKey("satellite")).toBe("og-mvt-style");
-        expect(styleStorageKey("satellite-soft")).toBe("og-mvt-style:satellite-soft");
-    });
-
-    test("a link keeps the style", () => {
-        const globe = createGlobe();
-        const link = document.createElement("a");
-        link.setAttribute("href", "mvt.html");
-
-        let style = "satellite-soft";
-        keepViewOnLink(
-            link,
-            globe,
-            () => 5,
-            () => ({ style, none: undefined })
-        );
-        link.dispatchEvent(new MouseEvent("mousedown"));
-        expect(link.getAttribute("href")).toBe("mvt.html?lon=10.00000&lat=50.00000&zoom=5.00&style=satellite-soft");
-
-        style = "satellite";
-        link.dispatchEvent(new MouseEvent("mousedown"));
-        expect(link.getAttribute("href")).toBe("mvt.html?lon=10.00000&lat=50.00000&zoom=5.00&style=satellite");
     });
 });

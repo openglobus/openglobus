@@ -1,6 +1,6 @@
 /**
  * What the pages of the sandbox share (mvt.html, styleEditor.html): a camera that flies to a place
- * at a style zoom, the fonts to try, the styles of the extension, and links between the pages that keep the view.
+ * at a style zoom, the fonts to try, and links between the pages that keep the view.
  */
 
 /** Fonts of the font selectors: the ones of the extension, the sandbox ones and the engine one. */
@@ -118,76 +118,18 @@ export function createFly({ globe, LonLat, resolutionFromZoom }) {
     };
 }
 
-/** The style of the pages when the url doesn't tell one, the default one of the presets. */
-export const DEFAULT_STYLE = "satellite-soft";
-
-/**
- * Returns the name of the style of the url, ?style=satellite, when the extension has it.
- * @param {Object} styles - Styles of the extension by their name, MVT_STYLES.
- * @param {string} [search=location.search] - Query of the url.
- * @returns {string} -
- */
-export function styleFromUrl(styles, search = window.location.search) {
-    const name = new URLSearchParams(search).get("style");
-    return name && Object.prototype.hasOwnProperty.call(styles, name) ? name : DEFAULT_STYLE;
-}
-
-/**
- * Puts the styles into a select.
- * @param {HTMLSelectElement} select - Select.
- * @param {Object} styles - Styles by their name.
- * @param {string} value - Name of the style that is selected.
- */
-export function fillStyleSelect(select, styles, value) {
-    select.textContent = "";
-    for (const name of Object.keys(styles)) {
-        const option = document.createElement("option");
-        option.value = option.textContent = name;
-        option.title = styles[name].description || "";
-        select.append(option);
-    }
-    select.value = value;
-}
-
-/**
- * Name of the file of a style in src/presets: "satellite-soft" is satelliteSoft.json.
- * @param {string} name - Style name.
- * @returns {string} -
- */
-export function styleFileName(name) {
-    return `${name.replace(/-(\w)/g, (m, c) => c.toUpperCase())}.json`;
-}
-
-/**
- * localStorage key the style editor keeps the changes of a style by: every style has its own. The changes made
- * before there were styles are of the satellite style, the one there was.
- * @param {string} name - Style name.
- * @returns {string} -
- */
-export function styleStorageKey(name) {
-    return name === "satellite" ? "og-mvt-style" : `og-mvt-style:${name}`;
-}
-
 /**
  * Makes a link go to another page of the sandbox with the view of this one: the place under the camera
  * and the style zoom.
  * @param {HTMLAnchorElement} link - Link, its href is the page.
  * @param {Object} globe - Globe.
  * @param {Function} getZoom - Returns the style zoom of the view.
- * @param {Function} [getParams] - Returns more parameters of the url, the undefined ones aren't put.
  */
-export function keepViewOnLink(link, globe, getZoom, getParams) {
+export function keepViewOnLink(link, globe, getZoom) {
     const page = link.getAttribute("href").split("?")[0];
     const update = () => {
         const ll = globe.planet.camera.getLonLat();
-        let href = `${page}?lon=${ll.lon.toFixed(5)}&lat=${ll.lat.toFixed(5)}&zoom=${getZoom().toFixed(2)}`;
-        const params = getParams ? getParams() : {};
-        for (const key of Object.keys(params)) {
-            if (params[key] !== undefined) {
-                href += `&${encodeURIComponent(key)}=${encodeURIComponent(params[key])}`;
-            }
-        }
-        link.href = href;
+        link.href = `${page}?lon=${ll.lon.toFixed(5)}&lat=${ll.lat.toFixed(5)}&zoom=${getZoom().toFixed(2)}`;
     };
     // Before the browser takes the href, a middle click too
     link.addEventListener("mousedown", update);

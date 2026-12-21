@@ -1,9 +1,5 @@
 import { evaluateZoomValue } from "../src/labels/styleValue";
-import { OPENFREEMAP_TILEJSON, satelliteLabels as presetLabels } from "../src/presets/satelliteLabels";
-import { SATELLITE_SOFT_STYLE, SATELLITE_STYLE } from "../src/presets/satelliteStyle";
-
-// The rules of the satellite style: the default one of the presets is the soft one, made of it
-const satelliteLabels = (options = {}) => presetLabels({ style: SATELLITE_STYLE, ...options });
+import { OPENFREEMAP_TILEJSON, satelliteLabels } from "../src/presets/satelliteLabels";
 
 const ids = (rules) => rules.map((r) => r.id);
 const rule = (rules, id) => rules.find((r) => r.id === id);
@@ -334,9 +330,9 @@ describe("satelliteLabels", () => {
         expect(house.minZoom).toBe(17);
         expect(house.placement).toBe(undefined);
 
-        // As the Mapbox styles: 11 px up to the zoom 18, 13 px from 20, with space around
-        expect(sizeAt(house, {}, 17)).toBe(22);
-        expect(sizeAt(house, {}, 20)).toBe(26);
+        // 13.75 px up to the zoom 18, 16.25 px from 20, with space around
+        expect(sizeAt(house, {}, 17)).toBe(27.5);
+        expect(sizeAt(house, {}, 20)).toBe(32.5);
         expect(style(house, {}).padding).toBe(20);
 
         expect(priority(house, {})).toBeLessThan(priority(rule(rules, "street-path"), {}));
@@ -349,17 +345,20 @@ describe("satelliteLabels", () => {
     });
 });
 
-describe("the default style of satelliteLabels", () => {
-    test("is the soft one: blue water names, villages on closer zooms", () => {
-        const rules = presetLabels();
-        expect(ids(rules)).toEqual(ids(presetLabels({ style: SATELLITE_SOFT_STYLE })));
+describe("the colors and the zooms of satelliteLabels", () => {
+    test("blue water names, places on closer zooms", () => {
+        const rules = satelliteLabels();
         expect(style(rule(rules, "water"), { class: "ocean" }).color).toBe("#5cbeff");
-        expect(rule(rules, "village").minZoom).toBe(11);
-        expect(rule(satelliteLabels(), "village").minZoom).toBe(9);
+        expect(rules.map((r) => [r.id, r.minZoom]).filter(([id]) => /^(country|city|town|village)$/.test(id))).toEqual([
+            ["country", 1.5],
+            ["city", 4.5],
+            ["town", 7.5],
+            ["village", 11]
+        ]);
     });
 
-    test("its colors are the ones of the options", () => {
-        const rules = presetLabels({ waterColor: "#123456", textColor: "#ffeeaa" });
+    test("the colors are the ones of the options", () => {
+        const rules = satelliteLabels({ waterColor: "#123456", textColor: "#ffeeaa" });
         expect(style(rule(rules, "water"), { class: "lake" }).color).toBe("#123456");
         expect(style(rule(rules, "city"), { class: "city", rank: 3 }).color).toBe("#ffeeaa");
     });

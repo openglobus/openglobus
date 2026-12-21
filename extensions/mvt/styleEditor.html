@@ -1,5 +1,5 @@
 <!--
-    Style editor of the vector tile layer: the line and label rules of the presets, their colors, widths,
+    Style editor of the vector tile layer: the fill, line and label rules of the presets, their colors, widths,
     sizes and the like, changed and seen at once on the globe. What is changed is kept in the browser,
     and shown as JSON by the rule id.
 
@@ -9,7 +9,7 @@
         npm run serve            (in the repository root)
     and open http://localhost:3000/extensions/mvt/styleEditor.html
 
-    Url parameters: ?lon=&lat=&zoom= start view, ?style=satellite, ?atmosphere=0, ?terrain=0.
+    Url parameters: ?lon=&lat=&zoom= start view, ?atmosphere=0, ?terrain=0.
 -->
 <html>
     <head>
@@ -105,12 +105,11 @@
                 <label><input type="checkbox" data-line="maritimeBorders" /> sea borders</label>
                 <label><input type="checkbox" data-line="roads" checked /> roads</label>
                 <label><input type="checkbox" data-line="minorRoads" checked /> minor roads</label>
+                <label><input type="checkbox" data-fill="waterAreas" checked /> water areas</label>
+                <label><input type="checkbox" data-line="rivers" checked /> rivers</label>
+                <label><input type="checkbox" data-line="streams" checked /> streams</label>
             </div>
             <div class="group">
-                <label
-                    >style
-                    <select id="style"></select>
-                </label>
                 <label
                     >language
                     <select id="language">
@@ -151,24 +150,16 @@
                 MVTLayer,
                 satelliteLabels,
                 satelliteLines,
+                satelliteFills,
                 OPENFREEMAP_TILEJSON,
                 OPENFREEMAP_ATTRIBUTION,
                 resolutionFromZoom,
-                MVT_STYLES,
+                SATELLITE_STYLE,
                 labelRulesFromStyle
             } from "./dist/index.js";
             import { createStyleEditor } from "./sandbox/styleEditor.js";
             import { formatStyle, styleWithOverrides } from "./sandbox/styleExport.js";
-            import {
-                createFly,
-                ensureSandboxFont,
-                fillFontSelect,
-                fillStyleSelect,
-                keepViewOnLink,
-                styleFileName,
-                styleFromUrl,
-                styleStorageKey
-            } from "./sandbox/demo.js";
+            import { createFly, ensureSandboxFont, fillFontSelect, keepViewOnLink } from "./sandbox/demo.js";
 
             const urlParams = new URLSearchParams(location.search);
 
@@ -191,9 +182,6 @@
             });
 
             // What the panel shows, the presets make the rules of it
-            // The style document the presets make the rules of, ?style=satellite. Every style has its own changes.
-            let styleName = styleFromUrl(MVT_STYLES);
-
             const state = {
                 continents: true,
                 countries: true,
@@ -205,8 +193,7 @@
                 streets: true,
                 houseNumbers: true,
                 dots: true,
-                language: "en",
-                style: MVT_STYLES[styleName]
+                language: "en"
             };
 
             const lineState = {
@@ -215,32 +202,54 @@
                 maritimeBorders: false,
                 roads: true,
                 minorRoads: true,
-                style: MVT_STYLES[styleName]
+                rivers: true,
+                streams: true
+            };
+
+            const fillState = {
+                waterAreas: true
+            };
+
+            // The editor lists all the rules of the presets, the ones turned off here too: they can be changed
+            // before they are turned on, the sea borders are off at first
+            const allOn = (s) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v === false ? true : v]));
+
+            const rules = {
+                fills: () => editor.fills(satelliteFills(fillState), satelliteFills(allOn(fillState))),
+                lines: () => editor.lines(satelliteLines(lineState), satelliteLines(allOn(lineState))),
+                labels: () =>
+                    editor.labels(satelliteLabels(state), satelliteLabels({ ...allOn(state), dots: state.dots }))
+            };
+
+            const apply = {
+                fills: () => mvt.setFillRules(rules.fills()),
+                lines: () => mvt.setLineRules(rules.lines()),
+                labels: () => mvt.setLabelRules(rules.labels())
             };
 
             // The rules of the presets go through the editor, it puts what is changed in it into them
             const editor = createStyleEditor({
                 container: document.getElementById("styleEditor"),
                 getZoom: () => mvt.getStyleZoom(),
-                onChange: (kind) => (kind === "lines" ? applyLines() : applyLabels()),
+                onChange: (kind) => apply[kind](),
                 closable: false,
-                storageKey: styleStorageKey(styleName),
-                // The presets are made of the file of the style: the export is the file with the changes
+                // The presets are made of this file: the export is the file with the changes
                 exportStyle: (overrides) =>
                     formatStyle(
-                        styleWithOverrides(MVT_STYLES[styleName], overrides, {
+                        styleWithOverrides(SATELLITE_STYLE, overrides, {
                             labelRulesFromStyle,
                             variables: { dots: state.dots }
                         })
                     ),
-                exportName: () => styleFileName(styleName)
+                exportName: "satellite.json"
             });
 
             const mvt = new MVTLayer("Vector tiles", {
                 tileJson: OPENFREEMAP_TILEJSON,
                 attribution: OPENFREEMAP_ATTRIBUTION,
-                labels: editor.labels(satelliteLabels(state)),
-                lines: editor.lines(satelliteLines(lineState)),
+                labels: rules.labels(),
+                lines: rules.lines(),
+                fills: rules.fills(),
                 fontsSrc: "./dist/fonts"
             });
 
@@ -253,14 +262,10 @@
             window.mvt = mvt;
             window.editor = editor;
 
-            // The labels and the lines of the loaded tiles are made again, nothing is loaded
-            function applyLabels() {
-                mvt.setLabelRules(editor.labels(satelliteLabels(state)));
-            }
-
-            function applyLines() {
-                mvt.setLineRules(editor.lines(satelliteLines(lineState)));
-            }
+            // The labels, the lines and the polygons of the loaded tiles are made again, nothing is loaded
+            const applyLabels = apply.labels,
+                applyLines = apply.lines,
+                applyFills = apply.fills;
 
             const fly = createFly({ globe, LonLat, resolutionFromZoom });
             window.fly = fly;
@@ -290,6 +295,13 @@
                 });
             });
 
+            document.querySelectorAll("[data-fill]").forEach((input) => {
+                input.addEventListener("change", () => {
+                    fillState[input.dataset.fill] = input.checked;
+                    applyFills();
+                });
+            });
+
             document.getElementById("language").addEventListener("change", (e) => {
                 state.language = e.target.value;
                 applyLabels();
@@ -311,21 +323,7 @@
                 globe.planet.setTerrain(e.target.checked ? terrain : emptyTerrain);
             });
 
-            // The changes of the style are shown, the rules are made of it
-            const styleSelect = document.getElementById("style");
-            fillStyleSelect(styleSelect, MVT_STYLES, styleName);
-            styleSelect.addEventListener("change", () => {
-                styleName = styleSelect.value;
-                state.style = lineState.style = MVT_STYLES[styleName];
-                editor.setStorageKey(styleStorageKey(styleName));
-            });
-
-            keepViewOnLink(
-                document.getElementById("demoLink"),
-                globe,
-                () => mvt.getStyleZoom(),
-                () => ({ style: styleName })
-            );
+            keepViewOnLink(document.getElementById("demoLink"), globe, () => mvt.getStyleZoom());
         </script>
     </body>
 </html>

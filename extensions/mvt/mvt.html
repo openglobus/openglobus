@@ -1,5 +1,5 @@
 <!--
-    Place names, borders and roads over satellite imagery, from vector tiles.
+    Place names, borders, roads and water over satellite imagery, from vector tiles.
 
     Build the engine and the extension first, then serve the repository root:
         npm run build            (or npm run dev)
@@ -7,10 +7,10 @@
         npm run serve            (in the repository root)
     and open http://localhost:3000/extensions/mvt/mvt.html
 
-    styleEditor.html, next to it, is the style editor of the lines and the names.
+    styleEditor.html, next to it, is the style editor of the water, the lines and the names.
 
     Url parameters: ?lon=&lat=&zoom= start view, ?atmosphere=0, ?deferred=0, ?terrain=0, ?light=1 (day and night),
-    ?style=satellite, ?load=1 loads the extension at runtime with globe.extensions.load instead of importing it.
+    ?load=1 loads the extension at runtime with globe.extensions.load instead of importing it.
 -->
 <html>
     <head>
@@ -87,7 +87,7 @@
         <div id="globus" style="position: absolute; width: 100%; height: 100%"></div>
 
         <div id="panel">
-            <b>Names, borders and roads (OpenFreeMap)</b>
+            <b>Names, borders, roads and water (OpenFreeMap)</b>
             <div class="columns" id="kinds">
                 <label><input type="checkbox" data-kind="continents" checked /> continents</label>
                 <label><input type="checkbox" data-kind="countries" checked /> countries</label>
@@ -106,12 +106,11 @@
                 <label><input type="checkbox" data-line="maritimeBorders" /> sea borders</label>
                 <label><input type="checkbox" data-line="roads" checked /> roads</label>
                 <label><input type="checkbox" data-line="minorRoads" checked /> minor roads</label>
+                <label><input type="checkbox" data-fill="waterAreas" checked /> water areas</label>
+                <label><input type="checkbox" data-line="rivers" checked /> rivers</label>
+                <label><input type="checkbox" data-line="streams" checked /> streams</label>
             </div>
             <div class="group">
-                <label
-                    >style
-                    <select id="style"></select>
-                </label>
                 <label
                     >language
                     <select id="language">
@@ -166,14 +165,7 @@
                 EmptyTerrain,
                 MapterhornTerrain
             } from "@openglobus/og";
-            import {
-                createFly,
-                ensureSandboxFont,
-                fillFontSelect,
-                fillStyleSelect,
-                keepViewOnLink,
-                styleFromUrl
-            } from "./sandbox/demo.js";
+            import { createFly, ensureSandboxFont, fillFontSelect, keepViewOnLink } from "./sandbox/demo.js";
 
             const urlParams = new URLSearchParams(location.search);
 
@@ -208,14 +200,11 @@
                 MVTLayer,
                 satelliteLabels,
                 satelliteLines,
+                satelliteFills,
                 OPENFREEMAP_TILEJSON,
                 OPENFREEMAP_ATTRIBUTION,
-                MVT_STYLES,
                 resolutionFromZoom
             } = mvtExtension;
-
-            // The style document the presets make the rules of, ?style=satellite
-            let styleName = styleFromUrl(MVT_STYLES);
 
             // What the panel shows, the preset makes the label rules of it
             const state = {
@@ -227,18 +216,23 @@
                 villages: true,
                 water: true,
                 dots: true,
-                language: "en",
-                style: MVT_STYLES[styleName]
+                language: "en"
             };
 
-            // Borders and roads: lines on the terrain, sharp at any zoom
+            // Borders, roads and rivers: lines on the terrain, sharp at any zoom
             const lineState = {
                 borders: true,
                 regionBorders: true,
                 maritimeBorders: false,
                 roads: true,
                 minorRoads: true,
-                style: MVT_STYLES[styleName]
+                rivers: true,
+                streams: true
+            };
+
+            // Seas, lakes and wide rivers: an even color over the imagery of the water, gone on close zooms
+            const fillState = {
+                waterAreas: true
             };
 
             const mvt = new MVTLayer("Place names", {
@@ -246,6 +240,7 @@
                 attribution: OPENFREEMAP_ATTRIBUTION,
                 labels: satelliteLabels(state),
                 lines: satelliteLines(lineState),
+                fills: satelliteFills(fillState),
                 // The fonts of the extension, Arial and Google Sans, are next to its module, dist/fonts.
                 // An extension loaded at runtime doesn't know where it is from
                 fontsSrc: "./dist/fonts",
@@ -290,10 +285,22 @@
                 });
             });
 
+            // The polygons are drawn again of the loaded tiles
+            function applyFills() {
+                mvt.setFillRules(satelliteFills(fillState));
+            }
+
             document.querySelectorAll("[data-line]").forEach((input) => {
                 input.addEventListener("change", () => {
                     lineState[input.dataset.line] = input.checked;
                     applyLines();
+                });
+            });
+
+            document.querySelectorAll("[data-fill]").forEach((input) => {
+                input.addEventListener("change", () => {
+                    fillState[input.dataset.fill] = input.checked;
+                    applyFills();
                 });
             });
 
@@ -343,22 +350,8 @@
                 globe.planet.setTerrain(e.target.checked ? terrain : emptyTerrain);
             });
 
-            const styleSelect = document.getElementById("style");
-            fillStyleSelect(styleSelect, MVT_STYLES, styleName);
-            styleSelect.addEventListener("change", () => {
-                styleName = styleSelect.value;
-                state.style = lineState.style = MVT_STYLES[styleName];
-                applyRules();
-                applyLines();
-            });
-
-            // The editor opens at the view and with the style of the demo
-            keepViewOnLink(
-                document.getElementById("styleEditorLink"),
-                globe,
-                () => mvt.getStyleZoom(),
-                () => ({ style: styleName })
-            );
+            // The editor opens at the view of the demo
+            keepViewOnLink(document.getElementById("styleEditorLink"), globe, () => mvt.getStyleZoom());
 
             const picked = document.getElementById("picked");
 
@@ -385,7 +378,8 @@
                     `requests      ${s.requests}\n` +
                     `labels drawn  ${s.drawnLabels} / ${s.labels}\n` +
                     `quads         ${s.quads}\n` +
-                    `line draws    ${s.lineDraws}`;
+                    `line draws    ${s.lineDraws}\n` +
+                    `fill textures ${s.pages}`;
             }, 250);
         </script>
     </body>

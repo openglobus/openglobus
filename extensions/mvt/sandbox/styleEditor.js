@@ -1,23 +1,29 @@
 import {
+    applyFillOverrides,
     applyLabelOverrides,
     applyLineOverrides,
     cleanOverrides,
     evaluateZoomValue,
     formatColor,
     isStops,
+    OVERRIDE_KINDS,
     parseColor
 } from "./styleOverrides.js";
 
 /**
- * Style editor of the sandbox: a panel with the line and label rules of the presets, where the colors,
+ * Style editor of the sandbox: a panel with the fill, line and label rules of the presets, where the colors,
  * widths, sizes and the like of a rule are changed and seen at once. What is changed is kept apart from
  * the rules, as overrides by the rule id (see styleOverrides.js): they stay when the page is loaded again,
  * and are shown as JSON to take them away. The export saves the style file of the presets with them
  * (see styleExport.js).
  *
  * const editor = createStyleEditor({ container, getZoom, onChange: (kind) => ... });
+ * layer.setFillRules(editor.fills(satelliteFills()));
  * layer.setLineRules(editor.lines(satelliteLines()));
  * layer.setLabelRules(editor.labels(satelliteLabels()));
+ *
+ * With all the rules of a preset given too, the rules of the kinds that are off are listed and changed as well:
+ * layer.setLineRules(editor.lines(satelliteLines({ maritimeBorders: false }), satelliteLines({ maritimeBorders: true })));
  */
 
 const CSS = `
@@ -39,6 +45,10 @@ const CSS = `
 .mvt-se-swatch { width: 12px; height: 12px; border-radius: 2px; border: 1px solid rgba(255, 255, 255, 0.4); }
 .mvt-se-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mvt-se-hidden .mvt-se-name { opacity: 0.45; text-decoration: line-through; }
+.mvt-se-off .mvt-se-name { opacity: 0.55; }
+.mvt-se-off-tag { display: none; font-size: 10px; color: #9aa4b1; border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 3px; padding: 0 3px; }
+.mvt-se-off .mvt-se-off-tag { display: inline; }
 .mvt-se-mod { color: #ffd27f; visibility: hidden; }
 .mvt-se-modified .mvt-se-mod { visibility: visible; }
 .mvt-se-rule-reset { visibility: hidden; }
@@ -101,6 +111,8 @@ function h(tag, attrs, ...children) {
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 
+const emptyOverrides = () => ({ fills: {}, lines: {}, labels: {} });
+
 const round = (v, digits = 2) => {
     const k = Math.pow(10, digits);
     return Math.round(v * k) / k;
@@ -119,24 +131,31 @@ const field = (label, ...controls) =>
  * @param {Object} options -
  * @param {HTMLElement} [options.container] - Element the panel is put into.
  * @param {Function} [options.getZoom] - Returns the style zoom of the view, for the values that depend on it.
- * @param {Function} [options.onChange] - Called with "lines" or "labels" when the rules of that kind
- * have to be set again: editor.lines(rules) and editor.labels(rules) give them.
+ * @param {Function} [options.onChange] - Called with "fills", "lines" or "labels" when the rules of that kind
+ * have to be set again: editor.fills(rules), editor.lines(rules) and editor.labels(rules) give them.
  * @param {boolean} [options.closable=true] - The panel has a close button.
  * @param {Function} [options.onToggle] - Called with true when the panel is opened and false when it is closed.
  * @param {string | null} [options.storageKey="og-mvt-style"] - localStorage key the overrides are kept by, null keeps nothing.
  * @param {Function} [options.exportStyle] - Takes the overrides and returns the text of the style file with them,
  * see styleExport.js: the panel has a button that saves the file.
- * @param {string | Function} [options.exportName="style.json"] - Name of the file that is saved, or a function that returns it.
+ * @param {string} [options.exportName="style.json"] - Name of the file that is saved.
  * @returns {Object} - The editor.
  */
 export function createStyleEditor(options = {}) {
     const getZoom = options.getZoom || (() => 0);
-    let storageKey = options.storageKey === undefined ? "og-mvt-style" : options.storageKey;
+    const storageKey = options.storageKey === undefined ? "og-mvt-style" : options.storageKey;
 
-    let overrides = { lines: {}, labels: {} };
+    let overrides = emptyOverrides();
 
     // Rules of the presets, as they were given last
-    const base = { lines: [], labels: [] };
+    const base = { fills: [], lines: [], labels: [] };
+
+    // Kinds of rules the page takes of the editor: an editor of lines and names isn't told about fills
+    const used = new Set();
+
+    // Ids of the rules the page draws, by the kind of rules; null when the page gave only the rules it draws.
+    // The other ones are of the kinds that are off on the page: they are listed dimmed and are changed all the same.
+    const drawn = { fills: null, lines: null, labels: null };
 
     // Styles of the label rules seen so far: by the rule id, a map of the size signature to { style, sample }
     const variants = {};
@@ -185,19 +204,19 @@ export function createStyleEditor(options = {}) {
     }
 
     function setData(data) {
-        const clean = cleanOverrides(data);
-        overrides = { lines: clean.lines || {}, labels: clean.labels || {} };
+        overrides = { ...emptyOverrides(), ...cleanOverrides(data) };
     }
 
     // Applying
 
-    const pending = { lines: 0, labels: 0 };
+    const pending = { fills: 0, lines: 0, labels: 0 };
 
     function schedule(kind) {
         if (pending[kind] || !options.onChange) {
             return;
         }
-        // Lines are set again in a frame, labels are made again of the tiles: not on every move of a slider
+        // Lines are set again in a frame, labels are made again of the tiles and fills are drawn again
+        // into the textures of the terrain: not on every move of a slider
         pending[kind] = window.setTimeout(
             () => {
                 pending[kind] = 0;
@@ -208,8 +227,7 @@ export function createStyleEditor(options = {}) {
     }
 
     function changed(kind, id) {
-        const clean = cleanOverrides(overrides);
-        overrides = { lines: clean.lines || {}, labels: clean.labels || {} };
+        overrides = { ...emptyOverrides(), ...cleanOverrides(overrides) };
         save();
         const row = rows.get(`${kind}:${id}`);
         if (row) {
@@ -547,6 +565,21 @@ export function createStyleEditor(options = {}) {
         );
     }
 
+    function renderFillBody(rule, body, refreshers) {
+        const id = rule.id;
+        const value = (key) => {
+            const o = entry("fills", id);
+            return o[key] !== undefined ? o[key] : rule[key];
+        };
+        const setter = (key) => (v) => set("fills", id, key, same(v, rule[key]) ? undefined : v);
+
+        body.append(
+            colorField("color", () => value("color") ?? "#ffffff", setter("color"), true),
+            zoomField("opacity", () => value("opacity"), setter("opacity"), { min: 0, max: 1, step: 0.05 }, refreshers),
+            limitsField("fills", rule)
+        );
+    }
+
     function renderLabelBody(rule, body, refreshers) {
         const id = rule.id;
         const style = labelStyle(rule);
@@ -685,6 +718,11 @@ export function createStyleEditor(options = {}) {
             arrow,
             swatch,
             h("span", { class: "mvt-se-name" }, rule.id),
+            h(
+                "span",
+                { class: "mvt-se-off-tag", title: "turned off on the page: it is drawn when its kind is turned on" },
+                "off"
+            ),
             h("span", { class: "mvt-se-mod", title: "changed" }, "●"),
             reset,
             visible
@@ -697,17 +735,22 @@ export function createStyleEditor(options = {}) {
         row.update = () => {
             const o = entry(kind, rule.id);
             const color =
-                kind === "lines" ? (o.color ?? rule.color) : ((o.style && o.style.color) ?? labelStyle(row.rule).color);
+                kind === "labels"
+                    ? ((o.style && o.style.color) ?? labelStyle(row.rule).color)
+                    : (o.color ?? row.rule.color);
             swatch.style.background = parseColor(color).hex;
             visible.checked = !o.hidden;
             root.classList.toggle("mvt-se-hidden", !!o.hidden);
+            root.classList.toggle("mvt-se-off", drawn[kind] !== null && !drawn[kind].has(rule.id));
             root.classList.toggle("mvt-se-modified", Object.keys(o).length > 0);
         };
 
         row.render = () => {
             row.refreshers = [];
             body.textContent = "";
-            if (kind === "lines") {
+            if (kind === "fills") {
+                renderFillBody(row.rule, body, row.refreshers);
+            } else if (kind === "lines") {
                 renderLineBody(row.rule, body, row.refreshers);
             } else {
                 renderLabelBody(row.rule, body, row.refreshers);
@@ -765,15 +808,16 @@ export function createStyleEditor(options = {}) {
     }
 
     function syncList() {
-        const signature = `${base.lines.map((r) => r.id).join(",")}|${base.labels.map((r) => r.id).join(",")}`;
+        const signature = OVERRIDE_KINDS.map((kind) => base[kind].map((r) => r.id).join(",")).join("|");
 
         if (signature === listSignature) {
-            // The same rules of a preset made again: the rows show the new ones
-            for (const kind of ["lines", "labels"]) {
+            // The same rules of a preset made again: the rows show the new ones, and whether they are drawn
+            for (const kind of OVERRIDE_KINDS) {
                 for (const rule of base[kind]) {
                     const row = rows.get(`${kind}:${rule.id}`);
                     if (row) {
                         row.rule = rule;
+                        row.update();
                     }
                 }
             }
@@ -784,7 +828,9 @@ export function createStyleEditor(options = {}) {
         rows.clear();
         list.textContent = "";
 
+        // In the drawing order
         for (const [kind, title] of [
+            ["fills", "Fills"],
             ["lines", "Lines"],
             ["labels", "Labels"]
         ]) {
@@ -836,8 +882,7 @@ export function createStyleEditor(options = {}) {
         save();
         refreshAll();
         if (options.onChange) {
-            options.onChange("lines");
-            options.onChange("labels");
+            OVERRIDE_KINDS.filter((kind) => used.has(kind)).forEach((kind) => options.onChange(kind));
         }
     }
 
@@ -854,8 +899,7 @@ export function createStyleEditor(options = {}) {
         }
 
         const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-        const name = typeof options.exportName === "function" ? options.exportName() : options.exportName;
-        const link = h("a", { href: url, download: name || "style.json", hidden: true });
+        const link = h("a", { href: url, download: options.exportName || "style.json", hidden: true });
         document.body.append(link);
         link.click();
         link.remove();
@@ -936,7 +980,7 @@ export function createStyleEditor(options = {}) {
                 {
                     title: "all the rules back to the presets",
                     onclick: () => {
-                        overrides = { lines: {}, labels: {} };
+                        overrides = emptyOverrides();
                         applyAll();
                     }
                 },
@@ -974,50 +1018,58 @@ export function createStyleEditor(options = {}) {
         });
     }, 300);
 
+    // The rules of a kind the list shows: all of them when they are given, the ones the page draws otherwise
+    function take(kind, rules, all) {
+        used.add(kind);
+        drawn[kind] = all ? new Set(rules.map((r) => r.id)) : null;
+        base[kind] = all || rules;
+        syncList();
+    }
+
     const editor = {
         element: root,
 
         /**
-         * Takes the line rules of a preset and returns them with the changes of the editor.
+         * Takes the fill rules of a preset and returns them with the changes of the editor.
+         * @param {Object[]} rules - Rules the page draws.
+         * @param {Object[]} [all] - All the rules of the preset, of the kinds that are off too: they are listed,
+         * dimmed, and are changed as the others.
+         * @returns {Object[]} -
          */
-        lines(rules) {
-            base.lines = rules;
-            syncList();
+        fills(rules, all) {
+            take("fills", rules, all);
+            return applyFillOverrides(rules, overrides.fills);
+        },
+
+        /**
+         * Takes the line rules of a preset and returns them with the changes of the editor.
+         * @param {Object[]} rules - Rules the page draws.
+         * @param {Object[]} [all] - All the rules of the preset, see fills.
+         * @returns {Object[]} -
+         */
+        lines(rules, all) {
+            take("lines", rules, all);
             return applyLineOverrides(rules, overrides.lines);
         },
 
         /**
          * Takes the label rules of a preset and returns them with the changes of the editor.
+         * @param {Object[]} rules - Rules the page draws.
+         * @param {Object[]} [all] - All the rules of the preset, see fills.
+         * @returns {Object[]} -
          */
-        labels(rules) {
-            base.labels = rules;
-            syncList();
+        labels(rules, all) {
+            take("labels", rules, all);
             return applyLabelOverrides(rules, overrides.labels, onVariant);
         },
 
-        /** What is changed: { lines, labels } by the rule id. */
+        /** What is changed: { fills, lines, labels } by the rule id. */
         getOverrides() {
             return cleanOverrides(overrides);
         },
 
         setOverrides(data) {
             setData(data);
-            applyAll();
-        },
-
-        /**
-         * Keeps the overrides by another localStorage key, of another style: the ones kept by it are taken
-         * and the rules are set again.
-         * @param {string | null} key - localStorage key, null keeps nothing.
-         */
-        setStorageKey(key) {
-            storageKey = key;
-            overrides = { lines: {}, labels: {} };
-            // The sizes of the other style aren't the ones of this one, the rules tell them again
-            for (const id of Object.keys(variants)) {
-                delete variants[id];
-            }
-            load();
             applyAll();
         },
 

@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { format, resolveConfig } from "prettier";
-import { applyLabelOverrides, applyLineOverrides, sizeSignature } from "../sandbox/styleOverrides";
+import { applyFillOverrides, applyLabelOverrides, applyLineOverrides, sizeSignature } from "../sandbox/styleOverrides";
 import { formatStyle, styleWithOverrides } from "../sandbox/styleExport";
-import { SATELLITE_SOFT_STYLE, SATELLITE_STYLE } from "../src/presets/satelliteStyle";
-import { labelRulesFromStyle, lineRulesFromStyle } from "../src/presets/styleJson";
+import { SATELLITE_STYLE } from "../src/presets/satelliteStyle";
+import { fillRulesFromStyle, labelRulesFromStyle, lineRulesFromStyle } from "../src/presets/styleJson";
 
 const FILE = resolve(__dirname, "../src/presets/satellite.json");
 
@@ -125,7 +125,8 @@ const OVERRIDES = {
             dash: [4, 2]
         },
         "road-primary": { opacity: 0.5 },
-        "border-region": { dash: null, minZoom: null, maxZoom: 12 },
+        "border-maritime": { dash: null, maxZoom: 12 },
+        "border-country": { minZoom: null },
         "road-minor": { hidden: true }
     },
     labels: {
@@ -143,9 +144,6 @@ describe("style export", () => {
         const text = readFileSync(FILE, "utf8");
         expect(formatStyle(exportStyle({}))).toBe(text);
         expect(formatStyle(exportStyle(undefined))).toBe(text);
-
-        const soft = readFileSync(resolve(__dirname, "../src/presets/satelliteSoft.json"), "utf8");
-        expect(formatStyle(styleWithOverrides(SATELLITE_SOFT_STYLE, {}, { labelRulesFromStyle }))).toBe(soft);
     });
 
     test("the rules made of it are the ones of the editor", () => {
@@ -217,10 +215,10 @@ describe("style export", () => {
             opacity: SATELLITE_STYLE.lines.find((r) => r.id === "road-major").opacity
         });
 
-        const region = style.lines.find((r) => r.id === "border-region");
-        expect(region).not.toHaveProperty("dash");
-        expect(region).not.toHaveProperty("minZoom");
-        expect(region.maxZoom).toBe(12);
+        const sea = style.lines.find((r) => r.id === "border-maritime");
+        expect(sea).not.toHaveProperty("dash");
+        expect(sea.maxZoom).toBe(12);
+        expect(style.lines.find((r) => r.id === "border-country")).not.toHaveProperty("minZoom");
     });
 
     test("the shared styles and the document given stay as they are", () => {
@@ -274,5 +272,97 @@ describe("style export", () => {
         const config = await resolveConfig(FILE);
         expect(await format(text, { ...config, parser: "json" })).toBe(text);
         expect(JSON.parse(text)).toEqual(exportStyle(OVERRIDES));
+    });
+});
+
+describe("style export of the fills", () => {
+    const FILLS = {
+        "water-area": {
+            color: "rgba(16,32,48,0.9)",
+            opacity: {
+                stops: [
+                    [8, 0.6],
+                    [14, 0.3]
+                ]
+            },
+            minZoom: 3,
+            maxZoom: null
+        }
+    };
+
+    // The rules made of the exported style are the ones the editor makes of the preset
+    function expectSameFills(overrides, options) {
+        const style = exportStyle({ fills: overrides }, options);
+        const edited = applyFillOverrides(fillRulesFromStyle(SATELLITE_STYLE, options), overrides),
+            exported = fillRulesFromStyle(style, options);
+
+        expect(exported.map((r) => r.id)).toEqual(edited.map((r) => r.id));
+
+        for (let i = 0; i < edited.length; i++) {
+            for (const key of ["layer", "minZoom", "maxZoom", "color", "opacity"]) {
+                expect(rounded(exported[i][key]), `${edited[i].id} ${key}`).toEqual(rounded(edited[i][key]));
+            }
+            expect("maxZoom" in exported[i]).toBe("maxZoom" in edited[i]);
+            for (const p of [{ class: "ocean" }, { class: "river", brunnel: "tunnel" }]) {
+                expect(exported[i].filter(p, 10)).toBe(edited[i].filter(p, 10));
+            }
+        }
+
+        return style;
+    }
+
+    test("the rules made of it are the ones of the editor", () => {
+        const style = expectSameFills(FILLS);
+
+        expect(style.fills[0]).toMatchObject({
+            id: "water-area",
+            kind: "waterAreas",
+            color: "rgba(16,32,48,0.9)",
+            minZoom: 3,
+            opacityScale: "@waterAreaOpacity"
+        });
+        expect(style.fills[0]).not.toHaveProperty("maxZoom");
+
+        // The other rules, the kinds and the variables stay
+        expect(style.lines).toEqual(SATELLITE_STYLE.lines);
+        expect(style.labels).toEqual(SATELLITE_STYLE.labels);
+        expect(style.kinds).toEqual(SATELLITE_STYLE.kinds);
+        expect(style.variables).toEqual(SATELLITE_STYLE.variables);
+    });
+
+    test("the opacity of the editor is divided by the opacity scale the rules are made with", () => {
+        const style = expectSameFills(FILLS, { variables: { waterAreaOpacity: 0.5 } });
+
+        expect(style.fills[0].opacity).toEqual({
+            stops: [
+                [8, 1.2],
+                [14, 0.6]
+            ]
+        });
+
+        // An opacity scale of zero can't make the opacity of the editor: the rule has it as it is
+        const zero = exportStyle({ fills: { "water-area": { opacity: 0.5 } } }, { variables: { waterAreaOpacity: 0 } });
+        expect(zero.fills[0].opacity).toBe(0.5);
+        expect(zero.fills[0]).not.toHaveProperty("opacityScale");
+    });
+
+    test("a hidden rule isn't in it, an override of a rule it hasn't is left out", () => {
+        expect(exportStyle({ fills: { "water-area": { hidden: true } } }).fills).toEqual([]);
+        expect(exportStyle({ fills: { park: { color: "#00ff00" } } })).toEqual(SATELLITE_STYLE);
+    });
+
+    test("a document without fills stays without them", () => {
+        const { fills, ...noFills } = SATELLITE_STYLE;
+        expect(fills.length).toBe(1);
+
+        const style = styleWithOverrides(
+            noFills,
+            { fills: FILLS, lines: { "road-major": { color: "#ffcc00" } } },
+            {
+                labelRulesFromStyle
+            }
+        );
+        expect(style).not.toHaveProperty("fills");
+        expect(style.lines.find((r) => r.id === "road-major").color).toBe("#ffcc00");
     });
 });

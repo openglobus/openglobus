@@ -2,10 +2,11 @@ import { defineExtension } from "@openglobus/og";
 import type { ExtensionHost } from "@openglobus/og";
 import { MVTLayer } from "./MVTLayer";
 import { resolutionFromZoom, zoomFromResolution } from "./labels/styleZoom";
+import { satelliteFills } from "./presets/satelliteFills";
 import { OPENFREEMAP_ATTRIBUTION, OPENFREEMAP_TILEJSON, satelliteLabels } from "./presets/satelliteLabels";
 import { satelliteLines } from "./presets/satelliteLines";
-import { MVT_STYLES, SATELLITE_SOFT_STYLE, SATELLITE_STYLE } from "./presets/satelliteStyle";
-import { labelRulesFromStyle, lineRulesFromStyle } from "./presets/styleJson";
+import { SATELLITE_STYLE } from "./presets/satelliteStyle";
+import { fillRulesFromStyle, labelRulesFromStyle, lineRulesFromStyle } from "./presets/styleJson";
 import type { IMVTStyle } from "./presets/styleJson";
 
 declare const __VERSION__: string;
@@ -18,14 +19,12 @@ export interface IMVTExports {
     MVTLayer: typeof MVTLayer;
     satelliteLabels: typeof satelliteLabels;
     satelliteLines: typeof satelliteLines;
-    /** The satellite style, for the style option of the presets. */
-    SATELLITE_STYLE: IMVTStyle;
+    satelliteFills: typeof satelliteFills;
     /** The default style document, the presets are made of it. */
-    SATELLITE_SOFT_STYLE: IMVTStyle;
-    /** The styles by their name. */
-    MVT_STYLES: Record<string, IMVTStyle>;
+    SATELLITE_STYLE: IMVTStyle;
     labelRulesFromStyle: typeof labelRulesFromStyle;
     lineRulesFromStyle: typeof lineRulesFromStyle;
+    fillRulesFromStyle: typeof fillRulesFromStyle;
     OPENFREEMAP_TILEJSON: string;
     OPENFREEMAP_ATTRIBUTION: string;
     zoomFromResolution: typeof zoomFromResolution;
@@ -56,11 +55,11 @@ export default defineExtension<IMVTExports>({
             MVTLayer,
             satelliteLabels,
             satelliteLines,
+            satelliteFills,
             SATELLITE_STYLE,
-            SATELLITE_SOFT_STYLE,
-            MVT_STYLES,
             labelRulesFromStyle,
             lineRulesFromStyle,
+            fillRulesFromStyle,
             OPENFREEMAP_TILEJSON,
             OPENFREEMAP_ATTRIBUTION,
             zoomFromResolution,

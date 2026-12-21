@@ -72,7 +72,7 @@ function setStyleValue(style, key, value, styles) {
 /**
  * Returns the style document with the overrides of the style editor put into it.
  * @param {Object} style - Style document the rules of the editor are made of, it isn't changed.
- * @param {Object} [overrides] - What is changed: { lines, labels } by the rule id, see styleOverrides.js.
+ * @param {Object} [overrides] - What is changed: { fills, lines, labels } by the rule id, see styleOverrides.js.
  * @param {Object} options -
  * @param {Function} options.labelRulesFromStyle - labelRulesFromStyle of the extension: the sizes of the label
  * styles are told by what they are in the rules.
@@ -102,8 +102,46 @@ export function styleWithOverrides(style, overrides = {}, options) {
             { variables: options.variables, scale }
         )[0].label;
 
+    const fills = (overrides && overrides.fills) || {};
     const lines = (overrides && overrides.lines) || {};
     const labels = (overrides && overrides.labels) || {};
+
+    // The opacity of a fill or a line rule is multiplied, by a variable mostly: the document has the one it makes
+    const setOpacity = (rule, opacity) => {
+        const k = rule.opacityScale === undefined ? 1 : variable(rule.opacityScale);
+        if (typeof k === "number" && k !== 0) {
+            rule.opacity = roundValue(scaleZoomValue(opacity, 1 / k, 1));
+        } else {
+            delete rule.opacityScale;
+            rule.opacity = opacity;
+        }
+    };
+
+    if (doc.fills) {
+        doc.fills = doc.fills.filter((rule) => {
+            const o = fills[rule.id];
+
+            if (!o) {
+                return true;
+            }
+            if (o.hidden) {
+                return false;
+            }
+
+            if (o.color !== undefined) {
+                rule.color = o.color;
+            }
+
+            if (o.opacity !== undefined) {
+                setOpacity(rule, o.opacity);
+            }
+
+            setLimit(rule, "minZoom", o.minZoom);
+            setLimit(rule, "maxZoom", o.maxZoom);
+
+            return true;
+        });
+    }
 
     doc.lines = (doc.lines || []).filter((rule) => {
         const o = lines[rule.id];
@@ -124,14 +162,7 @@ export function styleWithOverrides(style, overrides = {}, options) {
         }
 
         if (o.opacity !== undefined) {
-            // The opacity of the rule is multiplied, a variable mostly: the document has the one it makes
-            const k = rule.opacityScale === undefined ? 1 : variable(rule.opacityScale);
-            if (typeof k === "number" && k !== 0) {
-                rule.opacity = roundValue(scaleZoomValue(o.opacity, 1 / k, 1));
-            } else {
-                delete rule.opacityScale;
-                rule.opacity = o.opacity;
-            }
+            setOpacity(rule, o.opacity);
         }
 
         // No dash is a solid line
