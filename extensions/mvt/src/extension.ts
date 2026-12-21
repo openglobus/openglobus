@@ -4,7 +4,7 @@ import { MVTLayer } from "./MVTLayer";
 import { resolutionFromZoom, zoomFromResolution } from "./labels/styleZoom";
 import { OPENFREEMAP_ATTRIBUTION, OPENFREEMAP_TILEJSON, satelliteLabels } from "./presets/satelliteLabels";
 import { satelliteLines } from "./presets/satelliteLines";
-import { SATELLITE_STYLE } from "./presets/satelliteStyle";
+import { MVT_STYLES, SATELLITE_SOFT_STYLE, SATELLITE_STYLE } from "./presets/satelliteStyle";
 import { labelRulesFromStyle, lineRulesFromStyle } from "./presets/styleJson";
 import type { IMVTStyle } from "./presets/styleJson";
 
@@ -18,8 +18,12 @@ export interface IMVTExports {
     MVTLayer: typeof MVTLayer;
     satelliteLabels: typeof satelliteLabels;
     satelliteLines: typeof satelliteLines;
-    /** The default style document, the presets are made of it. */
+    /** The satellite style, for the style option of the presets. */
     SATELLITE_STYLE: IMVTStyle;
+    /** The default style document, the presets are made of it. */
+    SATELLITE_SOFT_STYLE: IMVTStyle;
+    /** The styles by their name. */
+    MVT_STYLES: Record<string, IMVTStyle>;
     labelRulesFromStyle: typeof labelRulesFromStyle;
     lineRulesFromStyle: typeof lineRulesFromStyle;
     OPENFREEMAP_TILEJSON: string;
@@ -53,6 +57,8 @@ export default defineExtension<IMVTExports>({
             satelliteLabels,
             satelliteLines,
             SATELLITE_STYLE,
+            SATELLITE_SOFT_STYLE,
+            MVT_STYLES,
             labelRulesFromStyle,
             lineRulesFromStyle,
             OPENFREEMAP_TILEJSON,

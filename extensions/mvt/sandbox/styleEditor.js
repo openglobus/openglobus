@@ -126,12 +126,12 @@ const field = (label, ...controls) =>
  * @param {string | null} [options.storageKey="og-mvt-style"] - localStorage key the overrides are kept by, null keeps nothing.
  * @param {Function} [options.exportStyle] - Takes the overrides and returns the text of the style file with them,
  * see styleExport.js: the panel has a button that saves the file.
- * @param {string} [options.exportName="style.json"] - Name of the file that is saved.
+ * @param {string | Function} [options.exportName="style.json"] - Name of the file that is saved, or a function that returns it.
  * @returns {Object} - The editor.
  */
 export function createStyleEditor(options = {}) {
     const getZoom = options.getZoom || (() => 0);
-    const storageKey = options.storageKey === undefined ? "og-mvt-style" : options.storageKey;
+    let storageKey = options.storageKey === undefined ? "og-mvt-style" : options.storageKey;
 
     let overrides = { lines: {}, labels: {} };
 
@@ -854,7 +854,8 @@ export function createStyleEditor(options = {}) {
         }
 
         const url = URL.createObjectURL(new Blob([text], { type: "application/json" }));
-        const link = h("a", { href: url, download: options.exportName || "style.json", hidden: true });
+        const name = typeof options.exportName === "function" ? options.exportName() : options.exportName;
+        const link = h("a", { href: url, download: name || "style.json", hidden: true });
         document.body.append(link);
         link.click();
         link.remove();
@@ -1001,6 +1002,22 @@ export function createStyleEditor(options = {}) {
 
         setOverrides(data) {
             setData(data);
+            applyAll();
+        },
+
+        /**
+         * Keeps the overrides by another localStorage key, of another style: the ones kept by it are taken
+         * and the rules are set again.
+         * @param {string | null} key - localStorage key, null keeps nothing.
+         */
+        setStorageKey(key) {
+            storageKey = key;
+            overrides = { lines: {}, labels: {} };
+            // The sizes of the other style aren't the ones of this one, the rules tell them again
+            for (const id of Object.keys(variants)) {
+                delete variants[id];
+            }
+            load();
             applyAll();
         },
 

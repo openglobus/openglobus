@@ -9,7 +9,7 @@
         npm run serve            (in the repository root)
     and open http://localhost:3000/extensions/mvt/styleEditor.html
 
-    Url parameters: ?lon=&lat=&zoom= start view, ?atmosphere=0, ?terrain=0.
+    Url parameters: ?lon=&lat=&zoom= start view, ?style=satellite, ?atmosphere=0, ?terrain=0.
 -->
 <html>
     <head>
@@ -108,6 +108,10 @@
             </div>
             <div class="group">
                 <label
+                    >style
+                    <select id="style"></select>
+                </label>
+                <label
                     >language
                     <select id="language">
                         <option value="en">English</option>
@@ -150,12 +154,21 @@
                 OPENFREEMAP_TILEJSON,
                 OPENFREEMAP_ATTRIBUTION,
                 resolutionFromZoom,
-                SATELLITE_STYLE,
+                MVT_STYLES,
                 labelRulesFromStyle
             } from "./dist/index.js";
             import { createStyleEditor } from "./sandbox/styleEditor.js";
             import { formatStyle, styleWithOverrides } from "./sandbox/styleExport.js";
-            import { createFly, ensureSandboxFont, fillFontSelect, keepViewOnLink } from "./sandbox/demo.js";
+            import {
+                createFly,
+                ensureSandboxFont,
+                fillFontSelect,
+                fillStyleSelect,
+                keepViewOnLink,
+                styleFileName,
+                styleFromUrl,
+                styleStorageKey
+            } from "./sandbox/demo.js";
 
             const urlParams = new URLSearchParams(location.search);
 
@@ -178,6 +191,9 @@
             });
 
             // What the panel shows, the presets make the rules of it
+            // The style document the presets make the rules of, ?style=satellite. Every style has its own changes.
+            let styleName = styleFromUrl(MVT_STYLES);
+
             const state = {
                 continents: true,
                 countries: true,
@@ -189,7 +205,8 @@
                 streets: true,
                 houseNumbers: true,
                 dots: true,
-                language: "en"
+                language: "en",
+                style: MVT_STYLES[styleName]
             };
 
             const lineState = {
@@ -197,7 +214,8 @@
                 regionBorders: true,
                 maritimeBorders: false,
                 roads: true,
-                minorRoads: true
+                minorRoads: true,
+                style: MVT_STYLES[styleName]
             };
 
             // The rules of the presets go through the editor, it puts what is changed in it into them
@@ -206,15 +224,16 @@
                 getZoom: () => mvt.getStyleZoom(),
                 onChange: (kind) => (kind === "lines" ? applyLines() : applyLabels()),
                 closable: false,
-                // The presets are made of this file: the export is the file with the changes
+                storageKey: styleStorageKey(styleName),
+                // The presets are made of the file of the style: the export is the file with the changes
                 exportStyle: (overrides) =>
                     formatStyle(
-                        styleWithOverrides(SATELLITE_STYLE, overrides, {
+                        styleWithOverrides(MVT_STYLES[styleName], overrides, {
                             labelRulesFromStyle,
                             variables: { dots: state.dots }
                         })
                     ),
-                exportName: "satellite.json"
+                exportName: () => styleFileName(styleName)
             });
 
             const mvt = new MVTLayer("Vector tiles", {
@@ -292,7 +311,21 @@
                 globe.planet.setTerrain(e.target.checked ? terrain : emptyTerrain);
             });
 
-            keepViewOnLink(document.getElementById("demoLink"), globe, () => mvt.getStyleZoom());
+            // The changes of the style are shown, the rules are made of it
+            const styleSelect = document.getElementById("style");
+            fillStyleSelect(styleSelect, MVT_STYLES, styleName);
+            styleSelect.addEventListener("change", () => {
+                styleName = styleSelect.value;
+                state.style = lineState.style = MVT_STYLES[styleName];
+                editor.setStorageKey(styleStorageKey(styleName));
+            });
+
+            keepViewOnLink(
+                document.getElementById("demoLink"),
+                globe,
+                () => mvt.getStyleZoom(),
+                () => ({ style: styleName })
+            );
         </script>
     </body>
 </html>

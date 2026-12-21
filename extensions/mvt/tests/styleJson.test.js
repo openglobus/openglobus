@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { satelliteLabels } from "../src/presets/satelliteLabels";
 import { satelliteLines } from "../src/presets/satelliteLines";
-import { SATELLITE_STYLE } from "../src/presets/satelliteStyle";
+import { MVT_STYLES, SATELLITE_SOFT_STYLE, SATELLITE_STYLE } from "../src/presets/satelliteStyle";
 import { compileStyleFilter, getNameGetter, labelRulesFromStyle, lineRulesFromStyle } from "../src/presets/styleJson";
 
 const label = (rule, p = {}) => (typeof rule.label === "function" ? rule.label(p, 10) : rule.label);
@@ -363,8 +363,10 @@ describe("the satellite style", () => {
             streets: true,
             houseNumbers: true
         };
-        expect(satelliteLabels(all).map((r) => r.id)).toEqual(SATELLITE_STYLE.labels.map((r) => r.id));
-        expect(satelliteLines({ maritimeBorders: true }).map((r) => r.id)).toEqual(
+        expect(satelliteLabels({ ...all, style: SATELLITE_STYLE }).map((r) => r.id)).toEqual(
+            SATELLITE_STYLE.labels.map((r) => r.id)
+        );
+        expect(satelliteLines({ maritimeBorders: true, style: SATELLITE_STYLE }).map((r) => r.id)).toEqual(
             SATELLITE_STYLE.lines.map((r) => r.id)
         );
     });
@@ -382,5 +384,98 @@ describe("the satellite style", () => {
     test("the default names language is English", () => {
         expect(getNameGetter()({ name: "Rīga", name_en: "Riga" })).toBe("Riga");
         expect(getNameGetter("de")({ name: "Rīga", "name:de": "Riga (de)" })).toBe("Riga (de)");
+    });
+});
+
+describe("the soft satellite style", () => {
+    const ALL = {
+        continents: true,
+        countries: true,
+        regions: true,
+        cities: true,
+        towns: true,
+        villages: true,
+        water: true,
+        streets: true,
+        houseNumbers: true
+    };
+
+    test("is the JSON file of it", () => {
+        const file = JSON.parse(readFileSync(resolve(__dirname, "../src/presets/satelliteSoft.json"), "utf8"));
+        expect(SATELLITE_SOFT_STYLE).toEqual(file);
+        expect(file.version).toBe(1);
+        expect(file.name).toBe("satellite-soft");
+    });
+
+    test("the styles of the extension by name", () => {
+        expect(MVT_STYLES).toEqual({ "satellite-soft": SATELLITE_SOFT_STYLE, satellite: SATELLITE_STYLE });
+        expect(MVT_STYLES.satellite).toBe(SATELLITE_STYLE);
+        // The default one first
+        expect(Object.keys(MVT_STYLES)).toEqual(["satellite-soft", "satellite"]);
+    });
+
+    test("has the kinds and the variables of the satellite style: the options of the presets are its options", () => {
+        expect(SATELLITE_SOFT_STYLE.kinds).toEqual(SATELLITE_STYLE.kinds);
+        expect(Object.keys(SATELLITE_SOFT_STYLE.variables)).toEqual(Object.keys(SATELLITE_STYLE.variables));
+        expect(SATELLITE_SOFT_STYLE.styles).toEqual(SATELLITE_STYLE.styles);
+        // Colors of its own
+        expect(SATELLITE_SOFT_STYLE.variables).toMatchObject({
+            waterColor: "#5cbeff",
+            roadColor: "rgba(184,195,210,0.6)",
+            borderColor: "rgba(255,196,148,0.5)"
+        });
+
+        const text = JSON.stringify(SATELLITE_SOFT_STYLE);
+        for (const name of Object.keys(SATELLITE_SOFT_STYLE.styles)) {
+            expect(text).toContain(`"extends":"${name}"`);
+        }
+        for (const [, name] of text.matchAll(/"@(\w+)"/g)) {
+            expect(SATELLITE_SOFT_STYLE.variables).toHaveProperty(name);
+        }
+    });
+
+    test("the presets make the rules of it, with their options", () => {
+        expect(satelliteLabels({ ...ALL, style: SATELLITE_SOFT_STYLE }).map((r) => r.id)).toEqual(
+            SATELLITE_SOFT_STYLE.labels.map((r) => r.id)
+        );
+        expect(satelliteLines({ maritimeBorders: true, style: SATELLITE_SOFT_STYLE }).map((r) => r.id)).toEqual(
+            SATELLITE_SOFT_STYLE.lines.map((r) => r.id)
+        );
+
+        // No region borders, wide light country borders, see-through roads
+        const lines = satelliteLines({ style: SATELLITE_SOFT_STYLE });
+        expect(lines.map((r) => r.id)).not.toContain("border-region");
+        expect(lines.find((r) => r.id === "border-country")).toMatchObject({
+            color: "rgba(255,196,148,0.5)",
+            minZoom: 2
+        });
+        expect(lines.find((r) => r.id === "road-major").color).toBe("rgba(184,195,210,0.6)");
+
+        // Blue water names
+        const water = satelliteLabels({ style: SATELLITE_SOFT_STYLE }).find((r) => r.id === "water");
+        expect(label(water, { class: "ocean" }).color).toBe("#5cbeff");
+
+        // The options set the kinds and the variables
+        const labels = satelliteLabels({ style: SATELLITE_SOFT_STYLE, villages: false, textColor: "#ffeeaa" });
+        expect(labels.map((r) => r.id)).not.toContain("village");
+        expect(
+            label(
+                labels.find((r) => r.id === "city"),
+                { class: "city" }
+            ).color
+        ).toBe("#ffeeaa");
+        expect(satelliteLines({ style: SATELLITE_SOFT_STYLE, roads: false }).map((r) => r.id)).toEqual([
+            "border-country"
+        ]);
+    });
+
+    test("it is the default one: the presets are made of it without the style option", () => {
+        expect(satelliteLines().map((r) => r.id)).not.toContain("border-region");
+        // The rules have functions: their values
+        const values = (rules) => rules.map((r) => [r.id, r.color, r.opacity, r.width, r.dash, r.minZoom]);
+        expect(values(satelliteLines({ style: SATELLITE_SOFT_STYLE }))).toEqual(values(satelliteLines()));
+        expect(satelliteLabels().map((r) => [r.id, r.minZoom])).toEqual(
+            satelliteLabels({ style: SATELLITE_SOFT_STYLE }).map((r) => [r.id, r.minZoom])
+        );
     });
 });

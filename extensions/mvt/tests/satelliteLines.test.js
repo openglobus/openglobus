@@ -1,5 +1,9 @@
 import { evaluateZoomValue } from "../src/labels/styleValue";
-import { satelliteLines } from "../src/presets/satelliteLines";
+import { satelliteLines as presetLines } from "../src/presets/satelliteLines";
+import { SATELLITE_SOFT_STYLE, SATELLITE_STYLE } from "../src/presets/satelliteStyle";
+
+// The rules of the satellite style: the default one of the presets is the soft one, made of it
+const satelliteLines = (options = {}) => presetLines({ style: SATELLITE_STYLE, ...options });
 
 const ids = (rules) => rules.map((r) => r.id);
 const rule = (rules, id) => rules.find((r) => r.id === id);
@@ -157,5 +161,28 @@ describe("satelliteLines", () => {
             0.5 * evaluateZoomValue(rule(a, "road-major").opacity, {}, 12, 1),
             9
         );
+    });
+});
+
+describe("the default style of satelliteLines", () => {
+    test("is the soft one: wide light country borders, no region borders, see-through roads", () => {
+        const rules = presetLines();
+        expect(ids(rules)).toEqual(ids(presetLines({ style: SATELLITE_SOFT_STYLE })));
+        expect(ids(rules)).toEqual(["road-minor", "road-middle", "road-primary", "road-major", "border-country"]);
+        expect(rule(rules, "border-country")).toMatchObject({ color: "rgba(255,196,148,0.5)", minZoom: 2 });
+        expect(widthAt(rule(rules, "border-country"), 12)).toBe(8);
+        expect(rule(rules, "road-major").color).toBe("rgba(184,195,210,0.6)");
+    });
+
+    test("its colors are the ones of the options", () => {
+        const rules = presetLines({ borderColor: "#ff0000", roadColor: "#00ff00", maritimeBorders: true });
+        expect(rule(rules, "border-country").color).toBe("#ff0000");
+        expect(rules.filter((r) => r.id.startsWith("road-")).map((r) => r.color)).toEqual([
+            "#00ff00",
+            "#00ff00",
+            "#00ff00",
+            "#00ff00"
+        ]);
+        expect(rule(rules, "border-maritime").color).toBe("#7fd0ff");
     });
 });

@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { format, resolveConfig } from "prettier";
 import { applyLabelOverrides, applyLineOverrides, sizeSignature } from "../sandbox/styleOverrides";
 import { formatStyle, styleWithOverrides } from "../sandbox/styleExport";
-import { SATELLITE_STYLE } from "../src/presets/satelliteStyle";
+import { SATELLITE_SOFT_STYLE, SATELLITE_STYLE } from "../src/presets/satelliteStyle";
 import { labelRulesFromStyle, lineRulesFromStyle } from "../src/presets/styleJson";
 
 const FILE = resolve(__dirname, "../src/presets/satellite.json");
@@ -143,6 +143,9 @@ describe("style export", () => {
         const text = readFileSync(FILE, "utf8");
         expect(formatStyle(exportStyle({}))).toBe(text);
         expect(formatStyle(exportStyle(undefined))).toBe(text);
+
+        const soft = readFileSync(resolve(__dirname, "../src/presets/satelliteSoft.json"), "utf8");
+        expect(formatStyle(styleWithOverrides(SATELLITE_SOFT_STYLE, {}, { labelRulesFromStyle }))).toBe(soft);
     });
 
     test("the rules made of it are the ones of the editor", () => {

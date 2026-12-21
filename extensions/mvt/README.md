@@ -87,7 +87,7 @@ Names, `satelliteLabels`:
 | `regionRank` | `2` | Least important regions shown, 1 to 6 |
 | `dots` | `true` | Dots at cities and towns below zoom 8, under their names |
 | `scale` | `1` | Text size multiplier |
-| `textColor`, `haloColor`, `waterColor` | white, dark, light blue | Colors |
+| `textColor`, `haloColor`, `waterColor` | white, dark, blue | Colors |
 | `face` | layer font | Font face |
 
 The rules have ids (`continent`, `country`, `state`, `city`, `town`, `village`, `water`, and for the streets
@@ -101,12 +101,12 @@ Borders and roads, `satelliteLines`:
 | Option | Default | |
 |---|---|---|
 | `borders` | `true` | Country borders |
-| `regionBorders` | `true` | Borders of states and provinces, dashed |
+| `regionBorders` | `true` | Borders of states and provinces, dashed: the satellite style has them, the default one hasn't |
 | `maritimeBorders` | `false` | Country borders in the sea, dashed: the outer edge of the territorial waters and the borders between the waters of two countries |
 | `roads` | `true` | Motorways, trunk and primary roads |
 | `minorRoads` | `true` | The other roads and streets, on close zooms |
 | `scale` | `1` | Line width multiplier |
-| `borderColor`, `roadColor`, `maritimeColor` | reddish, bluish gray, light blue | Colors. The roads aren't white, so the white names over them stay readable |
+| `borderColor`, `roadColor`, `maritimeColor` | light orange, bluish gray, light blue, the first two see-through | Colors. The roads aren't white, so the white names over them stay readable |
 | `roadOpacity` | `1` | Roads opacity multiplier |
 
 The rules have ids (`road-minor`, `road-middle`, `road-primary`, `road-major`, `border-maritime`, `border-region`,
@@ -115,12 +115,30 @@ The rules have ids (`road-minor`, `road-middle`, `road-primary`, `road-major`, `
 `layer.setLabelRules(satelliteLabels(newOptions))` and `layer.setLineRules(satelliteLines(newOptions))`
 apply other options without loading the tiles again.
 
+Both presets have a `style` option too, the style document they are made of (see below): there are two of them.
+
+| Style | |
+|---|---|
+| `SATELLITE_SOFT_STYLE`, `"satellite-soft"` | The default: see-through roads, wide light country borders and no region borders, blue water names, countries, towns and villages from closer zooms |
+| `SATELLITE_STYLE`, `"satellite"` | Thin reddish borders, dashed ones for regions, roads that aren't see-through, light blue water names, villages from the zoom 9 |
+
+```js
+labels: satelliteLabels({ style: SATELLITE_STYLE, villages: false }),
+lines: satelliteLines({ style: SATELLITE_STYLE })
+```
+
+`MVT_STYLES` has them by name, the default one first. Both have the same rules, kinds and variables, so the options
+are the same, with defaults of their own for the colors. A few rules of the soft style have their colors in them:
+the halos of towns, villages and house numbers.
+
 ## Styles in JSON
 
-The presets are kept as a style document, [`src/presets/satellite.json`](src/presets/satellite.json), exported as
-`SATELLITE_STYLE`: the colors, sizes, widths, filters and priorities of all their rules are there, and the options
-of the presets set its `kinds` and `variables`. `labelRulesFromStyle(style, options)` and
-`lineRulesFromStyle(style, options)` make the rules of it, or of your own document of the same form:
+The styles of the presets are style documents, [`src/presets/satelliteSoft.json`](src/presets/satelliteSoft.json)
+(`SATELLITE_SOFT_STYLE`, made in the style editor) and [`src/presets/satellite.json`](src/presets/satellite.json)
+(`SATELLITE_STYLE`): the colors, sizes, widths, filters and priorities of all their rules are there, and the options
+of the presets set their `kinds` and `variables`.
+`labelRulesFromStyle(style, options)` and `lineRulesFromStyle(style, options)` make the rules of a style document,
+or of your own document of the same form:
 
 ```js
 const style = await (await fetch("/styles/my-style.json")).json();
@@ -289,8 +307,9 @@ The style editor is a page of its own, `styleEditor.html` next to the demo
 at the view of the demo). The color, the width and the opacity by the zoom, the dash and the zooms of every line rule
 of the presets, and the colors, the halo, the weight, the letters and the sizes by the zoom of every label rule
 are changed there and seen at once. What is changed is kept in the browser, and shown as JSON by the rule id,
-to take it to another browser. "export" saves `satellite.json`, the style document of the presets with the changes
-in it: put it in place of `src/presets/satellite.json` and build, and the presets are the ones of the editor.
+to take it to another browser. The style is chosen there, the soft one at first, every style has its own changes.
+"export" saves the style document of the style with the changes in it, `satelliteSoft.json` or `satellite.json`:
+put it in place of the one in `src/presets` and build, and the style is the one of the editor.
 A changed rule has its values in it instead of the variables, a hidden rule isn't in it, the other rules and the
 shared styles stay as they are. The demo draws the presets as they are. The scripts of the pages are in `sandbox/`,
 the package has neither the pages nor them.

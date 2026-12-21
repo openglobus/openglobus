@@ -10,8 +10,13 @@ import {
     sizeSignature
 } from "../sandbox/styleOverrides";
 import { interpolateStops as layerInterpolateStops } from "../src/labels/styleValue";
-import { satelliteLabels } from "../src/presets/satelliteLabels";
-import { satelliteLines } from "../src/presets/satelliteLines";
+import { satelliteLabels as presetLabels } from "../src/presets/satelliteLabels";
+import { satelliteLines as presetLines } from "../src/presets/satelliteLines";
+import { SATELLITE_STYLE } from "../src/presets/satelliteStyle";
+
+// The rules of the satellite style: the default one of the presets is the soft one, made of it
+const satelliteLabels = (options = {}) => presetLabels({ style: SATELLITE_STYLE, ...options });
+const satelliteLines = (options = {}) => presetLines({ style: SATELLITE_STYLE, ...options });
 
 const rule = (rules, id) => rules.find((r) => r.id === id);
 

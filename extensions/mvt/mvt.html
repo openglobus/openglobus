@@ -10,7 +10,7 @@
     styleEditor.html, next to it, is the style editor of the lines and the names.
 
     Url parameters: ?lon=&lat=&zoom= start view, ?atmosphere=0, ?deferred=0, ?terrain=0, ?light=1 (day and night),
-    ?load=1 loads the extension at runtime with globe.extensions.load instead of importing it.
+    ?style=satellite, ?load=1 loads the extension at runtime with globe.extensions.load instead of importing it.
 -->
 <html>
     <head>
@@ -109,6 +109,10 @@
             </div>
             <div class="group">
                 <label
+                    >style
+                    <select id="style"></select>
+                </label>
+                <label
                     >language
                     <select id="language">
                         <option value="en">English</option>
@@ -162,7 +166,14 @@
                 EmptyTerrain,
                 MapterhornTerrain
             } from "@openglobus/og";
-            import { createFly, ensureSandboxFont, fillFontSelect, keepViewOnLink } from "./sandbox/demo.js";
+            import {
+                createFly,
+                ensureSandboxFont,
+                fillFontSelect,
+                fillStyleSelect,
+                keepViewOnLink,
+                styleFromUrl
+            } from "./sandbox/demo.js";
 
             const urlParams = new URLSearchParams(location.search);
 
@@ -199,8 +210,12 @@
                 satelliteLines,
                 OPENFREEMAP_TILEJSON,
                 OPENFREEMAP_ATTRIBUTION,
+                MVT_STYLES,
                 resolutionFromZoom
             } = mvtExtension;
+
+            // The style document the presets make the rules of, ?style=satellite
+            let styleName = styleFromUrl(MVT_STYLES);
 
             // What the panel shows, the preset makes the label rules of it
             const state = {
@@ -212,7 +227,8 @@
                 villages: true,
                 water: true,
                 dots: true,
-                language: "en"
+                language: "en",
+                style: MVT_STYLES[styleName]
             };
 
             // Borders and roads: lines on the terrain, sharp at any zoom
@@ -221,7 +237,8 @@
                 regionBorders: true,
                 maritimeBorders: false,
                 roads: true,
-                minorRoads: true
+                minorRoads: true,
+                style: MVT_STYLES[styleName]
             };
 
             const mvt = new MVTLayer("Place names", {
@@ -326,8 +343,22 @@
                 globe.planet.setTerrain(e.target.checked ? terrain : emptyTerrain);
             });
 
-            // The editor opens at the view of the demo
-            keepViewOnLink(document.getElementById("styleEditorLink"), globe, () => mvt.getStyleZoom());
+            const styleSelect = document.getElementById("style");
+            fillStyleSelect(styleSelect, MVT_STYLES, styleName);
+            styleSelect.addEventListener("change", () => {
+                styleName = styleSelect.value;
+                state.style = lineState.style = MVT_STYLES[styleName];
+                applyRules();
+                applyLines();
+            });
+
+            // The editor opens at the view and with the style of the demo
+            keepViewOnLink(
+                document.getElementById("styleEditorLink"),
+                globe,
+                () => mvt.getStyleZoom(),
+                () => ({ style: styleName })
+            );
 
             const picked = document.getElementById("picked");
 

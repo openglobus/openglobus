@@ -1,6 +1,11 @@
 import { createStyleEditor } from "../sandbox/styleEditor";
-import { satelliteLabels } from "../src/presets/satelliteLabels";
-import { satelliteLines } from "../src/presets/satelliteLines";
+import { satelliteLabels as presetLabels } from "../src/presets/satelliteLabels";
+import { satelliteLines as presetLines } from "../src/presets/satelliteLines";
+import { SATELLITE_STYLE } from "../src/presets/satelliteStyle";
+
+// The rules of the satellite style: the default one of the presets is the soft one, made of it
+const satelliteLabels = (options = {}) => presetLabels({ style: SATELLITE_STYLE, ...options });
+const satelliteLines = (options = {}) => presetLines({ style: SATELLITE_STYLE, ...options });
 
 const KEY = "og-mvt-style-test";
 
@@ -402,5 +407,68 @@ describe("style editor export", () => {
     test("no export without a style file", () => {
         const { button, container } = createEditor();
         expect(button(container.querySelector(".mvt-se-head"), "export")).toBeUndefined();
+    });
+});
+
+describe("style editor of several styles", () => {
+    test("every storage key has its changes, the rules are set again with them", () => {
+        const { editor, onChange, lines } = createEditor();
+
+        editor.setOverrides({ lines: { "road-major": { color: "#ff0000" } } });
+        onChange.mockClear();
+
+        editor.setStorageKey("og-mvt-style-test:other");
+
+        expect(editor.getOverrides()).toEqual({});
+        expect(onChange.mock.calls.map((c) => c[0]).sort()).toEqual(["labels", "lines"]);
+        expect(lines().find((r) => r.id === "road-major").color).not.toBe("#ff0000");
+
+        editor.setOverrides({ labels: { city: { hidden: true } } });
+        expect(JSON.parse(window.localStorage.getItem("og-mvt-style-test:other"))).toEqual({
+            labels: { city: { hidden: true } }
+        });
+
+        // Back: the changes of the first one
+        editor.setStorageKey(KEY);
+        expect(editor.getOverrides()).toEqual({ lines: { "road-major": { color: "#ff0000" } } });
+        expect(lines().find((r) => r.id === "road-major").color).toBe("#ff0000");
+        expect(JSON.parse(window.localStorage.getItem("og-mvt-style-test:other"))).toEqual({
+            labels: { city: { hidden: true } }
+        });
+    });
+
+    test("the sizes of the other style aren't shown", () => {
+        const { editor, labels, open, row } = createEditor();
+
+        const city = () => labels().find((r) => r.id === "city");
+        city().label({ class: "city", capital: 2, name: "Riga" }, 9);
+        open("city");
+        vi.advanceTimersByTime(300);
+        expect(row("city").textContent).toContain("Riga");
+
+        editor.setStorageKey("og-mvt-style-test:other");
+        expect(row("city").textContent).not.toContain("Riga");
+    });
+
+    test("the name of the exported file may change", () => {
+        let name = "satellite.json";
+        const saved = [];
+        vi.stubGlobal(
+            "URL",
+            Object.assign(Object.create(URL), { createObjectURL: () => "blob:x", revokeObjectURL() {} })
+        );
+        const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function () {
+            saved.push(this.download);
+        });
+
+        const { button, container } = createEditor({ exportStyle: () => "{}", exportName: () => name });
+        const exportButton = button(container.querySelector(".mvt-se-head"), "export");
+        exportButton.click();
+        name = "satelliteSoft.json";
+        exportButton.click();
+
+        expect(saved).toEqual(["satellite.json", "satelliteSoft.json"]);
+        vi.unstubAllGlobals();
+        click.mockRestore();
     });
 });

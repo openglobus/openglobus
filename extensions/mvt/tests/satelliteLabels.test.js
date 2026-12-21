@@ -1,5 +1,9 @@
 import { evaluateZoomValue } from "../src/labels/styleValue";
-import { OPENFREEMAP_TILEJSON, satelliteLabels } from "../src/presets/satelliteLabels";
+import { OPENFREEMAP_TILEJSON, satelliteLabels as presetLabels } from "../src/presets/satelliteLabels";
+import { SATELLITE_SOFT_STYLE, SATELLITE_STYLE } from "../src/presets/satelliteStyle";
+
+// The rules of the satellite style: the default one of the presets is the soft one, made of it
+const satelliteLabels = (options = {}) => presetLabels({ style: SATELLITE_STYLE, ...options });
 
 const ids = (rules) => rules.map((r) => r.id);
 const rule = (rules, id) => rules.find((r) => r.id === id);
@@ -342,5 +346,21 @@ describe("satelliteLabels", () => {
         expect(house.maxCenterDistance(45)).toBe(0.4);
         expect(house.maxCenterDistance(57)).toBe(0);
         expect(house.maxCenterDistance(65)).toBe(-0.4);
+    });
+});
+
+describe("the default style of satelliteLabels", () => {
+    test("is the soft one: blue water names, villages on closer zooms", () => {
+        const rules = presetLabels();
+        expect(ids(rules)).toEqual(ids(presetLabels({ style: SATELLITE_SOFT_STYLE })));
+        expect(style(rule(rules, "water"), { class: "ocean" }).color).toBe("#5cbeff");
+        expect(rule(rules, "village").minZoom).toBe(11);
+        expect(rule(satelliteLabels(), "village").minZoom).toBe(9);
+    });
+
+    test("its colors are the ones of the options", () => {
+        const rules = presetLabels({ waterColor: "#123456", textColor: "#ffeeaa" });
+        expect(style(rule(rules, "water"), { class: "lake" }).color).toBe("#123456");
+        expect(style(rule(rules, "city"), { class: "city", rank: 3 }).color).toBe("#ffeeaa");
     });
 });

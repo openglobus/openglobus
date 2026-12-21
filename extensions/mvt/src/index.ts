@@ -8,7 +8,7 @@ export { OPENFREEMAP_ATTRIBUTION, OPENFREEMAP_TILEJSON, satelliteLabels } from "
 export type { ISatelliteLabelsOptions } from "./presets/satelliteLabels";
 export { satelliteLines } from "./presets/satelliteLines";
 export type { ISatelliteLinesOptions } from "./presets/satelliteLines";
-export { SATELLITE_STYLE } from "./presets/satelliteStyle";
+export { MVT_STYLES, SATELLITE_SOFT_STYLE, SATELLITE_STYLE } from "./presets/satelliteStyle";
 export { compileStyleFilter, labelRulesFromStyle, lineRulesFromStyle } from "./presets/styleJson";
 export type {
     IMVTStyle,
