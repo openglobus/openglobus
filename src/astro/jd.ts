@@ -358,7 +358,7 @@ export function addHours(jd: JulianDate, hours: number): JulianDate {
  * @returns {JulianDate} Julian date
  */
 export function addMinutes(jd: JulianDate, minutes: number): JulianDate {
-    return jd + minutes * MINUTES_PER_DAY;
+    return jd + minutes * ONE_BY_MINUTES_PER_DAY;
 }
 
 /**
@@ -398,22 +398,9 @@ export function getSeconds(jd: JulianDate): number {
  * @returns {number} Hours
  */
 export function getHours(jd: JulianDate): number {
-    let julianDayNumber = jd | 0;
-    let secondsOfDay = (jd - julianDayNumber) * SECONDS_PER_DAY;
-
-    let hour = (secondsOfDay * ONE_BY_SECONDS_PER_HOUR) | 0;
-    let remainingSeconds = secondsOfDay - hour * SECONDS_PER_HOUR;
-    let minute = (remainingSeconds * ONE_BY_SECONDS_PER_MINUTE) | 0;
-    remainingSeconds = remainingSeconds - minute * SECONDS_PER_MINUTE;
-    let second = remainingSeconds | 0;
-    let millisecond = ((remainingSeconds - second) * MILLISECONDS_PER_SECOND) | 0;
-
-    hour += 12 + minute / 60 + second / 3600 + millisecond / 1000;
-    if (hour > 23) {
-        hour -= 24;
-    }
-
-    return hour;
+    // Julian days start at noon
+    let hours = (jd - (jd | 0)) * HOURS_PER_DAY + 12.0;
+    return hours >= HOURS_PER_DAY ? hours - HOURS_PER_DAY : hours;
 }
 
 /**
