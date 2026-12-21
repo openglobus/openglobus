@@ -140,15 +140,17 @@ describe("segment arrays in the main thread", () => {
         );
         expect(s.plainTotal).toBe(meshVertices * 3 * (8 + 4 + 4 + NormalsArray.BYTES_PER_ELEMENT));
 
-        // No elevation grid vertices, the normals of the normal map are in the elevation grid, 16 bit
+        // No elevation grid vertices, the normals of the normal map are in the elevation grid,
+        // 16 bit where Float16Array is available
         expect(t.normalMapVertices).toBe(null);
-        expect(t.normalMapNormals.byteLength).toBe(257 * 257 * 3 * 2);
+        expect(t.normalMapNormals.byteLength).toBe(257 * 257 * 3 * NormalsArray.BYTES_PER_ELEMENT);
         expect(t.terrainVertices.byteLength).toBe(meshVertices * 3 * 8);
         expect(s.elevationData.byteLength).toBe(257 * 257 * 4);
 
         // It was 2.71 MB with terrain and 2.51 MB without, before the elevation grid arrays were dropped,
-        // and 1.2 MB with terrain with 32 bit normals
-        expect(mb(s.terrainTotal)).toBeLessThan(0.85);
+        // and 1.2 MB with terrain with 32 bit normals. Without Float16Array (Node 22) the normals
+        // are still 32 bit and it is 1.06 MB
+        expect(mb(s.terrainTotal)).toBeLessThan(NormalsArray.BYTES_PER_ELEMENT === 2 ? 0.85 : 1.1);
         expect(mb(s.plainTotal)).toBeLessThan(0.25);
     });
 });
