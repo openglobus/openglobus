@@ -11,9 +11,9 @@ import {
     sizeSignature
 } from "../sandbox/styleOverrides";
 import { interpolateStops as layerInterpolateStops } from "../src/labels/styleValue";
-import { satelliteFills } from "../src/presets/satelliteFills";
-import { satelliteLabels } from "../src/presets/satelliteLabels";
-import { satelliteLines } from "../src/presets/satelliteLines";
+import { presetFills } from "../src/presets/presetFills";
+import { presetLabels } from "../src/presets/presetLabels";
+import { presetLines } from "../src/presets/presetLines";
 
 const rule = (rules, id) => rules.find((r) => r.id === id);
 
@@ -122,13 +122,13 @@ describe("colors", () => {
 
 describe("applyLineOverrides", () => {
     test("without overrides the rules are the ones of the preset", () => {
-        const rules = satelliteLines();
+        const rules = presetLines();
         expect(applyLineOverrides(rules, {})).toEqual(rules);
         expect(applyLineOverrides(rules)[0]).toBe(rules[0]);
     });
 
     test("replaces the values of a rule, the others stay", () => {
-        const rules = satelliteLines();
+        const rules = presetLines();
         const width = {
             stops: [
                 [5, 2],
@@ -152,14 +152,14 @@ describe("applyLineOverrides", () => {
     });
 
     test("a hidden rule is left out, the order stays", () => {
-        const rules = satelliteLines();
+        const rules = presetLines();
         const res = applyLineOverrides(rules, { "road-middle": { hidden: true } });
 
         expect(res.map((r) => r.id)).toEqual(rules.map((r) => r.id).filter((id) => id !== "road-middle"));
     });
 
     test("sets and removes a dash and the zoom limits", () => {
-        const rules = satelliteLines({ maritimeBorders: true });
+        const rules = presetLines({ maritimeBorders: true });
 
         let res = applyLineOverrides(rules, {
             "border-country": { dash: [6, 2], minZoom: 3, maxZoom: 9 },
@@ -177,20 +177,20 @@ describe("applyLineOverrides", () => {
         expect("minZoom" in rule(res, "road-major")).toBe(false);
 
         // An override of a rule the preset doesn't have now
-        res = applyLineOverrides(satelliteLines({ roads: false }), { "road-major": { color: "#fff" } });
+        res = applyLineOverrides(presetLines({ roads: false }), { "road-major": { color: "#fff" } });
         expect(res.map((r) => r.id)).toEqual(["stream", "river", "border-region", "border-country"]);
     });
 });
 
 describe("applyFillOverrides", () => {
     test("without overrides the rules are the ones of the preset", () => {
-        const rules = satelliteFills();
+        const rules = presetFills();
         expect(applyFillOverrides(rules)).toEqual(rules);
         expect(applyFillOverrides(rules, { "road-major": { color: "#fff" } })[0]).toBe(rules[0]);
     });
 
     test("replaces the color and the opacity, sets and removes the zoom limits", () => {
-        const rules = satelliteFills();
+        const rules = presetFills();
 
         let [water] = applyFillOverrides(rules, { "water-area": { color: "#102030", opacity: 0.5, minZoom: 4 } });
         expect(water).toMatchObject({ id: "water-area", layer: "water", color: "#102030", opacity: 0.5, minZoom: 4 });
@@ -206,7 +206,7 @@ describe("applyFillOverrides", () => {
     });
 
     test("a hidden rule is left out", () => {
-        expect(applyFillOverrides(satelliteFills(), { "water-area": { hidden: true } })).toEqual([]);
+        expect(applyFillOverrides(presetFills(), { "water-area": { hidden: true } })).toEqual([]);
     });
 });
 
@@ -217,7 +217,7 @@ describe("applyLabelOverrides", () => {
     };
 
     test("without overrides the styles are as in the preset", () => {
-        const rules = satelliteLabels();
+        const rules = presetLabels();
         const res = applyLabelOverrides(rules, {});
 
         expect(res.map((r) => r.id)).toEqual(rules.map((r) => r.id));
@@ -227,7 +227,7 @@ describe("applyLabelOverrides", () => {
     });
 
     test("style values go into every style of a rule", () => {
-        const rules = satelliteLabels();
+        const rules = presetLabels();
         const res = applyLabelOverrides(rules, {
             city: { style: { color: "#ffeeaa", haloWidth: 3, italic: true } }
         });
@@ -246,7 +246,7 @@ describe("applyLabelOverrides", () => {
     });
 
     test("a style of the preset is one object for all its features, the layer keeps styles by the object", () => {
-        const res = applyLabelOverrides(satelliteLabels(), { city: { style: { color: "#ff0000" } } });
+        const res = applyLabelOverrides(presetLabels(), { city: { style: { color: "#ff0000" } } });
 
         expect(style(res, "city", { rank: 1 })).toBe(style(res, "city", { rank: 2 }));
         expect(style(res, "city", { rank: 1 })).not.toBe(style(res, "city", { rank: 4 }));
@@ -254,7 +254,7 @@ describe("applyLabelOverrides", () => {
     });
 
     test("sizes are multiplied, and set by the size of the preset", () => {
-        const rules = satelliteLabels();
+        const rules = presetLabels();
         const big = style(rules, "country", { rank: 1 }).size,
             small = style(rules, "country", { rank: 3 }).size;
 
@@ -272,7 +272,7 @@ describe("applyLabelOverrides", () => {
     });
 
     test("opacity is multiplied", () => {
-        const rules = satelliteLabels();
+        const rules = presetLabels();
         const res = applyLabelOverrides(rules, { continent: { opacityScale: 0.5 }, city: { opacityScale: 0.5 } });
 
         expect(style(res, "continent").opacity.stops).toEqual(
@@ -283,7 +283,7 @@ describe("applyLabelOverrides", () => {
     });
 
     test("a hidden rule is left out; zoom limits and the spacing of line labels are set", () => {
-        const rules = satelliteLabels();
+        const rules = presetLabels();
         const res = applyLabelOverrides(rules, {
             village: { hidden: true },
             continent: { maxZoom: null },
@@ -300,7 +300,7 @@ describe("applyLabelOverrides", () => {
     });
 
     test("tells the styles of the rules as they are seen, a plain style at once", () => {
-        const rules = satelliteLabels();
+        const rules = presetLabels();
         const seen = [];
         const res = applyLabelOverrides(rules, {}, (id, signature, base, sample) => seen.push([id, signature, sample]));
 
@@ -325,7 +325,7 @@ describe("applyLabelOverrides", () => {
 
     test("a hidden rule tells its plain style too", () => {
         const seen = [];
-        applyLabelOverrides(satelliteLabels(), { housenumber: { hidden: true } }, (id) => seen.push(id));
+        applyLabelOverrides(presetLabels(), { housenumber: { hidden: true } }, (id) => seen.push(id));
         expect(seen).toContain("housenumber");
     });
 });

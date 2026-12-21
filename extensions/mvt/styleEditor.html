@@ -148,9 +148,9 @@
             import { Globe, Bing, control, LonLat, EmptyTerrain, MapterhornTerrain } from "@openglobus/og";
             import {
                 MVTLayer,
-                satelliteLabels,
-                satelliteLines,
-                satelliteFills,
+                presetLabels,
+                presetLines,
+                presetFills,
                 OPENFREEMAP_TILEJSON,
                 OPENFREEMAP_ATTRIBUTION,
                 resolutionFromZoom,
@@ -215,10 +215,9 @@
             const allOn = (s) => Object.fromEntries(Object.entries(s).map(([k, v]) => [k, v === false ? true : v]));
 
             const rules = {
-                fills: () => editor.fills(satelliteFills(fillState), satelliteFills(allOn(fillState))),
-                lines: () => editor.lines(satelliteLines(lineState), satelliteLines(allOn(lineState))),
-                labels: () =>
-                    editor.labels(satelliteLabels(state), satelliteLabels({ ...allOn(state), dots: state.dots }))
+                fills: () => editor.fills(presetFills(fillState), presetFills(allOn(fillState))),
+                lines: () => editor.lines(presetLines(lineState), presetLines(allOn(lineState))),
+                labels: () => editor.labels(presetLabels(state), presetLabels({ ...allOn(state), dots: state.dots }))
             };
 
             const apply = {

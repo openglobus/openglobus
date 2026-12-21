@@ -18,12 +18,12 @@ import {
  * (see styleExport.js).
  *
  * const editor = createStyleEditor({ container, getZoom, onChange: (kind) => ... });
- * layer.setFillRules(editor.fills(satelliteFills()));
- * layer.setLineRules(editor.lines(satelliteLines()));
- * layer.setLabelRules(editor.labels(satelliteLabels()));
+ * layer.setFillRules(editor.fills(presetFills()));
+ * layer.setLineRules(editor.lines(presetLines()));
+ * layer.setLabelRules(editor.labels(presetLabels()));
  *
  * With all the rules of a preset given too, the rules of the kinds that are off are listed and changed as well:
- * layer.setLineRules(editor.lines(satelliteLines({ maritimeBorders: false }), satelliteLines({ maritimeBorders: true })));
+ * layer.setLineRules(editor.lines(presetLines({ maritimeBorders: false }), presetLines({ maritimeBorders: true })));
  */
 
 const CSS = `

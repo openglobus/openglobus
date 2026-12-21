@@ -209,7 +209,7 @@ export function decodeMVTFeatures(data: ArrayBuffer, request: IMVTDecodeRequest)
     const ll: IMVTLonLat = { lon: 0, lat: 0 };
 
     for (let l = 0; l < lineLayers.length; l++) {
-        const layer = vt.layers[lineLayers[l]];
+        const layer = vt.layers.get(lineLayers[l]);
         const decoded = layer && decodeGeometryLayer(layer, true);
         if (decoded) {
             res.lineLayers.push(decoded);
@@ -217,7 +217,7 @@ export function decodeMVTFeatures(data: ArrayBuffer, request: IMVTDecodeRequest)
     }
 
     for (let l = 0; l < fillLayers.length; l++) {
-        const layer = vt.layers[fillLayers[l]];
+        const layer = vt.layers.get(fillLayers[l]);
         const decoded = layer && decodeGeometryLayer(layer, false);
         if (decoded) {
             res.fillLayers.push(decoded);
@@ -225,7 +225,7 @@ export function decodeMVTFeatures(data: ArrayBuffer, request: IMVTDecodeRequest)
     }
 
     for (let l = 0; l < pathLayers.length; l++) {
-        const layer = vt.layers[pathLayers[l]];
+        const layer = vt.layers.get(pathLayers[l]);
         const decoded = layer && decodePathLayer(layer, getFirstIndexes(layer._values));
         if (decoded) {
             res.pathLayers.push(decoded);
@@ -233,7 +233,7 @@ export function decodeMVTFeatures(data: ArrayBuffer, request: IMVTDecodeRequest)
     }
 
     for (let l = 0; l < request.pointLayers.length; l++) {
-        const layer = vt.layers[request.pointLayers[l]];
+        const layer = vt.layers.get(request.pointLayers[l]);
 
         if (!layer) {
             continue;

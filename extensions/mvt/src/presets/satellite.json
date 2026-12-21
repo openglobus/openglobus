@@ -923,6 +923,49 @@
     ],
     "lines": [
         {
+            "id": "stream",
+            "kind": ["rivers", "streams"],
+            "layer": "waterway",
+            "minZoom": 12,
+            "filter": {
+                "class": "stream",
+                "brunnel": {
+                    "not": "tunnel"
+                }
+            },
+            "color": "@riverColor",
+            "opacity": 0.65,
+            "width": {
+                "stops": [
+                    [12, 0.75],
+                    [14, 1.25],
+                    [16, 2]
+                ]
+            }
+        },
+        {
+            "id": "river",
+            "kind": "rivers",
+            "layer": "waterway",
+            "minZoom": 5,
+            "filter": {
+                "class": ["river", "canal"],
+                "brunnel": {
+                    "not": "tunnel"
+                }
+            },
+            "color": "@riverColor",
+            "opacity": 0.8,
+            "width": {
+                "stops": [
+                    [5, 0.75],
+                    [9, 1.25],
+                    [12, 2],
+                    [16, 4]
+                ]
+            }
+        },
+        {
             "id": "road-minor",
             "kind": ["roads", "minorRoads"],
             "layer": "transportation",
@@ -1053,6 +1096,28 @@
             "dash": [4, 3]
         },
         {
+            "id": "border-region",
+            "kind": "regionBorders",
+            "layer": "boundary",
+            "minZoom": 3,
+            "filter": {
+                "admin_level": 4,
+                "maritime": {
+                    "truthy": false
+                }
+            },
+            "color": "@regionBorderColor",
+            "opacity": 0.9,
+            "width": {
+                "stops": [
+                    [3, 0.75],
+                    [7, 1.25],
+                    [12, 2]
+                ]
+            },
+            "dash": [5, 3]
+        },
+        {
             "id": "border-country",
             "kind": "borders",
             "layer": "boundary",
@@ -1075,5 +1140,25 @@
             "minZoom": 2
         }
     ],
-    "fills": []
+    "fills": [
+        {
+            "id": "water-area",
+            "kind": "waterAreas",
+            "layer": "water",
+            "maxZoom": 16,
+            "filter": {
+                "brunnel": {
+                    "not": "tunnel"
+                }
+            },
+            "color": "@waterAreaColor",
+            "opacity": {
+                "stops": [
+                    [10, 0.8],
+                    [16, 0]
+                ]
+            },
+            "opacityScale": "@waterAreaOpacity"
+        }
+    ]
 }

@@ -1,14 +1,14 @@
 import { evaluateZoomValue } from "../src/labels/styleValue";
-import { satelliteLines } from "../src/presets/satelliteLines";
+import { presetLines } from "../src/presets/presetLines";
 
 const ids = (rules) => rules.map((r) => r.id);
 const rule = (rules, id) => rules.find((r) => r.id === id);
 const widthAt = (r, zoom) => evaluateZoomValue(r.width, {}, zoom, 1);
 const rules = (all, prefix) => all.filter((r) => r.id.startsWith(prefix));
 
-describe("satelliteLines", () => {
+describe("presetLines", () => {
     test("draws streams and rivers under roads and roads under borders, minor roads first", () => {
-        expect(ids(satelliteLines())).toEqual([
+        expect(ids(presetLines())).toEqual([
             "stream",
             "river",
             "road-minor",
@@ -23,30 +23,30 @@ describe("satelliteLines", () => {
     test("leaves out what is off", () => {
         const noBorders = { borders: false, regionBorders: false };
 
-        expect(ids(satelliteLines({ roads: false }))).toEqual(["stream", "river", "border-region", "border-country"]);
-        expect(ids(satelliteLines({ minorRoads: false, rivers: false, regionBorders: false }))).toEqual([
+        expect(ids(presetLines({ roads: false }))).toEqual(["stream", "river", "border-region", "border-country"]);
+        expect(ids(presetLines({ minorRoads: false, rivers: false, regionBorders: false }))).toEqual([
             "road-primary",
             "road-major",
             "border-country"
         ]);
         // Region borders are drawn without the country borders too
-        expect(ids(satelliteLines({ roads: false, rivers: false, borders: false }))).toEqual(["border-region"]);
-        expect(ids(satelliteLines({ ...noBorders, roads: false }))).toEqual(["stream", "river"]);
-        expect(ids(satelliteLines({ ...noBorders, roads: false, streams: false }))).toEqual(["river"]);
+        expect(ids(presetLines({ roads: false, rivers: false, borders: false }))).toEqual(["border-region"]);
+        expect(ids(presetLines({ ...noBorders, roads: false }))).toEqual(["stream", "river"]);
+        expect(ids(presetLines({ ...noBorders, roads: false, streams: false }))).toEqual(["river"]);
         // Streams are drawn when the rivers are, as the minor roads with the roads
-        expect(ids(satelliteLines({ ...noBorders, roads: false, rivers: false, streams: true }))).toEqual([]);
-        expect(ids(satelliteLines({ ...noBorders, roads: false, rivers: false }))).toEqual([]);
+        expect(ids(presetLines({ ...noBorders, roads: false, rivers: false, streams: true }))).toEqual([]);
+        expect(ids(presetLines({ ...noBorders, roads: false, rivers: false }))).toEqual([]);
     });
 
     test("rules read the OpenMapTiles layers", () => {
-        const rules = satelliteLines();
+        const rules = presetLines();
         expect(rules.filter((r) => r.layer === "transportation").length).toBe(4);
         expect(rules.filter((r) => r.layer === "boundary").length).toBe(2);
         expect(rules.filter((r) => r.layer === "waterway").length).toBe(2);
     });
 
     test("rivers and canals are thin blue lines from the zoom 5, without the ones under the ground", () => {
-        const river = rule(satelliteLines(), "river");
+        const river = rule(presetLines(), "river");
 
         expect(river.filter({ class: "river" }, 6)).toBe(true);
         expect(river.filter({ class: "canal", brunnel: "bridge" }, 12)).toBe(true);
@@ -60,18 +60,18 @@ describe("satelliteLines", () => {
         expect([5, 9, 12, 16].map((z) => widthAt(river, z))).toEqual([0.75, 1.25, 2, 4]);
 
         // Thinner than the main roads over it
-        const rules = satelliteLines();
+        const rules = presetLines();
         for (const z of [8, 12, 16]) {
             expect(widthAt(river, z)).toBeLessThan(widthAt(rule(rules, "road-major"), z));
         }
 
-        const other = rule(satelliteLines({ riverColor: "#123456", scale: 2 }), "river");
+        const other = rule(presetLines({ riverColor: "#123456", scale: 2 }), "river");
         expect(other.color).toBe("#123456");
         expect(widthAt(other, 12)).toBe(4);
     });
 
     test("streams come on close zooms, thinner and fainter than the rivers, in their color", () => {
-        const rules = satelliteLines();
+        const rules = presetLines();
         const stream = rule(rules, "stream"),
             river = rule(rules, "river");
 
@@ -92,11 +92,11 @@ describe("satelliteLines", () => {
             expect(widthAt(stream, z)).toBeLessThan(widthAt(river, z));
         }
 
-        expect(rule(satelliteLines({ riverColor: "#123456" }), "stream").color).toBe("#123456");
+        expect(rule(presetLines({ riverColor: "#123456" }), "stream").color).toBe("#123456");
     });
 
     test("roads are taken by class, without the ones in tunnels", () => {
-        const rules = satelliteLines();
+        const rules = presetLines();
         const takes = (id, p) => rule(rules, id).filter(p, 10);
 
         expect(takes("road-major", { class: "motorway" })).toBe(true);
@@ -114,9 +114,9 @@ describe("satelliteLines", () => {
     });
 
     test("borders in the sea are drawn when they are asked for, dashed, under the borders on land", () => {
-        expect(ids(satelliteLines()).includes("border-maritime")).toBe(false);
+        expect(ids(presetLines()).includes("border-maritime")).toBe(false);
 
-        const rules = satelliteLines({ maritimeBorders: true });
+        const rules = presetLines({ maritimeBorders: true });
         expect(ids(rules)).toEqual([
             "stream",
             "river",
@@ -146,7 +146,7 @@ describe("satelliteLines", () => {
 
         expect(
             ids(
-                satelliteLines({
+                presetLines({
                     maritimeBorders: true,
                     borders: false,
                     regionBorders: false,
@@ -158,7 +158,7 @@ describe("satelliteLines", () => {
     });
 
     test("borders are taken by the administrative level, without the ones in the sea", () => {
-        const rules = satelliteLines();
+        const rules = presetLines();
         const country = rule(rules, "border-country").filter,
             region = rule(rules, "border-region").filter;
 
@@ -178,7 +178,7 @@ describe("satelliteLines", () => {
     });
 
     test("region borders are thin, dashed and light, with a color of their own", () => {
-        const rules = satelliteLines();
+        const rules = presetLines();
         const region = rule(rules, "border-region");
 
         expect(region).toMatchObject({ layer: "boundary", color: "#ffc494", opacity: 0.9, minZoom: 3, dash: [5, 3] });
@@ -187,17 +187,17 @@ describe("satelliteLines", () => {
             expect(widthAt(region, z)).toBeLessThan(widthAt(rule(rules, "border-country"), z));
         }
 
-        const other = satelliteLines({ regionBorderColor: "#123456", borderColor: "#00ff00", scale: 2 });
+        const other = presetLines({ regionBorderColor: "#123456", borderColor: "#00ff00", scale: 2 });
         expect(rule(other, "border-region").color).toBe("#123456");
         expect(rule(other, "border-country").color).toBe("#00ff00");
         expect(widthAt(rule(other, "border-region"), 7)).toBe(2.5);
         // The country borders color isn't the one of the regions
-        expect(rule(satelliteLines({ borderColor: "#00ff00" }), "border-region").color).toBe("#ffc494");
+        expect(rule(presetLines({ borderColor: "#00ff00" }), "border-region").color).toBe("#ffc494");
     });
 
     test("borders in the sea have a color of their own and follow the scale", () => {
-        const a = satelliteLines({ maritimeBorders: true }),
-            b = satelliteLines({ maritimeBorders: true, scale: 2, borderColor: "#00ff00", maritimeColor: "#123456" });
+        const a = presetLines({ maritimeBorders: true }),
+            b = presetLines({ maritimeBorders: true, scale: 2, borderColor: "#00ff00", maritimeColor: "#123456" });
 
         expect(rule(a, "border-maritime").color).not.toBe(rule(a, "border-country").color);
         expect(rule(b, "border-maritime").color).toBe("#123456");
@@ -205,7 +205,7 @@ describe("satelliteLines", () => {
     });
 
     test("country borders are solid, wide and light, roads see-through", () => {
-        const rules = satelliteLines();
+        const rules = presetLines();
         const country = rule(rules, "border-country");
         expect(country).toMatchObject({ color: "rgba(255,196,148,0.5)", minZoom: 2 });
         expect(country.dash).toBeUndefined();
@@ -214,7 +214,7 @@ describe("satelliteLines", () => {
     });
 
     test("lines get wider with the zoom, more important roads are wider", () => {
-        const rules = satelliteLines({ maritimeBorders: true });
+        const rules = presetLines({ maritimeBorders: true });
 
         for (const r of rules) {
             let prev = 0;
@@ -235,7 +235,7 @@ describe("satelliteLines", () => {
     });
 
     test("less important roads come in later", () => {
-        const rules = satelliteLines();
+        const rules = presetLines();
         expect(rule(rules, "road-major").minZoom).toBeLessThan(rule(rules, "road-primary").minZoom);
         expect(rule(rules, "road-primary").minZoom).toBeLessThan(rule(rules, "road-middle").minZoom);
         expect(rule(rules, "road-middle").minZoom).toBeLessThan(rule(rules, "road-minor").minZoom);
@@ -243,8 +243,8 @@ describe("satelliteLines", () => {
     });
 
     test("scale, colors and the roads opacity are applied", () => {
-        const a = satelliteLines(),
-            b = satelliteLines({ scale: 2, roadColor: "#ffee00", borderColor: "#00ff00", roadOpacity: 0.5 });
+        const a = presetLines(),
+            b = presetLines({ scale: 2, roadColor: "#ffee00", borderColor: "#00ff00", roadOpacity: 0.5 });
 
         expect(widthAt(rule(b, "road-major"), 12)).toBeCloseTo(2 * widthAt(rule(a, "road-major"), 12), 9);
         expect(widthAt(rule(b, "border-country"), 6)).toBeCloseTo(2 * widthAt(rule(a, "border-country"), 6), 9);
@@ -256,5 +256,20 @@ describe("satelliteLines", () => {
             0.5 * evaluateZoomValue(rule(a, "road-major").opacity, {}, 12, 1),
             9
         );
+    });
+});
+
+describe("presetLines of another style", () => {
+    const style = {
+        version: 1,
+        variables: { roadColor: "#111111" },
+        kinds: { roads: true },
+        lines: [{ id: "road", kind: "roads", layer: "transportation", color: "@roadColor", width: 2 }]
+    };
+
+    test("the rules are of the style, the options set its kinds and variables", () => {
+        expect(presetLines({ style }).map((r) => [r.id, r.color, r.width])).toEqual([["road", "#111111", 2]]);
+        expect(presetLines({ style, roadColor: "#222222", scale: 2 })[0]).toMatchObject({ color: "#222222", width: 4 });
+        expect(presetLines({ style, roads: false })).toEqual([]);
     });
 });

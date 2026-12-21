@@ -26,22 +26,23 @@ export type MVTProperties = Record<string, MVTValue>;
  */
 export class VectorTile {
     /**
-     * Tile layers by name.
+     * Tile layers by name. A map and not an object: the names come from the tile, and a name as "__proto__"
+     * or "constructor" would be a property every object has.
      * @public
-     * @type {Record<string, VectorTileLayer>}
+     * @type {Map<string, VectorTileLayer>}
      */
-    public layers: Record<string, VectorTileLayer>;
+    public layers: Map<string, VectorTileLayer>;
 
     constructor(data: ArrayBuffer | Uint8Array) {
-        this.layers = new PbfReader(data).readFields(readTile, {});
+        this.layers = new PbfReader(data).readFields(readTile, new Map<string, VectorTileLayer>());
     }
 }
 
-function readTile(tag: number, layers: Record<string, VectorTileLayer>, pbf: PbfReader) {
+function readTile(tag: number, layers: Map<string, VectorTileLayer>, pbf: PbfReader) {
     if (tag === 3) {
         const layer = new VectorTileLayer(pbf, pbf.readVarint() + pbf.pos);
         if (layer.length) {
-            layers[layer.name] = layer;
+            layers.set(layer.name, layer);
         }
     }
 }

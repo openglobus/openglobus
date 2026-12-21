@@ -74,6 +74,21 @@ describe("ensureFont", () => {
         expect(info.atlas).toBe(renderer.fontAtlas.atlasesArr[0]);
     });
 
+    test("the directory may end with slashes, a long run of slashes is read at once", async () => {
+        const fetchFn = okFetch();
+
+        await ensureFont(createRenderer(), { face: "A", fontsSrc: "https://cdn.example/fonts///", fetch: fetchFn });
+        expect(fetchFn.mock.calls[0][0]).toBe("https://cdn.example/fonts/A.json");
+
+        // Slashes that don't end the url stay, as many of them as there are
+        const many = "/".repeat(200000) + "x";
+        await ensureFont(createRenderer(), { face: "B", fontsSrc: many, fetch: fetchFn });
+        expect(fetchFn.mock.calls[2][0]).toBe(`${many}/B.json`);
+
+        await ensureFont(createRenderer(), { face: "C", fontsSrc: many + "/".repeat(200000), fetch: fetchFn });
+        expect(fetchFn.mock.calls[4][0]).toBe(`${many}/C.json`);
+    });
+
     test("loads a face once for a renderer", async () => {
         const renderer = createRenderer();
         const fetchFn = okFetch();

@@ -2,10 +2,11 @@ import { defineExtension } from "@openglobus/og";
 import type { ExtensionHost } from "@openglobus/og";
 import { MVTLayer } from "./MVTLayer";
 import { resolutionFromZoom, zoomFromResolution } from "./labels/styleZoom";
-import { satelliteFills } from "./presets/satelliteFills";
-import { OPENFREEMAP_ATTRIBUTION, OPENFREEMAP_TILEJSON, satelliteLabels } from "./presets/satelliteLabels";
-import { satelliteLines } from "./presets/satelliteLines";
-import { SATELLITE_STYLE } from "./presets/satelliteStyle";
+import { OPENFREEMAP_ATTRIBUTION, OPENFREEMAP_TILEJSON } from "./presets/openFreeMap";
+import { presetFills } from "./presets/presetFills";
+import { presetLabels } from "./presets/presetLabels";
+import { presetLines } from "./presets/presetLines";
+import { SATELLITE_STYLE } from "./presets/styles";
 import { fillRulesFromStyle, labelRulesFromStyle, lineRulesFromStyle } from "./presets/styleJson";
 import type { IMVTStyle } from "./presets/styleJson";
 
@@ -17,10 +18,10 @@ declare const __OG_RANGE__: string;
  */
 export interface IMVTExports {
     MVTLayer: typeof MVTLayer;
-    satelliteLabels: typeof satelliteLabels;
-    satelliteLines: typeof satelliteLines;
-    satelliteFills: typeof satelliteFills;
-    /** The default style document, the presets are made of it. */
+    presetLabels: typeof presetLabels;
+    presetLines: typeof presetLines;
+    presetFills: typeof presetFills;
+    /** The satellite style document, the default one of the presets. */
     SATELLITE_STYLE: IMVTStyle;
     labelRulesFromStyle: typeof labelRulesFromStyle;
     lineRulesFromStyle: typeof lineRulesFromStyle;
@@ -40,7 +41,7 @@ export const EXTENSION_ID = "openglobus.mvt";
  * const { exports } = await globe.extensions.load("https://example.com/ext-mvt/index.js");
  * globe.planet.addLayer(new exports.MVTLayer("Places", {
  *     tileJson: exports.OPENFREEMAP_TILEJSON,
- *     labels: exports.satelliteLabels()
+ *     labels: exports.presetLabels()
  * }));
  */
 export default defineExtension<IMVTExports>({
@@ -53,9 +54,9 @@ export default defineExtension<IMVTExports>({
     activate(): IMVTExports {
         return {
             MVTLayer,
-            satelliteLabels,
-            satelliteLines,
-            satelliteFills,
+            presetLabels,
+            presetLines,
+            presetFills,
             SATELLITE_STYLE,
             labelRulesFromStyle,
             lineRulesFromStyle,

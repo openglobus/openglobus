@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { format, resolveConfig } from "prettier";
 import { applyFillOverrides, applyLabelOverrides, applyLineOverrides, sizeSignature } from "../sandbox/styleOverrides";
 import { formatStyle, styleWithOverrides } from "../sandbox/styleExport";
-import { SATELLITE_STYLE } from "../src/presets/satelliteStyle";
+import { SATELLITE_STYLE } from "../src/presets/styles";
 import { fillRulesFromStyle, labelRulesFromStyle, lineRulesFromStyle } from "../src/presets/styleJson";
 
 const FILE = resolve(__dirname, "../src/presets/satellite.json");

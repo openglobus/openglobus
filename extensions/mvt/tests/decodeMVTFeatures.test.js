@@ -31,6 +31,23 @@ const data = encodeTile([
 describe("decodeMVTFeatures", () => {
     const request = { z: 10, x: 582, y: 312, pointLayers: ["place", "water_name", "missing"] };
 
+    test("a requested layer named as a property of objects is a missing layer", () => {
+        const names = ["constructor", "__proto__", "toString", "hasOwnProperty"];
+        const res = decodeMVTFeatures(data, {
+            z: 10,
+            x: 582,
+            y: 312,
+            pointLayers: names,
+            lineLayers: names,
+            fillLayers: names,
+            pathLayers: names
+        });
+        expect(res.pointLayers).toEqual([]);
+        expect(res.lineLayers).toEqual([]);
+        expect(res.fillLayers).toEqual([]);
+        expect(res.pathLayers).toEqual([]);
+    });
+
     test("reads in-tile point features of the requested layers only", () => {
         const res = decodeMVTFeatures(data, request);
         expect(res.pointLayers.map((l) => l.name)).toEqual(["place", "water_name"]);

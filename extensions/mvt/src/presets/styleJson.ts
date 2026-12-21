@@ -170,7 +170,7 @@ export type MVTNameLanguage =
  * @property {Object} [variables] - Values of the variables, the style has the defaults. An undefined value
  * is the default.
  * @property {number} [scale=1] - Multiplies the sizes of the labels, or the widths of the lines.
- * @property {string | Function} [language="en"] - Language of the "$name" texts, see satelliteLabels.
+ * @property {string | Function} [language="en"] - Language of the "$name" texts, see presetLabels.
  * @property {string} [face] - Font face of all the label styles.
  */
 export interface IMVTStyleOptions {

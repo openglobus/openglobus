@@ -102,15 +102,15 @@ describe("VectorTile", () => {
 
     test("reads layers, skipping empty ones", () => {
         const vt = new VectorTile(data);
-        expect(Object.keys(vt.layers).sort()).toEqual(["place", "water"]);
-        expect(vt.layers.place.length).toBe(5);
-        expect(vt.layers.place.version).toBe(2);
-        expect(vt.layers.place.extent).toBe(4096);
-        expect(vt.layers.water.extent).toBe(4096);
+        expect([...vt.layers.keys()].sort()).toEqual(["place", "water"]);
+        expect(vt.layers.get("place").length).toBe(5);
+        expect(vt.layers.get("place").version).toBe(2);
+        expect(vt.layers.get("place").extent).toBe(4096);
+        expect(vt.layers.get("water").extent).toBe(4096);
     });
 
     test("reads feature properties of every value type", () => {
-        const f = new VectorTile(data).layers.place.feature(0);
+        const f = new VectorTile(data).layers.get("place").feature(0);
         expect(f.id).toBe(1);
         expect(f.type).toBe(MVT_POINT);
         expect(f.properties).toEqual({
@@ -126,7 +126,7 @@ describe("VectorTile", () => {
     });
 
     test("decodes point, line, polygon and multipoint geometry", () => {
-        const layer = new VectorTile(data).layers.place;
+        const layer = new VectorTile(data).layers.get("place");
         expect(layer.feature(0).loadGeometry()).toEqual([[100, 200]]);
         expect(layer.feature(1).loadGeometry()).toEqual([[10, 10, 15, 10, 15, 15]]);
         expect(layer.feature(2).type).toBe(MVT_POLYGON);
@@ -139,7 +139,7 @@ describe("VectorTile", () => {
     });
 
     test("features can be read in any order", () => {
-        const layer = new VectorTile(data).layers.place;
+        const layer = new VectorTile(data).layers.get("place");
         const f3 = layer.feature(3);
         const f0 = layer.feature(0);
         expect(f3.loadGeometry()).toEqual([
@@ -152,7 +152,27 @@ describe("VectorTile", () => {
     });
 
     test("reads an empty buffer as a tile without layers", () => {
-        expect(new VectorTile(new ArrayBuffer(0)).layers).toEqual({});
+        expect(new VectorTile(new ArrayBuffer(0)).layers.size).toBe(0);
+    });
+
+    test("a layer may have any name, the ones of the properties of objects too", () => {
+        const names = ["__proto__", "constructor", "toString", "hasOwnProperty"];
+        const vt = new VectorTile(
+            encodeTile(
+                names.map((name) => ({
+                    name,
+                    features: [{ type: MVT_POINT, properties: { name }, geometry: [9, 0, 0] }]
+                }))
+            )
+        );
+
+        expect([...vt.layers.keys()]).toEqual(names);
+        for (const name of names) {
+            expect(vt.layers.get(name).feature(0).properties.name).toBe(name);
+        }
+        // Nothing of the tile got into the objects
+        expect(Object.getPrototypeOf(vt.layers)).toBe(Map.prototype);
+        expect({}.constructor).toBe(Object);
     });
 });
 

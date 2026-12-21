@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { satelliteFills } from "../src/presets/satelliteFills";
-import { satelliteLabels } from "../src/presets/satelliteLabels";
-import { satelliteLines } from "../src/presets/satelliteLines";
-import { SATELLITE_STYLE } from "../src/presets/satelliteStyle";
+import { presetFills } from "../src/presets/presetFills";
+import { presetLabels } from "../src/presets/presetLabels";
+import { presetLines } from "../src/presets/presetLines";
+import { SATELLITE_STYLE } from "../src/presets/styles";
 import {
     compileStyleFilter,
     fillRulesFromStyle,
@@ -444,11 +444,9 @@ describe("the satellite style", () => {
             streets: true,
             houseNumbers: true
         };
-        expect(satelliteLabels(all).map((r) => r.id)).toEqual(SATELLITE_STYLE.labels.map((r) => r.id));
-        expect(satelliteLines({ maritimeBorders: true }).map((r) => r.id)).toEqual(
-            SATELLITE_STYLE.lines.map((r) => r.id)
-        );
-        expect(satelliteFills().map((r) => r.id)).toEqual(SATELLITE_STYLE.fills.map((r) => r.id));
+        expect(presetLabels(all).map((r) => r.id)).toEqual(SATELLITE_STYLE.labels.map((r) => r.id));
+        expect(presetLines({ maritimeBorders: true }).map((r) => r.id)).toEqual(SATELLITE_STYLE.lines.map((r) => r.id));
+        expect(presetFills().map((r) => r.id)).toEqual(SATELLITE_STYLE.fills.map((r) => r.id));
     });
 
     test("every kind it has is the kind of a rule", () => {

@@ -95,8 +95,18 @@ function isUsable(fontAtlas: FontAtlas, atlas: FontTextureAtlas | undefined): at
     return !w || (atlas.width === w && atlas.height === h);
 }
 
+// The directory without the slashes at its end. Not a regular expression: /\/+$/ takes a time growing
+// with the square of the length on a string of many slashes that doesn't end with one.
+function trimTrailingSlashes(src: string): string {
+    let end = src.length;
+    while (end > 0 && src.charCodeAt(end - 1) === 47) {
+        end--;
+    }
+    return src.slice(0, end);
+}
+
 async function loadAtlas(fontAtlas: FontAtlas, face: string, src: string, fetchFn: typeof fetch) {
-    const base = src.replace(/\/+$/, "");
+    const base = trimTrailingSlashes(src);
 
     const [jsonResponse, imageResponse] = await Promise.all([
         fetchFn(`${base}/${face}.json`),

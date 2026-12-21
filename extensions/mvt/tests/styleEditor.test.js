@@ -1,7 +1,7 @@
 import { createStyleEditor } from "../sandbox/styleEditor";
-import { satelliteFills } from "../src/presets/satelliteFills";
-import { satelliteLabels } from "../src/presets/satelliteLabels";
-import { satelliteLines } from "../src/presets/satelliteLines";
+import { presetFills } from "../src/presets/presetFills";
+import { presetLabels } from "../src/presets/presetLabels";
+import { presetLines } from "../src/presets/presetLines";
 
 const KEY = "og-mvt-style-test";
 
@@ -16,8 +16,8 @@ function createEditor(options = {}) {
     const onChange = vi.fn();
     const editor = createStyleEditor({ container, getZoom: () => 9, onChange, storageKey: KEY, ...options });
 
-    const lines = () => editor.lines(satelliteLines());
-    const labels = () => editor.labels(satelliteLabels());
+    const lines = () => editor.lines(presetLines());
+    const labels = () => editor.labels(presetLabels());
 
     lines();
     labels();
@@ -53,9 +53,9 @@ describe("style editor", () => {
     test("lists the rules of the presets, lines first", () => {
         const { names, container, editor } = createEditor();
 
-        const count = satelliteLines().length;
-        expect(names().slice(0, count)).toEqual(satelliteLines().map((r) => r.id));
-        expect(names().slice(count)).toEqual(satelliteLabels().map((r) => r.id));
+        const count = presetLines().length;
+        expect(names().slice(0, count)).toEqual(presetLines().map((r) => r.id));
+        expect(names().slice(count)).toEqual(presetLabels().map((r) => r.id));
         expect([...container.querySelectorAll(".mvt-se-section")].map((e) => e.textContent)).toEqual([
             "Lines",
             "Labels"
@@ -69,7 +69,7 @@ describe("style editor", () => {
 
     test("a rule that isn't changed is the one of the preset", () => {
         const { lines, editor } = createEditor();
-        const rules = satelliteLines();
+        const rules = presetLines();
 
         expect(editor.lines(rules)).toEqual(rules);
         expect(lines().map((r) => r.id)).toEqual(rules.map((r) => r.id));
@@ -132,7 +132,7 @@ describe("style editor", () => {
         const { open, row, input, editor } = createEditor();
         // The field has the color without its opacity
         const color = "#b8c3d2";
-        expect(satelliteLines().find((r) => r.id === "road-major").color).toBe("rgba(184,195,210,0.6)");
+        expect(presetLines().find((r) => r.id === "road-major").color).toBe("rgba(184,195,210,0.6)");
 
         open("road-major");
         input(row("road-major").querySelector("input[type=color]"), "#ff3300");
@@ -152,8 +152,7 @@ describe("style editor", () => {
         expect(rule("border-country").dash).toEqual([8, 3]);
 
         // The borders in the sea are dashed
-        const sea = () =>
-            editor.lines(satelliteLines({ maritimeBorders: true })).find((r) => r.id === "border-maritime");
+        const sea = () => editor.lines(presetLines({ maritimeBorders: true })).find((r) => r.id === "border-maritime");
         expect(sea().dash).toBeDefined();
         open("border-maritime");
         field("border-maritime", "dash").querySelector("input[type=checkbox]").click();
@@ -216,7 +215,7 @@ describe("style editor", () => {
             });
         }
 
-        const preset = satelliteLabels()
+        const preset = presetLabels()
             .find((r) => r.id === "city")
             .label({ rank: 1 }, 9);
         expect(style(1).size.stops[0][1]).toBe(preset.size.stops[0][1] * 2);
@@ -268,7 +267,7 @@ describe("style editor", () => {
 
         button(container.querySelector(".mvt-se-head"), "reset").click();
         expect(editor.getOverrides()).toEqual({});
-        expect(lines().map((r) => [r.id, r.color])).toEqual(satelliteLines().map((r) => [r.id, r.color]));
+        expect(lines().map((r) => [r.id, r.color])).toEqual(presetLines().map((r) => [r.id, r.color]));
     });
 
     test("what is changed is kept, and is there when the editor is made again", () => {
@@ -321,7 +320,7 @@ describe("style editor", () => {
     test("the list follows the rules the presets give", () => {
         const { names, editor } = createEditor();
 
-        editor.lines(satelliteLines({ roads: false, maritimeBorders: true }));
+        editor.lines(presetLines({ roads: false, maritimeBorders: true }));
         expect(names().slice(0, 6)).toEqual([
             "stream",
             "river",
@@ -331,7 +330,7 @@ describe("style editor", () => {
             "continent"
         ]);
 
-        editor.labels(satelliteLabels({ streets: false, houseNumbers: false }));
+        editor.labels(presetLabels({ streets: false, houseNumbers: false }));
         expect(names()).not.toContain("street-major");
         expect(names()).toContain("city");
     });
@@ -425,7 +424,7 @@ describe("style editor of the fills", () => {
     // An editor the page takes the fill rules of too
     function createWithFills(options) {
         const e = createEditor(options);
-        const fills = () => e.editor.fills(satelliteFills());
+        const fills = () => e.editor.fills(presetFills());
         fills();
         return { ...e, fills };
     }
@@ -439,11 +438,7 @@ describe("style editor of the fills", () => {
         const { names, container } = createWithFills();
 
         expect(sections(container)).toEqual(["Fills", "Lines", "Labels"]);
-        expect(names()).toEqual([
-            "water-area",
-            ...satelliteLines().map((r) => r.id),
-            ...satelliteLabels().map((r) => r.id)
-        ]);
+        expect(names()).toEqual(["water-area", ...presetLines().map((r) => r.id), ...presetLabels().map((r) => r.id)]);
 
         // No section without the rules
         const plain = createEditor();
@@ -493,7 +488,7 @@ describe("style editor of the fills", () => {
 
         row("water-area").querySelector(".mvt-se-rule-reset").click();
         expect(editor.getOverrides()).toEqual({});
-        expect(values(fills())).toEqual(values(satelliteFills()));
+        expect(values(fills())).toEqual(values(presetFills()));
     });
 
     test("the changes of the fills are kept and taken as JSON with the other ones", () => {
@@ -515,7 +510,7 @@ describe("style editor of the fills", () => {
         expect(second.lines().some((r) => r.id === "road-major")).toBe(false);
 
         second.button(second.container.querySelector(".mvt-se-head"), "reset").click();
-        expect(values(second.fills())).toEqual(values(satelliteFills()));
+        expect(values(second.fills())).toEqual(values(presetFills()));
         expect(window.localStorage.getItem(KEY)).toBe(null);
     });
 
@@ -530,12 +525,12 @@ describe("style editor of the fills", () => {
 });
 
 describe("style editor of the rules that are turned off", () => {
-    const allLines = () => satelliteLines({ maritimeBorders: true });
+    const allLines = () => presetLines({ maritimeBorders: true });
 
     test("they are listed in their place, dimmed, when all the rules are given", () => {
         const { editor, names, row } = createEditor();
 
-        const drawn = editor.lines(satelliteLines(), allLines());
+        const drawn = editor.lines(presetLines(), allLines());
 
         expect(drawn.map((r) => r.id)).not.toContain("border-maritime");
         expect(names().slice(0, allLines().length)).toEqual(allLines().map((r) => r.id));
@@ -543,13 +538,13 @@ describe("style editor of the rules that are turned off", () => {
         expect(row("border-country").classList.contains("mvt-se-off")).toBe(false);
 
         // Only the rules given are listed without all of them
-        editor.lines(satelliteLines());
+        editor.lines(presetLines());
         expect(names()).not.toContain("border-maritime");
     });
 
     test("a rule that is off is changed, and drawn with the change when it is turned on", () => {
         const { editor, open, row, input, onChange } = createEditor();
-        editor.lines(satelliteLines(), allLines());
+        editor.lines(presetLines(), allLines());
 
         open("border-maritime");
         input(row("border-maritime").querySelector("input[type=color]"), "#ff3366");
@@ -568,7 +563,7 @@ describe("style editor of the rules that are turned off", () => {
         expect(before.querySelector(".mvt-se-rule-body").hidden).toBe(false);
 
         // Off again: dimmed, the change is kept
-        editor.lines(satelliteLines(), allLines());
+        editor.lines(presetLines(), allLines());
         expect(before.classList.contains("mvt-se-off")).toBe(true);
         expect(editor.getOverrides().lines["border-maritime"]).toEqual({ color: "#ff3366" });
     });
@@ -576,7 +571,7 @@ describe("style editor of the rules that are turned off", () => {
     test("label rules of the kinds that are off too", () => {
         const { editor, names, row } = createEditor();
 
-        const drawn = editor.labels(satelliteLabels({ villages: false }), satelliteLabels());
+        const drawn = editor.labels(presetLabels({ villages: false }), presetLabels());
 
         expect(drawn.map((r) => r.id)).not.toContain("village");
         expect(names()).toContain("village");

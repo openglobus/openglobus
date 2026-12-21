@@ -198,9 +198,9 @@
 
             const {
                 MVTLayer,
-                satelliteLabels,
-                satelliteLines,
-                satelliteFills,
+                presetLabels,
+                presetLines,
+                presetFills,
                 OPENFREEMAP_TILEJSON,
                 OPENFREEMAP_ATTRIBUTION,
                 resolutionFromZoom
@@ -238,9 +238,9 @@
             const mvt = new MVTLayer("Place names", {
                 tileJson: OPENFREEMAP_TILEJSON,
                 attribution: OPENFREEMAP_ATTRIBUTION,
-                labels: satelliteLabels(state),
-                lines: satelliteLines(lineState),
-                fills: satelliteFills(fillState),
+                labels: presetLabels(state),
+                lines: presetLines(lineState),
+                fills: presetFills(fillState),
                 // The fonts of the extension, Arial and Google Sans, are next to its module, dist/fonts.
                 // An extension loaded at runtime doesn't know where it is from
                 fontsSrc: "./dist/fonts",
@@ -270,12 +270,12 @@
 
             // The labels of the loaded tiles are made again, nothing is loaded
             function applyRules() {
-                mvt.setLabelRules(satelliteLabels(state));
+                mvt.setLabelRules(presetLabels(state));
             }
 
             // The lines are made again of the loaded tiles
             function applyLines() {
-                mvt.setLineRules(satelliteLines(lineState));
+                mvt.setLineRules(presetLines(lineState));
             }
 
             document.querySelectorAll("[data-kind]").forEach((input) => {
@@ -287,7 +287,7 @@
 
             // The polygons are drawn again of the loaded tiles
             function applyFills() {
-                mvt.setFillRules(satelliteFills(fillState));
+                mvt.setFillRules(presetFills(fillState));
             }
 
             document.querySelectorAll("[data-line]").forEach((input) => {

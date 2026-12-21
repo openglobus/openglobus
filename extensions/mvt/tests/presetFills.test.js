@@ -1,11 +1,11 @@
 import { evaluateZoomValue } from "../src/labels/styleValue";
-import { satelliteFills } from "../src/presets/satelliteFills";
+import { presetFills } from "../src/presets/presetFills";
 
 const opacityAt = (r, zoom) => evaluateZoomValue(r.opacity, {}, zoom, 1);
 
-describe("satelliteFills", () => {
+describe("presetFills", () => {
     test("draws the water of the OpenMapTiles water layer", () => {
-        const rules = satelliteFills();
+        const rules = presetFills();
 
         expect(rules.map((r) => r.id)).toEqual(["water-area"]);
         expect(rules[0].layer).toBe("water");
@@ -18,7 +18,7 @@ describe("satelliteFills", () => {
     });
 
     test("the water is evened on far zooms and is seen itself on close ones, as in the Mapbox satellite style", () => {
-        const [water] = satelliteFills();
+        const [water] = presetFills();
 
         // hsl(200, 35%, 28%)
         expect(water.color).toBe("#2e5060");
@@ -32,15 +32,42 @@ describe("satelliteFills", () => {
     });
 
     test("the options turn the water off and set its color and opacity", () => {
-        expect(satelliteFills({ waterAreas: false })).toEqual([]);
-        expect(satelliteFills({ waterAreas: true }).length).toBe(1);
+        expect(presetFills({ waterAreas: false })).toEqual([]);
+        expect(presetFills({ waterAreas: true }).length).toBe(1);
 
-        const [water] = satelliteFills({ waterAreaColor: "#102030", waterAreaOpacity: 0.5 });
+        const [water] = presetFills({ waterAreaColor: "#102030", waterAreaOpacity: 0.5 });
         expect(water.color).toBe("#102030");
         expect(opacityAt(water, 8)).toBe(0.4);
         expect(opacityAt(water, 13)).toBeCloseTo(0.2, 9);
 
         // An option that isn't set is the default
-        expect(satelliteFills({ waterAreaColor: undefined })[0].color).toBe("#2e5060");
+        expect(presetFills({ waterAreaColor: undefined })[0].color).toBe("#2e5060");
+    });
+});
+
+describe("presetFills of another style", () => {
+    const style = {
+        version: 1,
+        variables: { waterAreaColor: "#111111", waterAreaOpacity: 1 },
+        kinds: { waterAreas: true },
+        fills: [
+            {
+                id: "water",
+                kind: "waterAreas",
+                layer: "water",
+                color: "@waterAreaColor",
+                opacity: 0.5,
+                opacityScale: "@waterAreaOpacity"
+            }
+        ]
+    };
+
+    test("the rules are of the style, the options set its kinds and variables", () => {
+        expect(presetFills({ style })).toEqual([{ id: "water", layer: "water", color: "#111111", opacity: 0.5 }]);
+        expect(presetFills({ style, waterAreaColor: "#222222", waterAreaOpacity: 0.5 })[0]).toMatchObject({
+            color: "#222222",
+            opacity: 0.25
+        });
+        expect(presetFills({ style, waterAreas: false })).toEqual([]);
     });
 });

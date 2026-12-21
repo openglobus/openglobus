@@ -38,9 +38,9 @@ Tiles are decoded and meshed in a worker.
 import { Globe, Bing } from "@openglobus/og";
 import {
     MVTLayer,
-    satelliteLabels,
-    satelliteLines,
-    satelliteFills,
+    presetLabels,
+    presetLines,
+    presetFills,
     OPENFREEMAP_TILEJSON,
     OPENFREEMAP_ATTRIBUTION
 } from "@openglobus/ext-mvt";
@@ -51,9 +51,9 @@ globe.planet.addLayer(
     new MVTLayer("Place names", {
         tileJson: OPENFREEMAP_TILEJSON,
         attribution: OPENFREEMAP_ATTRIBUTION,
-        labels: satelliteLabels({ language: "en" }),
-        lines: satelliteLines(),
-        fills: satelliteFills(),
+        labels: presetLabels({ language: "en" }),
+        lines: presetLines(),
+        fills: presetFills(),
         // Where the fonts directory of the package is served from
         fontsSrc: "/assets/ext-mvt/fonts"
     })
@@ -61,7 +61,7 @@ globe.planet.addLayer(
 ```
 
 The font atlases are in `dist/fonts` of the package: Arial (`ARIAL_FONT`, the default) and Google Sans
-(`GOOGLE_SANS_FONT`, `font: GOOGLE_SANS_FONT` takes it, `satelliteLabels({ face: GOOGLE_SANS_FONT })` for the names
+(`GOOGLE_SANS_FONT`, `font: GOOGLE_SANS_FONT` takes it, `presetLabels({ face: GOOGLE_SANS_FONT })` for the names
 of the preset only). Serve that directory and give its url as `fontsSrc`. Without it the layer looks for `fonts`
 next to the module it is imported from, and when the font can't be loaded it uses `arial` of the engine, which has
 few accented Latin letters: the others are drawn as their base letters, "Rīga" as "Riga".
@@ -74,17 +74,24 @@ import * as og from "@openglobus/og";
 const { exports } = await globe.extensions.load("https://example.com/ext-mvt/index.js", { og });
 const layer = new exports.MVTLayer("Place names", {
     tileJson: exports.OPENFREEMAP_TILEJSON,
-    labels: exports.satelliteLabels(),
+    labels: exports.presetLabels(),
     fontsSrc: "https://example.com/ext-mvt/fonts"
 });
 ```
 
 ## The presets
 
-`satelliteLabels(options)`, `satelliteLines(options)` and `satelliteFills(options)` return rules for tiles of the
+`presetLabels(options)`, `presetLines(options)` and `presetFills(options)` return rules for tiles of the
 [OpenMapTiles schema](https://openmaptiles.org/schema/), e.g. the free tiles of [OpenFreeMap](https://openfreemap.org).
+They make the rules of a style document (see [Styles in JSON](#styles-in-json)): the satellite style, `SATELLITE_STYLE`,
+unless the `style` option gives another one. The options set the kinds and the variables of the style; the defaults
+below are the ones of the satellite style.
 
-Names, `satelliteLabels`:
+```js
+labels: presetLabels({ style: myStyle, villages: false })
+```
+
+Names, `presetLabels`:
 
 | Option | Default | |
 |---|---|---|
@@ -104,7 +111,7 @@ The rules have ids (`continent`, `country`, `state`, `city`, `town`, `village`, 
 from the zoom 10, main roads from 12, streets from 13, the rest from 15. House numbers come at 17, a few of them,
 each with space around.
 
-Borders, roads and rivers, `satelliteLines`:
+Borders, roads and rivers, `presetLines`:
 
 | Option | Default | |
 |---|---|---|
@@ -122,10 +129,10 @@ Borders, roads and rivers, `satelliteLines`:
 
 The rules have ids (`stream`, `river`, `road-minor`, `road-middle`, `road-primary`, `road-major`,
 `border-maritime`, `border-region`, `border-country`), they are in the drawing order: streams and rivers under roads,
-roads under borders, borders in the sea and of regions under the country borders on land. A river is a line along its whole way: a narrow one is its line only, a wide one has it
-in the middle of its water, which `satelliteFills` draws.
+roads under borders, borders in the sea and of regions under the country borders on land. A river is a line along
+its whole way: a narrow one is its line only, a wide one has it in the middle of its water, which `presetFills` draws.
 
-Water, `satelliteFills`:
+Water, `presetFills`:
 
 | Option | Default | |
 |---|---|---|
@@ -137,16 +144,16 @@ The rule has the id `water-area`. The imagery of the water has waves, sun glints
 the color evens it at the opacity 0.8 up to the zoom 10 and is gone at the zoom 16, as in the Mapbox satellite
 style. A layer without `fills` has no textures of its own.
 
-`layer.setLabelRules(satelliteLabels(newOptions))`, `layer.setLineRules(satelliteLines(newOptions))` and
-`layer.setFillRules(satelliteFills(newOptions))` apply other options without loading the tiles again.
+`layer.setLabelRules(presetLabels(newOptions))`, `layer.setLineRules(presetLines(newOptions))` and
+`layer.setFillRules(presetFills(newOptions))` apply other options without loading the tiles again.
 
 ## Styles in JSON
 
-The presets are kept as a style document, [`src/presets/satellite.json`](src/presets/satellite.json), exported as
-`SATELLITE_STYLE`: the colors, sizes, widths, filters and priorities of all their rules are there, and the options
-of the presets set its `kinds` and `variables`. `labelRulesFromStyle(style, options)`,
-`lineRulesFromStyle(style, options)` and `fillRulesFromStyle(style, options)` make the rules of it, or of your own
-document of the same form:
+The styles of the presets are style documents. The satellite one, the default, is
+[`src/presets/satellite.json`](src/presets/satellite.json), exported as `SATELLITE_STYLE`: the colors, sizes, widths,
+filters and priorities of all its rules are there, and the options of the presets set its `kinds` and `variables`.
+`labelRulesFromStyle(style, options)`, `lineRulesFromStyle(style, options)` and `fillRulesFromStyle(style, options)`
+make the rules of it, or of your own document of the same form:
 
 ```js
 const style = await (await fetch("/styles/my-style.json")).json();
@@ -318,8 +325,9 @@ of the presets, the color, the opacity and the zooms of the water, and the color
 and the sizes by the zoom of every label rule are changed there and seen at once. The list has all the rules of the
 presets, also the ones turned off on the page, as the sea borders at first: they are dimmed, marked "off", and are
 changed as the others, the change is seen when they are turned on. What is changed is kept in the browser, and shown
-as JSON by the rule id, to take it to another browser. "export" saves `satellite.json`, the style document of the presets with the changes
-in it: put it in place of `src/presets/satellite.json` and build, and the presets are the ones of the editor.
+as JSON by the rule id, to take it to another browser. "export" saves `satellite.json`, the style document
+of the presets with the changes in it: put it in place of `src/presets/satellite.json` and build, and the presets
+are the ones of the editor.
 A changed rule has its values in it instead of the variables, a hidden rule isn't in it, the other rules and the
 shared styles stay as they are. The demo draws the presets as they are. The scripts of the pages are in `sandbox/`,
 the package has neither the pages nor them.

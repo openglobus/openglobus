@@ -4,13 +4,14 @@ export type { IMVTExports } from "./extension";
 export { MVTLayer } from "./MVTLayer";
 export type { IMVTLayerParams, IMVTLayerStats } from "./MVTLayer";
 
-export { OPENFREEMAP_ATTRIBUTION, OPENFREEMAP_TILEJSON, satelliteLabels } from "./presets/satelliteLabels";
-export type { ISatelliteLabelsOptions } from "./presets/satelliteLabels";
-export { satelliteFills } from "./presets/satelliteFills";
-export type { ISatelliteFillsOptions } from "./presets/satelliteFills";
-export { satelliteLines } from "./presets/satelliteLines";
-export type { ISatelliteLinesOptions } from "./presets/satelliteLines";
-export { SATELLITE_STYLE } from "./presets/satelliteStyle";
+export { OPENFREEMAP_ATTRIBUTION, OPENFREEMAP_TILEJSON } from "./presets/openFreeMap";
+export { presetLabels } from "./presets/presetLabels";
+export type { IPresetLabelsOptions } from "./presets/presetLabels";
+export { presetLines } from "./presets/presetLines";
+export type { IPresetLinesOptions } from "./presets/presetLines";
+export { presetFills } from "./presets/presetFills";
+export type { IPresetFillsOptions } from "./presets/presetFills";
+export { SATELLITE_STYLE } from "./presets/styles";
 export { compileStyleFilter, fillRulesFromStyle, labelRulesFromStyle, lineRulesFromStyle } from "./presets/styleJson";
 export type {
     IMVTStyle,
