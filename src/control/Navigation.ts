@@ -405,7 +405,7 @@ export class Navigation extends Control {
             }
             if (!this.disableTilt) {
                 let d_v_v = this.vel_v * this.dt;
-                cam.rotateVertical(d_v_v, this._targetRotationPoint, 0.1);
+                cam.rotateVertical(d_v_v, this._targetRotationPoint);
             }
 
             // Ortho: keep `focusDistance = |altitude|` invariant during tilt.
@@ -856,9 +856,13 @@ export class Navigation extends Control {
 
             let d_v = this.vel.scaleTo(this.dt);
 
-            // if camera eye position under the dome of the grabbed sphere
-            if (this._grabbedSphere.radius > eye.length()) {
-                velDir *= -1;
+            if (!cam.isOrthographic && this._grabbedSphere.radius > eye.length()) {
+                let dist = a.distance(eye);
+                let step = Math.sign(this.vel.dot(dir)) * Math.min(d_v.length(), dist * 0.5);
+                cam.eye = eye.addA(dir.scaleTo(step));
+                cam.update();
+                this.events.dispatch(this.events.zoom, this);
+                return;
             }
 
             //let d_s = d_v.projToVec(cam.getForward().scale(velDir));
