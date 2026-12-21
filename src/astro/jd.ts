@@ -274,11 +274,9 @@ export function TAItoUTC(tai: JulianDate): JulianDate | undefined {
  */
 export function UTCtoDate(utc: JulianDate): Date {
     let julianDayNumber = utc | 0;
-    let secondsOfDay = (utc - julianDayNumber) * SECONDS_PER_DAY;
-
-    if (secondsOfDay >= SECONDS_PER_12_HOURS) {
-        julianDayNumber++;
-    }
+    // Julian days start at noon. Rounded to whole milliseconds, so that floating point
+    // error doesn't turn 10:00:30 into 10:00:29.999
+    let milliseconds = Math.round((utc - julianDayNumber) * MILLISECONDS_PER_DAY);
 
     let L = (julianDayNumber + 68569) | 0;
     let N = ((4 * L) / 146097) | 0;
@@ -291,19 +289,8 @@ export function UTCtoDate(utc: JulianDate): Date {
     let month = (J + 2 - 12 * L) | 0;
     let year = (100 * (N - 49) + I + L) | 0;
 
-    let hour = (secondsOfDay * ONE_BY_SECONDS_PER_HOUR) | 0;
-    let remainingSeconds = secondsOfDay - hour * SECONDS_PER_HOUR;
-    let minute = (remainingSeconds * ONE_BY_SECONDS_PER_MINUTE) | 0;
-    remainingSeconds = remainingSeconds - minute * SECONDS_PER_MINUTE;
-    let second = remainingSeconds | 0;
-    let millisecond = ((remainingSeconds - second) * MILLISECONDS_PER_SECOND) | 0;
-
-    hour += 12;
-    if (hour > 23) {
-        hour -= 24;
-    }
-
-    return new Date(Date.UTC(year, month - 1, day, hour, minute, second, millisecond));
+    // Date.UTC carries the hours past midnight over to the next day
+    return new Date(Date.UTC(year, month - 1, day, 12, 0, 0, milliseconds));
 }
 
 /**
