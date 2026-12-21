@@ -3,7 +3,7 @@ import { Input } from "../../ui/Input";
 import { View } from "../../ui/View";
 import type { PlanetCascadeShadowMap } from "./PlanetCascadeShadowMap";
 
-const FOOTPRINT_CASCADE_COUNTS = [1, 2, 3, 4, 5, 6];
+const TERRAIN_CASCADE_COUNTS = [1, 2, 3, 4, 5, 6];
 const NEAR_CASCADE_COUNTS = [0, 1, 2, 3, 4];
 const SIZES = [512, 1024, 2048, 4096];
 const DEPTH_TILE_COUNTS = [8, 16, 24, 32, 48];
@@ -52,10 +52,10 @@ export class PlanetCascadeShadowMapView extends View<PlanetCascadeShadowMap> {
         this._addCheckbox("Wireframe", false, (v) => this._setWireframe(v));
         this._addCheckbox("View-aligned maps", fit.viewAlignedLightUp, (v) => (fit.viewAlignedLightUp = v));
         this._addSelect(
-            "Max footprint cascades",
-            FOOTPRINT_CASCADE_COUNTS,
-            control.maxFootprintCascades,
-            (v) => (control.maxFootprintCascades = v)
+            "Max terrain cascades",
+            TERRAIN_CASCADE_COUNTS,
+            control.maxTerrainCascades,
+            (v) => (control.maxTerrainCascades = v)
         );
         this._addSelect(
             "Near cascades",

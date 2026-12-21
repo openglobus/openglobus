@@ -54,11 +54,11 @@ test("edits the settings of the shadow control of the renderer", () => {
     change(minTexels, "0.9");
     expect(shadows.fit.minTexelsPerPixel).toBe(0.9);
 
-    const cascades = field(container, "Max footprint cascades");
+    const cascades = field(container, "Max terrain cascades");
     expect([...cascades.options].map((option) => option.value)).toEqual(["1", "2", "3", "4", "5", "6"]);
     expect(cascades.value).toBe("4");
     change(cascades, "2");
-    expect(shadows.maxFootprintCascades).toBe(2);
+    expect(shadows.maxTerrainCascades).toBe(2);
 
     const near = field(container, "Near cascades");
     expect([...near.options].map((option) => option.value)).toEqual(["0", "1", "2", "3", "4"]);

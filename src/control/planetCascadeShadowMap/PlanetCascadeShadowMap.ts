@@ -16,15 +16,20 @@
 import type { Vector } from "../../layer/Vector";
 import { MAX_SHADOW_MAPS } from "../../renderer/shadows/ShadowManager";
 import { ShadowMap } from "../../renderer/shadows/ShadowMap";
+import { clamp } from "../../math";
 import { Control, type IControlParams } from "../Control";
 import { ShadowCascadeDebug } from "./ShadowCascadeDebug";
 import { ShadowCascadeFit, type IShadowCascadeFitParams } from "./ShadowCascadeFit";
 
-const DEFAULT_FOOTPRINT_CASCADE_COUNT = 4;
+const DEFAULT_TERRAIN_CASCADE_COUNT = 4;
+const DEFAULT_NEAR_CASCADE_COUNT = 2;
 const DEFAULT_SIZE = 2048;
 
+const TERRAIN_NORMAL_BIAS = 0.45;
+
 export interface IPlanetCascadeShadowMapParams extends IControlParams, IShadowCascadeFitParams {
-    footprintCascadeCount?: number;
+    terrainCascadeCount?: number;
+    nearCascadeCount?: number;
     size?: number;
     excludeLayers?: Vector[];
     debug?: boolean;
@@ -39,8 +44,10 @@ export interface IPlanetCascadeShadowMapParams extends IControlParams, IShadowCa
  * globus.planet.addControl(new control.PlanetCascadeShadowMap());
  *
  * @param {IPlanetCascadeShadowMapParams} [params] - Control parameters:
- * @param {number} [params.footprintCascadeCount=4] - How many shadow maps may be used, maxFootprintCascades
+ * @param {number} [params.terrainCascadeCount=4] - How many terrain shadow maps may be used, maxTerrainCascades
  * changes it later.
+ * @param {number} [params.nearCascadeCount=2] - How many shadow maps are added for near distance objects (see.nearDistance).
+ * @param {number} [params.nearDistance=50] - Distance from the camera, in meters, covered by the near shadow maps.
  * @param {number} [params.size=2048] - Side of a shadow map, in texels. All the shadow maps of the renderer have to be
  * of one size.
  * @param {Array.<Vector>} [params.excludeLayers] - Vector layers that cast no shadow.
@@ -53,7 +60,8 @@ export class PlanetCascadeShadowMap extends Control {
 
     protected _size: number;
     protected _excludeLayers: Vector[];
-    protected _maxFootprintCascades: number;
+    protected _maxTerrainCascades: number;
+    protected _nearCascadeCount: number;
     protected _showFrustums: boolean;
     protected _debug: ShadowCascadeDebug | null;
 
@@ -69,7 +77,8 @@ export class PlanetCascadeShadowMap extends Control {
 
         this._size = params.size ?? DEFAULT_SIZE;
         this._excludeLayers = params.excludeLayers || [];
-        this._maxFootprintCascades = params.footprintCascadeCount ?? DEFAULT_FOOTPRINT_CASCADE_COUNT;
+        this._maxTerrainCascades = params.terrainCascadeCount ?? DEFAULT_TERRAIN_CASCADE_COUNT;
+        this._nearCascadeCount = params.nearCascadeCount ?? DEFAULT_NEAR_CASCADE_COUNT;
         this._showFrustums = params.showFrustums ?? false;
         this._debug = params.debug ? new ShadowCascadeDebug(this.fit) : null;
     }
@@ -90,18 +99,43 @@ export class PlanetCascadeShadowMap extends Control {
         }
     }
 
-    /** How many shadow maps may be used, 6 at most. */
-    public get maxFootprintCascades(): number {
-        return this._maxFootprintCascades;
+    /**
+     * How many terrain shadow maps may be used.
+     * @public
+     */
+    public get maxTerrainCascades(): number {
+        return this._maxTerrainCascades;
     }
 
-    public set maxFootprintCascades(count: number) {
-        this._maxFootprintCascades = Math.min(Math.max(count, 0), MAX_SHADOW_MAPS);
+    public set maxTerrainCascades(count: number) {
+        this._maxTerrainCascades = clamp(count, 0, MAX_SHADOW_MAPS);
+        this._updateShadowMaps();
+    }
 
-        if (this.isActive()) {
-            this._createShadowMaps();
-            this.renderer!.requestRedraw();
-        }
+    /**
+     * How many shadow maps are for what is nearer than nearDistance.
+     * @public
+     */
+    public get nearCascadeCount(): number {
+        return this._nearCascadeCount;
+    }
+
+    public set nearCascadeCount(count: number) {
+        this._nearCascadeCount = clamp(count, 0, MAX_SHADOW_MAPS);
+        this._updateShadowMaps();
+    }
+
+    /**
+     * Distance from the camera, in meters, covered by the near shadow maps.
+     * @public
+     */
+    public get nearDistance(): number {
+        return this.fit.nearDistance;
+    }
+
+    public set nearDistance(distance: number) {
+        this.fit.nearDistance = distance;
+        this.renderer?.requestRedraw();
     }
 
     public get debug(): boolean {
@@ -149,8 +183,19 @@ export class PlanetCascadeShadowMap extends Control {
         this.renderer!.requestRedraw();
     }
 
+    protected _getShadowMapCount(): number {
+        return Math.min(this._nearCascadeCount + this._maxTerrainCascades, MAX_SHADOW_MAPS);
+    }
+
+    protected _updateShadowMaps() {
+        if (this.isActive()) {
+            this._createShadowMaps();
+            this.renderer!.requestRedraw();
+        }
+    }
+
     protected _createShadowMaps() {
-        for (let i = this.shadowMaps.length; i < this._maxFootprintCascades; i++) {
+        for (let i = this.shadowMaps.length; i < this._getShadowMapCount(); i++) {
             let shadowMap = new ShadowMap({
                 depthCamera: {
                     enableSegmentSkirts: true,
@@ -196,10 +241,15 @@ export class PlanetCascadeShadowMap extends Control {
 
     protected _fitShadowMaps() {
         let planet = this.planet!;
+        let count = this._getShadowMapCount();
 
-        this.fit.fit(this.shadowMaps.slice(0, this._maxFootprintCascades), planet.camera, planet.sunPos);
+        this.fit.fit(this.shadowMaps.slice(0, count), planet.camera, planet.sunPos, this._nearCascadeCount);
 
-        for (let i = this._maxFootprintCascades; i < this.shadowMaps.length; i++) {
+        for (let i = 0; i < count; i++) {
+            this.shadowMaps[i].depthCamera.normalBias = i < this._nearCascadeCount ? 0.0 : TERRAIN_NORMAL_BIAS;
+        }
+
+        for (let i = count; i < this.shadowMaps.length; i++) {
             this.shadowMaps[i].enabled = false;
             this.shadowMaps[i].depthCamera.enabled = false;
         }

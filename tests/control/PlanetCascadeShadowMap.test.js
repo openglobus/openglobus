@@ -26,7 +26,7 @@ function addControl(planet, params) {
 
 test("adds its shadow maps to the renderer and takes them away when it is turned off", () => {
     const { planet, renderer, added } = createPlanet();
-    const control = addControl(planet, { footprintCascadeCount: 3, size: 16 });
+    const control = addControl(planet, { terrainCascadeCount: 1, nearCascadeCount: 2, size: 16 });
 
     expect(control.isActive()).toBe(true);
     expect(added).toEqual(control.shadowMaps);
@@ -69,24 +69,42 @@ test("setSize resizes the shadow maps, and the ones made later", () => {
 
 test("the shadow maps over the default are made once they are asked for", () => {
     const { planet, added } = createPlanet();
-    const control = addControl(planet, { size: 16 });
+    const control = addControl(planet, { size: 16, nearCascadeCount: 0 });
 
-    expect(control.maxFootprintCascades).toBe(4);
+    expect(control.maxTerrainCascades).toBe(4);
     expect(added.length).toBe(4);
 
-    control.maxFootprintCascades = 6;
+    control.maxTerrainCascades = 6;
     expect(added.length).toBe(6);
     expect(added).toEqual(control.shadowMaps);
 
-    control.maxFootprintCascades = 2;
-    control.maxFootprintCascades = 9;
-    expect(control.maxFootprintCascades).toBe(6);
-    expect(added.length).toBe(6);
+    control.maxTerrainCascades = 2;
+    control.maxTerrainCascades = 9;
+    expect(control.maxTerrainCascades).toBe(8);
+    expect(added.length).toBe(8);
 
     control.deactivate();
-    control.maxFootprintCascades = 5;
+    control.maxTerrainCascades = 5;
     expect(added.length).toBe(0);
 
     control.activate();
     expect(added.length).toBe(5);
+});
+
+test("the near shadow maps are added to the terrain ones, 8 in all", () => {
+    const { planet, added } = createPlanet();
+    const control = addControl(planet, { size: 16 });
+
+    expect(control.nearCascadeCount).toBe(2);
+    expect(control.nearDistance).toBe(50);
+    expect(added.length).toBe(6);
+
+    control.nearCascadeCount = 4;
+    expect(added.length).toBe(8);
+
+    control.maxTerrainCascades = 6;
+    expect(added.length).toBe(8);
+
+    control.nearDistance = 10;
+    expect(control.fit.nearDistance).toBe(10);
 });

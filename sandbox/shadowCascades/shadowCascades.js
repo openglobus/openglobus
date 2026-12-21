@@ -7,6 +7,7 @@ import {
     OpenStreetMap,
     GlobusRgbTerrain,
     Bing,
+    Gltf,
     Object3d,
     XYZ
 } from "../../lib/og.es.js";
@@ -39,6 +40,14 @@ globus.planet.addControl(new control.TimelineControl());
 globus.planet.addControl(new control.DebugInfo());
 globus.planet.addControl(new control.LayerSwitcher());
 globus.planet.addControl(new control.ToggleWireframe());
+globus.extensions
+    .load([
+        "https://cdn.jsdelivr.net/npm/@openglobus/ext-entity-editor/dist/index.js",
+        "https://cdn.jsdelivr.net/npm/@openglobus/ext-entity-tree/dist/index.js"
+    ])
+    .then(([editor, tree]) => {
+        editor.exports.events.on("select", (entity) => tree.exports.addEntity(entity));
+    });
 
 function addCube(name, lon, lat, height, size) {
     myObjects.add(
@@ -58,23 +67,27 @@ addCube("sky-cube", 9.0814898, 46.4864594, 10000, 10000);
 addCube("sky-cube-medium", 9.2314898, 46.4864594, 6000, 6000);
 addCube("sky-cube-small", 8.9514898, 46.4864594, 3000, 3000);
 
-// Small cubes standing on the ground, to see the near cascades.
-const towerSizes = [10, 30, 100, 300];
+// Cubes of different sizes over the valley
+const cubeSizes = [10, 30, 100, 300];
 
-for (let i = 0; i < towerSizes.length; i++) {
+for (let i = 0; i < cubeSizes.length; i++) {
     for (let j = 0; j < 3; j++) {
-        let size = towerSizes[i];
-        let lonLat = new LonLat(9.0 + i * 0.01, 46.42 + j * 0.006);
-
-        globus.planet.terrain.getHeightAsync(
-            lonLat,
-            (height) => {
-                addCube(`tower-${i}-${j}`, lonLat.lon, lonLat.lat, height + size * 0.5, size);
-            },
-            15
-        );
+        addCube(`cube-${i}-${j}`, 9.0 + i * 0.01, 46.42 + j * 0.006, 2000, cubeSizes[i]);
     }
 }
+
+Gltf.loadGlb("./House.glb").then((gltf) => {
+    const house = gltf.toEntities().find((entity) => entity.name === "House");
+    house.setLonLat(new LonLat(9.0404, 46.4286, 1077.5));
+    myObjects.add(house);
+});
+
+const camera = globus.planet.camera;
+camera.setLonLat(new LonLat(9.0401, 46.4284, 1090), new LonLat(9.0404, 46.4286, 1081));
+
+// Coarse terrain, while the detailed one is loading, pushes the camera up.
+camera.setTerrainCollisionActivity(false);
+globus.planet.quadTreeStrategy.events.on("terraincompleted", () => camera.setTerrainCollisionActivity(true));
 
 const shadows = new control.PlanetCascadeShadowMap();
 globus.planet.addControl(shadows);
