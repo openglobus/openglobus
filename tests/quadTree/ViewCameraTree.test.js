@@ -113,6 +113,22 @@ describe("Node.renderViewCameraTree", () => {
         expect(small._viewWalkFrame).toBe(-1);
     });
 
+    test("a shadow map takes its own nodes by a LOD that ignores the main camera slope", () => {
+        const qts = createStrategy();
+        const rf = openSlot(qts);
+        qts._curLodSize = LOD_SIZE / 2;
+
+        const child = viewNode(qts, { zoom: 11, projected: LOD_SIZE / 4, viewProjected: 40 });
+        const node = viewNode(qts, { zoom: 10, projected: LOD_SIZE * 0.75, viewProjected: 40, children: [child] });
+
+        walk(qts, node);
+        expect(rf[0]).toEqual([node]);
+
+        rf[0].length = 0;
+        node.renderViewCameraTree(0, viewCamera, 1, mainCamera, Infinity, true, null, true);
+        expect(rf[0]).toEqual([child]);
+    });
+
     test("doesn't read the node state once the main list is full", () => {
         const qts = createStrategy();
         const rf = openSlot(qts);

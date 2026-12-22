@@ -21,7 +21,8 @@ function createManager() {
                 deleteRenderbuffer: vi.fn()
             },
             floatTextureFilter: "NEAREST",
-            createEmptyTexture2DArrayExt: () => ({})
+            createEmptyTexture2DArrayExt: () => ({}),
+            setProgramDefine: vi.fn()
         },
         depthCameraHandler: {
             initialized: true,
@@ -248,5 +249,15 @@ describe("ShadowManager.remove", () => {
         expect(manager.depthArrayTexture).toBeNull();
         expect(renderer.handler.gl.deleteTexture).toHaveBeenCalledWith(texture);
         expect(deleteRenderbuffer.mock.lastCall[0]).toBe(createRenderbuffer.mock.results[0].value);
+    });
+});
+
+describe("ShadowManager.method", () => {
+    test("sets the shader define", () => {
+        const { renderer, manager } = createManager();
+        manager.method = "HARD";
+
+        expect(renderer.handler.setProgramDefine).toHaveBeenCalledWith("SHADOW_METHOD", "SHADOW_METHOD_HARD");
+        expect(renderer.requestRedraw).toHaveBeenCalled();
     });
 });

@@ -318,7 +318,7 @@ export class ShadowManager {
 
             this._paramsData[vOffset] = sm.depthCamera.depthBiasWorld;
             this._paramsData[vOffset + 1] = sm.depthCamera.normalBias;
-            this._paramsData[vOffset + 2] = sm.grazingFadeDistance;
+            this._paramsData[vOffset + 2] = 0.0;
             this._paramsData[vOffset + 3] = camera.isOrthographic ? 1.0 : 0.0;
 
             this._depthRangeData[rOffset] = frustum.near;
@@ -329,6 +329,7 @@ export class ShadowManager {
         }
 
         gl.uniform1i(u.u_shadowMapCount!, size);
+        gl.uniform3f(u.u_shadowMapCameraEye!, activeCameraEye.x, activeCameraEye.y, activeCameraEye.z);
         gl.uniform1iv(u.u_shadowMapLayer!, this._layerData);
         gl.uniformMatrix4fv(u.u_shadowMapViewProjRTE!, false, this._viewProjData);
         gl.uniform3fv(u.u_shadowMapEyeRel!, this._eyeRelData);
@@ -368,6 +369,7 @@ export class ShadowManager {
         const pvRTE = camera.getProjectionViewRTEMatrix();
 
         gl.uniform1i(u.u_shadowMapCount, 1);
+        gl.uniform3f(u.u_shadowMapCameraEye, activeCameraEye.x, activeCameraEye.y, activeCameraEye.z);
         gl.uniform1i(u.u_shadowMapLayer, sm._slot);
         gl.uniformMatrix4fv(u.u_shadowMapViewProjRTE, false, pvRTE);
         gl.uniform3f(

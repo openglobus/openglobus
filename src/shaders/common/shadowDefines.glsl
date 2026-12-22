@@ -18,7 +18,7 @@
 // The larger, the wider the range of angles (ndotl).
 //
 #ifndef SHADOW_MAP_GRAZING_NDOTL
-#define SHADOW_MAP_GRAZING_NDOTL 0.03
+#define SHADOW_MAP_GRAZING_NDOTL 0.6 //0.03
 #endif
 
 #ifndef SHADOW_MAP_INTENSITY_DEFINED

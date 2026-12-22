@@ -3,7 +3,7 @@ const int MAX_SHADOW_MAPS = 8;
 // u_shadowMapParams layout:
 // x = depthBiasWorld   // occlusion bias in meters, from DepthCamera.depthBiasWorld
 // y = normalBiasWorld  // bias along receiver normal in RTC/world units, usually meters
-// z = grazingFadeDistance // direct light on surfaces the light grazes fades out up to this distance, 0.0 = off
+// z = unused
 // w = isOrthographic   // 0.0 = perspective, 1.0 = orthographic
 
 // u_shadowMapDepthRange layout:
@@ -17,6 +17,7 @@ uniform vec3 u_shadowMapDepthRange[MAX_SHADOW_MAPS];
 uniform vec3 u_shadowMapEyeRel[MAX_SHADOW_MAPS];
 uniform int u_shadowMapLayer[MAX_SHADOW_MAPS];
 uniform int u_shadowMapCount;
+uniform vec3 u_shadowMapCameraEye;
 
 uniform highp sampler2DArray u_shadowMapDepthArray;
 
@@ -89,14 +90,13 @@ float getShadowMapSlopeBias(float ndotl, float texelWorld) {
 #endif
 
 //
-// 0 on a surface the light only grazes.
-// Lets go with the distance, so that the next map takes over with no border.
+// 0 on a wall the light only grazes, 1 on slopes below 60 degrees.
 //
-float getShadowMapGrazingFade(int index, vec3 rtcPos, float ndotl) {
-    float fadeDistance = u_shadowMapParams[index].z;
-    float fadeOff = smoothstep(0.5 * fadeDistance, fadeDistance + 0.001, length(rtcPos));
+float getShadowMapGrazingFade(vec3 rtcPos, vec3 faceNormal, vec3 lightDir) {
+    float level = smoothstep(0.2, 0.5, dot(faceNormal, normalize(u_shadowMapCameraEye + rtcPos)));
+    float fade = smoothstep(0.0, SHADOW_MAP_GRAZING_NDOTL, dot(faceNormal, lightDir));
 
-    return mix(smoothstep(0.0, SHADOW_MAP_GRAZING_NDOTL, ndotl), 1.0, fadeOff);
+    return mix(fade, 1.0, level);
 }
 
 // Visibility and its weight.
@@ -143,7 +143,7 @@ vec2 getShadowMapVisibilityData(int index, vec3 rtcPos, vec3 N, vec3 faceNormal)
     vec2 visibility = shadowMapPCFDisk(r);
     #endif
 
-    return visibility * vec2(getShadowMapGrazingFade(index, rtcPos, dot(faceNormal, lightDir)), getShadowMapEdgeFade(r.uv));
+    return visibility * vec2(getShadowMapGrazingFade(rtcPos, faceNormal, lightDir), getShadowMapEdgeFade(r.uv));
 }
 
 // Maps in order, finest first: each takes only the coverage the ones before it left.

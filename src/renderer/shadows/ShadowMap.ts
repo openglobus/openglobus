@@ -11,7 +11,6 @@ export class ShadowMap {
 
     public readonly id: number;
     public depthCamera: DepthCamera;
-    public grazingFadeDistance: number = 0;
     protected _enabled: boolean;
 
     public _slot: number = -1;

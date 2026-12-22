@@ -22,6 +22,7 @@ export const projectorUniforms = {
 
 export const shadowMapUniforms = {
     u_shadowMapCount: "int",
+    u_shadowMapCameraEye: "vec3",
     u_shadowMapLayer: "intxx",
     u_shadowMapViewProjRTE: "mat4",
     u_shadowMapEyeRel: "vec3",
