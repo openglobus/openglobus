@@ -50,7 +50,6 @@ export class PlanetCascadeShadowMapView extends View<PlanetCascadeShadowMap> {
         this._addCheckbox("Frustums", control.showFrustums, (v) => (control.showFrustums = v));
         this._addCheckbox("Debug (slices and map frames)", control.debug, (v) => (control.debug = v));
         this._addCheckbox("Wireframe", false, (v) => this._setWireframe(v));
-        this._addCheckbox("View-aligned maps", fit.viewAlignedLightUp, (v) => (fit.viewAlignedLightUp = v));
         this._addSelect(
             "Max terrain cascades",
             TERRAIN_CASCADE_COUNTS,

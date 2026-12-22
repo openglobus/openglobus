@@ -58,7 +58,6 @@ export interface IShadowCascadeFitParams extends IShadowCameraFitParams {
  * keeps at its nearest terrain.
  * @param {number} [params.minTexelSize=0.1] - Shadow texel size, in meters, fine enough at any distance.
  * @param {number} [params.nearDistance=50] - View depth, in meters, the near maps reach to.
- * @param {boolean} [params.viewAlignedLightUp=true] - Turns the maps along the view, on by default here.
  */
 export class ShadowCascadeFit {
     public minTexelsPerPixel: number;
@@ -66,7 +65,6 @@ export class ShadowCascadeFit {
     public nearDistance: number;
     public qualityFalloff: number;
     public depthBiasOffset: number;
-    public viewAlignedLightUp: boolean;
 
     public readonly fits: ShadowCameraFit[];
 
@@ -96,7 +94,6 @@ export class ShadowCascadeFit {
         this.nearDistance = params.nearDistance ?? 50;
         this.qualityFalloff = 1.0;
         this.depthBiasOffset = params.depthBiasOffset ?? 0.0;
-        this.viewAlignedLightUp = params.viewAlignedLightUp ?? true;
 
         this.fits = [];
         this.depths = new QueueArray(10);
@@ -180,7 +177,6 @@ export class ShadowCascadeFit {
 
         for (let i = 0; i < this.fits.length; i++) {
             this.fits[i].depthBiasOffset = this.depthBiasOffset;
-            this.fits[i].viewAlignedLightUp = this.viewAlignedLightUp;
         }
     }
 

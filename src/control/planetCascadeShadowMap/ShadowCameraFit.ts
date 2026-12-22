@@ -42,7 +42,6 @@ export interface IShadowCameraFitParams {
     orthoMarginFactor?: number;
     casterHeight?: number;
     snapToTexelGrid?: boolean;
-    viewAlignedLightUp?: boolean;
     depthBiasTexels?: number;
     depthBiasOffset?: number;
 }
@@ -53,8 +52,6 @@ export interface IShadowCameraFitStats {
     orthoWidth: number;
     orthoBounds: IOrthoBounds;
 }
-
-const MIN_VIEW_ALIGNED_LENGTH2 = 0.01;
 
 function projPerp(vector: Vec3, axis: Vec3): Vec3 {
     return vector.sub(axis.scaleTo(vector.dot(axis)));
@@ -110,8 +107,6 @@ function quantizeUp(value: number, stepsPerOctave: number): number {
  * @param {number} [params.casterHeight=20000] - Height above the ground casters are taken up to, in meters.
  * @param {boolean} [params.snapToTexelGrid=true] - Keeps the map on a world texel grid, so that the shadow edges do not
  * crawl while the camera moves.
- * @param {boolean} [params.viewAlignedLightUp=false] - Turns the map along the view instead of the world axes, it
- * wastes fewer texels.
  * @param {number} [params.depthBiasTexels=1] - Depth bias in shadow texels.
  * @param {number} [params.depthBiasOffset=0] - Depth bias added to it, in meters.
  */
@@ -119,7 +114,6 @@ export class ShadowCameraFit {
     public orthoMarginFactor: number;
     public casterHeight: number;
     public snapToTexelGrid: boolean;
-    public viewAlignedLightUp: boolean;
     public depthBiasTexels: number;
     public depthBiasOffset: number;
 
@@ -132,7 +126,6 @@ export class ShadowCameraFit {
         this.orthoMarginFactor = params.orthoMarginFactor ?? 0.01;
         this.casterHeight = params.casterHeight ?? 20000;
         this.snapToTexelGrid = params.snapToTexelGrid ?? true;
-        this.viewAlignedLightUp = params.viewAlignedLightUp ?? false;
         this.depthBiasTexels = params.depthBiasTexels ?? 1.0;
         this.depthBiasOffset = params.depthBiasOffset ?? 0;
 
@@ -154,7 +147,7 @@ export class ShadowCameraFit {
     public updateTiles(tiles: ViewDepthTiles, camera: PlanetCamera, sunPos: Vec3): boolean {
         let lightDirection = sunPos.normal().scale(-1.0);
 
-        return tiles.update(camera, lightDirection, this._getLightUp(camera, lightDirection));
+        return tiles.update(camera, lightDirection, getStableLightUp(lightDirection));
     }
 
     /**
@@ -255,27 +248,6 @@ export class ShadowCameraFit {
         let bounds = this._expandOrthographicBounds(tiles.bounds, resolution, resolution);
 
         return Math.max(bounds.right - bounds.left, bounds.top - bounds.bottom) / resolution;
-    }
-
-    /**
-     * Up axis of the shadow rectangle. Turned with the view, it runs along the view depth, so that a slice of the
-     * view lies along the rectangle whatever the camera roll, or along the screen up when the view looks along the
-     * sunlight.
-     */
-    protected _getLightUp(camera: PlanetCamera, lightDirection: Vec3): Vec3 {
-        if (this.viewAlignedLightUp) {
-            let along = projPerp(camera.getForward(), lightDirection);
-
-            if (along.length2() <= MIN_VIEW_ALIGNED_LENGTH2) {
-                along = projPerp(camera.getUp(), lightDirection);
-            }
-
-            if (along.length2() > MIN_VIEW_ALIGNED_LENGTH2) {
-                return along.normalize();
-            }
-        }
-
-        return getStableLightUp(lightDirection);
     }
 
     protected _expandOrthographicBounds(
