@@ -12,7 +12,7 @@ function createPlanet() {
         requestRedraw: () => {},
         getUIContainer: () => container,
         topLeftContainer: () => buttons,
-        shadows: { add: () => 0, remove: () => {}, setSize: () => {} },
+        shadows: { add: () => 0, remove: () => {}, setSize: () => {}, method: "PCF" },
         depthRange: { tileCount: 24 }
     };
     return { planet: { renderer }, renderer, container, buttons };
@@ -80,6 +80,12 @@ test("edits the settings of the shadow control of the renderer", () => {
     expect(terrainNormalBias.value).toBe("0.03");
     change(terrainNormalBias, "0.2");
     expect(shadows.terrainNormalBias).toBe(0.2);
+
+    const method = field(container, "Shadow method");
+    expect([...method.options].map((option) => option.value)).toEqual(["HARD", "PCF", "PCF_DISK"]);
+    expect(method.value).toBe("PCF");
+    change(method, "HARD");
+    expect(renderer.shadows.method).toBe("HARD");
 
     const size = field(container, "Map size");
     expect([...size.options].map((option) => option.value)).toEqual(["2048", "4096"]);

@@ -344,3 +344,22 @@ describe("ShaderProgram inactive uniforms", () => {
         }
     });
 });
+
+describe("Handler.setProgramDefine", () => {
+    test("rebuilds only the programs that use the define", () => {
+        const { handler, log, first } = createHandler();
+        const material = { attributes: {}, uniforms: {}, vertexShader: VERTEX };
+        const used = handler.addProgram(
+            new ShaderProgram("used", { ...material, fragmentShader: "#version 300 es\n// METHOD\nvoid main() {}\n" })
+        );
+        log.sources.length = 0;
+
+        handler.setProgramDefine("METHOD", 2);
+
+        expect(handler.programs.first).toBe(first);
+        expect(handler.programs.used).not.toBe(used);
+        expect(log.sources.length).toBe(2);
+        expect(log.sources.every((src) => src.includes("#define METHOD 2\n"))).toBe(true);
+        expect(handler.activeProgram).toBe(first);
+    });
+});

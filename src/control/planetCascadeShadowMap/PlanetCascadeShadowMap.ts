@@ -257,7 +257,6 @@ export class PlanetCascadeShadowMap extends Control {
         for (let i = 0; i < count; i++) {
             const isNear = i < this._nearCascadeCount;
             this.shadowMaps[i].depthCamera.normalBias = isNear ? this.nearNormalBias : this.terrainNormalBias;
-            this.shadowMaps[i].grazingFadeDistance = isNear ? this.fit.nearDistance : 0;
         }
 
         for (let i = count; i < this.shadowMaps.length; i++) {
