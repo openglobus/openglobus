@@ -95,9 +95,9 @@ test("the near shadow maps are added to the terrain ones, 8 in all", () => {
     const { planet, added } = createPlanet();
     const control = addControl(planet, { size: 16 });
 
-    expect(control.nearCascadeCount).toBe(2);
-    expect(control.nearDistance).toBe(50);
-    expect(added.length).toBe(6);
+    expect(control.nearCascadeCount).toBe(3);
+    expect(control.nearDistance).toBe(100);
+    expect(added.length).toBe(7);
 
     control.nearCascadeCount = 4;
     expect(added.length).toBe(8);

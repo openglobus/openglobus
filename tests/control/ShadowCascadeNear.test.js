@@ -1,8 +1,8 @@
 import { ShadowCascadeFit } from "../../src/control/planetCascadeShadowMap/ShadowCascadeFit";
 
 // What is seen between two view depths, with 6 maps of which nearCount are near ones
-function fit(near, far, nearCount, mapCount = 6) {
-    const cascades = new ShadowCascadeFit();
+function fit(near, far, nearCount, mapCount = 6, params = {}) {
+    const cascades = new ShadowCascadeFit(params);
     const maps = Array.from({ length: mapCount }, () => ({ depthCamera: { width: 2048 } }));
 
     cascades._ensureCascades(mapCount);
@@ -24,12 +24,12 @@ function fit(near, far, nearCount, mapCount = 6) {
     return { depths, count: cascades.cascadeCount, enabled: maps.map((map) => map.enabled) };
 }
 
-test("the near maps share the depths up to the near distance, the others start from it", () => {
+test("the near maps start 10 m apart, the last one reaches the near distance, the others start from it", () => {
     const { depths } = fit(0.5, 20000, 2);
 
     expect(depths[0]).toBe(0.5);
-    expect(depths[1]).toBeCloseTo(5, 5);
-    expect(depths[2]).toBe(50);
+    expect(depths[1]).toBe(10.5);
+    expect(depths[2]).toBe(100);
     expect(depths.at(-1)).toBe(20000);
 });
 
@@ -42,10 +42,23 @@ test("nothing near leaves the near maps off and the others as they are without t
     expect(depths.slice(2)).toEqual(without.depths);
 });
 
-test("everything near leaves the others off", () => {
-    const { depths, enabled } = fit(1, 4, 2);
+test("four near maps up to 100 m", () => {
+    const { depths } = fit(5, 20000, 4, 8);
 
-    expect(depths[1]).toBeCloseTo(2, 5);
+    expect(depths.slice(0, 5)).toEqual([5, 15, 25, 35, 100]);
+});
+
+test("less than a step up to the near distance takes one map", () => {
+    const { depths, enabled } = fit(95, 20000, 2);
+
+    expect(depths.slice(0, 3)).toEqual([95, 100, 100]);
+    expect(enabled.slice(0, 3)).toEqual([true, false, true]);
+});
+
+test("everything near leaves the others off", () => {
+    const { depths, enabled } = fit(1, 14, 2);
+
+    expect(depths[1]).toBe(11);
     expect(enabled).toEqual([true, true, false, false, false, false]);
 });
 

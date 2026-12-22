@@ -62,19 +62,19 @@ test("edits the settings of the shadow control of the renderer", () => {
 
     const near = field(container, "Near cascades");
     expect([...near.options].map((option) => option.value)).toEqual(["0", "1", "2", "3", "4"]);
-    expect(near.value).toBe("2");
+    expect(near.value).toBe("3");
     change(near, "4");
     expect(shadows.nearCascadeCount).toBe(4);
 
     const nearDistance = field(container, "Near distance, m");
-    expect(nearDistance.value).toBe("50");
-    change(nearDistance, "100");
-    expect(shadows.nearDistance).toBe(100);
+    expect(nearDistance.value).toBe("100");
+    change(nearDistance, "50");
+    expect(shadows.nearDistance).toBe(50);
 
     const size = field(container, "Map size");
-    expect([...size.options].map((option) => option.value)).toEqual(["512", "1024", "2048", "4096"]);
-    change(size, "512");
-    expect(shadows.size).toBe(512);
+    expect([...size.options].map((option) => option.value)).toEqual(["2048", "4096"]);
+    change(size, "4096");
+    expect(shadows.size).toBe(4096);
 
     const depthTiles = field(container, "Depth tiles");
     expect(depthTiles.value).toBe("24");

@@ -34,6 +34,9 @@ const MIN_SLICE_RATIO = 1.02;
 /** Nearest view depth a slice starts at, in world units. */
 const MIN_SLICE_DEPTH = 0.1;
 
+/** Depth step between the starts of the near slices, in world units. */
+const NEAR_SLICE_STEP = 10;
+
 /** Share of the texels per pixel of its thinnest slice a slice keeps, when even that falls below minTexelsPerPixel. */
 const NEAR_QUALITY_SHARE = 0.8;
 
@@ -57,7 +60,7 @@ export interface IShadowCascadeFitParams extends IShadowCameraFitParams {
  * @param {number} [params.minTexelsPerPixel=0.75] - Shadow texels per screen pixel, along one side, the nearest slice
  * keeps at its nearest terrain.
  * @param {number} [params.minTexelSize=0.1] - Shadow texel size, in meters, fine enough at any distance.
- * @param {number} [params.nearDistance=50] - View depth, in meters, the near maps reach to.
+ * @param {number} [params.nearDistance=100] - View depth, in meters, the near maps reach to.
  */
 export class ShadowCascadeFit {
     public minTexelsPerPixel: number;
@@ -91,7 +94,7 @@ export class ShadowCascadeFit {
     constructor(params: IShadowCascadeFitParams = {}) {
         this.minTexelsPerPixel = params.minTexelsPerPixel ?? 0.75;
         this.minTexelSize = params.minTexelSize ?? 0.1;
-        this.nearDistance = params.nearDistance ?? 50;
+        this.nearDistance = params.nearDistance ?? 100;
         this.qualityFalloff = 1.0;
         this.depthBiasOffset = params.depthBiasOffset ?? 0.0;
 
@@ -180,12 +183,12 @@ export class ShadowCascadeFit {
         }
     }
 
-    /** Adds the near slices, each as many times deeper than the one before. */
+    /** Adds the near slices, NEAR_SLICE_STEP apart, the last one takes the rest. */
     protected _splitNear(near: number, count: number): void {
         let far = Math.max(Math.min(this._near, this._tiles.far), near);
 
         for (let i = count - 1; i >= 0; i--) {
-            this.depths.unshift(near * Math.pow(far / near, i / count));
+            this.depths.unshift(Math.min(near + NEAR_SLICE_STEP * i, far));
         }
     }
 

@@ -22,7 +22,7 @@ import { ShadowCascadeDebug } from "./ShadowCascadeDebug";
 import { ShadowCascadeFit, type IShadowCascadeFitParams } from "./ShadowCascadeFit";
 
 const DEFAULT_TERRAIN_CASCADE_COUNT = 4;
-const DEFAULT_NEAR_CASCADE_COUNT = 2;
+const DEFAULT_NEAR_CASCADE_COUNT = 3;
 const DEFAULT_SIZE = 2048;
 
 const TERRAIN_NORMAL_BIAS = 0.45;
@@ -46,8 +46,8 @@ export interface IPlanetCascadeShadowMapParams extends IControlParams, IShadowCa
  * @param {IPlanetCascadeShadowMapParams} [params] - Control parameters:
  * @param {number} [params.terrainCascadeCount=4] - How many terrain shadow maps may be used, maxTerrainCascades
  * changes it later.
- * @param {number} [params.nearCascadeCount=2] - How many shadow maps are added for near distance objects (see.nearDistance).
- * @param {number} [params.nearDistance=50] - Distance from the camera, in meters, covered by the near shadow maps.
+ * @param {number} [params.nearCascadeCount=3] - How many shadow maps are added for near distance objects (see.nearDistance).
+ * @param {number} [params.nearDistance=100] - Distance from the camera, in meters, covered by the near shadow maps.
  * @param {number} [params.size=2048] - Side of a shadow map, in texels. All the shadow maps of the renderer have to be
  * of one size.
  * @param {Array.<Vector>} [params.excludeLayers] - Vector layers that cast no shadow.
