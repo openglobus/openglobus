@@ -28,10 +28,7 @@ uniform float whitepoint;
 #define whitepoint 1.0
 #endif
 
-// Interleaved gradient noise for temporal-stable dithering in 8-bit targets.
-float interleavedGradientNoise(vec2 uv) {
-    return fract(52.9829189 * fract(dot(uv, vec2(0.06711056, 0.00583715))));
-}
+#include "../common/noise.glsl"
 
 vec3 LinearToneMapping(vec3 color) {
     return exposure * color;

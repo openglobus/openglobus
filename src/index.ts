@@ -60,6 +60,7 @@ export { AtmosphereDeferredShading } from "./renderer/AtmosphereDeferredShading"
 export { WOITPass } from "./renderer/WOITPass";
 export { ProjectorsPass } from "./renderer/projectors/ProjectorsPass";
 export { ProjectorManager } from "./renderer/projectors/ProjectorManager";
+export type { ShadowMethod } from "./renderer/shadows/ShadowManager";
 export { ShadowManager } from "./renderer/shadows/ShadowManager";
 export { SHADE_UNLIT, SHADE_PHONG, SHADE_PBR, type ShadeMode, type ShadeModeInput } from "./shadeModeConstants";
 export type { ITimeZoneData, ITimeZoneFeature, ITimeZoneProviderParams } from "./utils/tz";

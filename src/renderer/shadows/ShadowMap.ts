@@ -11,6 +11,7 @@ export class ShadowMap {
 
     public readonly id: number;
     public depthCamera: DepthCamera;
+    public grazingFadeDistance: number = 0;
     protected _enabled: boolean;
 
     public _slot: number = -1;
@@ -45,9 +46,5 @@ export class ShadowMap {
 
     public get depthTexture(): WebGLTexture | null {
         return this.depthCamera.framebuffer.textures[0] || null;
-    }
-
-    public blur(): void {
-        this._manager?.blurShadowMap(this);
     }
 }

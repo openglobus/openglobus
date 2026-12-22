@@ -125,7 +125,7 @@ export class QuadTreeStrategy {
      * @type {number}
      */
     protected _lodSize: number;
-    protected _curLodSize: number;
+    public _curLodSize: number;
     protected _minLodSize: number;
     public _maxLodSize: number;
 

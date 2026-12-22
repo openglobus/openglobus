@@ -15,4 +15,12 @@ float linearizeDepthCameraDepth(vec4 params, vec3 depthRange, float depth) {
     return mix(perspective, orthographic, isDepthCameraOrthographic(params));
 }
 
+float getDepthCameraMetersPerDepth(vec4 params, vec3 depthRange, float depth) {
+    float range = depthRange.y - depthRange.x;
+    float distance = linearizeDepthCameraDepth(params, depthRange, depth);
+    float perspective = distance * distance * range / max(depthRange.x * depthRange.y, 1e-6);
+
+    return mix(perspective, range, isDepthCameraOrthographic(params));
+}
+
 #endif

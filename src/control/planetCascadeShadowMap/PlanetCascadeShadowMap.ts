@@ -25,8 +25,8 @@ const DEFAULT_TERRAIN_CASCADE_COUNT = 4;
 const DEFAULT_NEAR_CASCADE_COUNT = 3;
 const DEFAULT_SIZE = 2048;
 
-const DEFAULT_TERRAIN_NORMAL_BIAS = 0.0;
-const DEFAULT_NEAR_NORMAL_BIAS = 0.0;
+const DEFAULT_TERRAIN_NORMAL_BIAS = 0.03;
+const DEFAULT_NEAR_NORMAL_BIAS = 0.03;
 
 export interface IPlanetCascadeShadowMapParams extends IControlParams, IShadowCascadeFitParams {
     terrainCascadeCount?: number;
@@ -51,8 +51,8 @@ export interface IPlanetCascadeShadowMapParams extends IControlParams, IShadowCa
  * changes it later.
  * @param {number} [params.nearCascadeCount=3] - How many shadow maps are added for near distance objects (see.nearDistance).
  * @param {number} [params.nearDistance=100] - Distance from the camera, in meters, covered by the near shadow maps.
- * @param {number} [params.nearNormalBias=0] - Offset of the shaded point along its normal, in meters, in the near shadow maps.
- * @param {number} [params.terrainNormalBias=0.45] - The same for the terrain shadow maps.
+ * @param {number} [params.nearNormalBias=0.03] - Offset of the shaded point along its normal, in meters, in the near shadow maps.
+ * @param {number} [params.terrainNormalBias=0.03] - The same for the terrain shadow maps.
  * @param {number} [params.size=2048] - Side of a shadow map, in texels. All the shadow maps of the renderer have to be
  * of one size.
  * @param {Array.<Vector>} [params.excludeLayers] - Vector layers that cast no shadow.
@@ -255,8 +255,9 @@ export class PlanetCascadeShadowMap extends Control {
         this.fit.fit(this.shadowMaps.slice(0, count), planet.camera, planet.sunPos, this._nearCascadeCount);
 
         for (let i = 0; i < count; i++) {
-            this.shadowMaps[i].depthCamera.normalBias =
-                i < this._nearCascadeCount ? this.nearNormalBias : this.terrainNormalBias;
+            const isNear = i < this._nearCascadeCount;
+            this.shadowMaps[i].depthCamera.normalBias = isNear ? this.nearNormalBias : this.terrainNormalBias;
+            this.shadowMaps[i].grazingFadeDistance = isNear ? this.fit.nearDistance : 0;
         }
 
         for (let i = count; i < this.shadowMaps.length; i++) {

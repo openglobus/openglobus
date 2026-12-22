@@ -441,7 +441,7 @@ class Node {
      * Collects nodes for a depth camera, after the main camera traversal.
      * Does not change the node state.
      * mainState - follow the main camera nodes, otherwise choose by its LOD.
-     * merge - stop at nodes as detailed as the camera pixels.
+     * merge - a shadow map: stop at nodes as detailed as its texels, with a LOD that ignores the main camera slope.
      * @public
      */
     public renderViewCameraTree(
@@ -504,7 +504,8 @@ class Node {
                 seg.tileZoom < 2 ||
                 (seg.terrainReady &&
                     seg.tileZoom < qts.maxZoomLimit &&
-                    mainCamera.projectedSize(seg.lodCenter, seg._plainRadius) >= qts.lodSize &&
+                    mainCamera.projectedSize(seg.lodCenter, seg._plainRadius) >=
+                        (merge ? qts._curLodSize : qts.lodSize) &&
                     seg.checkZoom());
         }
 

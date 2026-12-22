@@ -1,3 +1,4 @@
+import { SHADOW_METHODS } from "../../renderer/shadows/ShadowManager";
 import { Checkbox } from "../../ui/Checkbox";
 import { Input } from "../../ui/Input";
 import { View } from "../../ui/View";
@@ -42,6 +43,7 @@ export class PlanetCascadeShadowMapView extends View<PlanetCascadeShadowMap> {
 
         let control = this.model;
         let fit = control.fit;
+        let shadows = control.renderer!.shadows;
         let depthRange = control.renderer!.depthRange;
 
         this._activeCheckbox = this._addCheckbox("Enabled", control.isActive(), (v) =>
@@ -70,6 +72,7 @@ export class PlanetCascadeShadowMapView extends View<PlanetCascadeShadowMap> {
             0.01,
             (v) => (control.terrainNormalBias = v)
         );
+        this._addSelect("Shadow method", SHADOW_METHODS, shadows.method, (v) => (shadows.method = v));
         this._addSelect("Map size", SIZES, control.size, (v) => control.setSize(v));
         this._addSelect("Depth tiles", DEPTH_TILE_COUNTS, depthRange.tileCount, (v) => {
             depthRange.tileCount = v;
@@ -137,12 +140,17 @@ export class PlanetCascadeShadowMapView extends View<PlanetCascadeShadowMap> {
         });
     }
 
-    protected _addSelect(label: string, values: number[], value: number, onChange: (value: number) => void) {
+    protected _addSelect<T extends number | string>(
+        label: string,
+        values: readonly T[],
+        value: T,
+        onChange: (value: T) => void
+    ) {
         let options = values.map((v) => `<option value="${v}">${v}</option>`).join("");
         let el = View.parseHTML(View.getHTML(SELECT_TEMPLATE, { label, options }))[0];
         let select = el.querySelector("select")!;
         select.value = String(value);
-        select.addEventListener("change", () => onChange(Number(select.value)));
+        select.addEventListener("change", () => onChange(values[select.selectedIndex]));
         this.$options.appendChild(el);
     }
 

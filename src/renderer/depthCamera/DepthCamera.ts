@@ -8,7 +8,6 @@ import { Vec4, type NumberArray4 } from "../../math/Vec4";
 import { RADIANS_HALF } from "../../math";
 import { Object3d } from "../../Object3d";
 import type { Renderer } from "../Renderer";
-import { VARIANCE_SHADOW_ENABLED } from "../shadows/ShadowManager";
 import type { Planet } from "../../scene/Planet";
 import type { Scene } from "../../scene/Scene";
 import type { EntityCollection } from "../../entity/EntityCollection";
@@ -470,10 +469,6 @@ export class DepthCamera {
         framebuffer.deactivate();
 
         this.renderFootprint();
-
-        if (VARIANCE_SHADOW_ENABLED) {
-            this.shadowMap?.blur();
-        }
 
         this._renderer.applyDepthForCamera(mainCam);
         this.finishFrame();

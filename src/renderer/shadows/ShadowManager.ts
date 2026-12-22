@@ -1,6 +1,5 @@
 import { cons } from "../../cons";
 import type { DepthCamera } from "../depthCamera/DepthCamera";
-import { varianceBlur } from "../../shaders/varianceBlur";
 import { Framebuffer } from "../../webgl/Framebuffer";
 import type { ShaderProgram } from "../../webgl/ShaderProgram";
 import type { Renderer } from "../Renderer";
@@ -8,10 +7,12 @@ import { DEFAULT_SHADOW_TEXTURE_UNIT_START } from "../textureUnits";
 import { ShadowMap } from "./ShadowMap";
 
 export const MAX_SHADOW_MAPS = 8;
-export const VARIANCE_SHADOW_ENABLED = false;
+export const SHADOW_METHODS = ["HARD", "PCF", "PCF_DISK"] as const;
+export type ShadowMethod = (typeof SHADOW_METHODS)[number];
 
 export class ShadowManager {
     protected _renderer: Renderer;
+    protected _method: ShadowMethod;
     protected _shadowMaps: ShadowMap[];
     protected _activeShadowMaps: ShadowMap[];
 
@@ -30,12 +31,11 @@ export class ShadowManager {
     protected _sharedDepthFramebuffer: Framebuffer | null;
 
     protected _depthSize: number;
-    protected _varianceBlurArrayTexture: WebGLTexture | null;
-    protected _varianceBlurArraySize: number;
     protected _freeSlots: number[];
 
     constructor(renderer: Renderer) {
         this._renderer = renderer;
+        this._method = "PCF";
         this._shadowMaps = [];
         this._activeShadowMaps = [];
 
@@ -49,13 +49,26 @@ export class ShadowManager {
         this._depthArrayTexture = null;
         this._sharedDepthFramebuffer = null;
         this._depthSize = 0;
-        this._varianceBlurArrayTexture = null;
-        this._varianceBlurArraySize = 0;
         this._freeSlots = [];
+    }
 
-        if (VARIANCE_SHADOW_ENABLED) {
-            this._renderer.addProgram(varianceBlur());
+    /**
+     * Shadow filter, sets SHADOW_METHOD of the shaders.
+     * @public
+     * @type {ShadowMethod}
+     */
+    public get method(): ShadowMethod {
+        return this._method;
+    }
+
+    public set method(method: ShadowMethod) {
+        if (method === this._method) {
+            return;
         }
+
+        this._method = method;
+        this._renderer.handler.setProgramDefine("SHADOW_METHOD", `SHADOW_METHOD_${method}`);
+        this._renderer.requestRedraw();
     }
 
     public get activeCount(): number {
@@ -267,81 +280,7 @@ export class ShadowManager {
 
     public dispose(): void {
         this.clear();
-        const gl = this._renderer.handler.gl;
-        if (gl && this._varianceBlurArrayTexture) {
-            gl.deleteTexture(this._varianceBlurArrayTexture);
-        }
-        this._varianceBlurArrayTexture = null;
-        this._varianceBlurArraySize = 0;
         this._freeSlots.length = 0;
-    }
-
-    public blurShadowMap(shadowMap: ShadowMap): void {
-        if (shadowMap._slot === -1 || !this._depthArrayTexture) return;
-
-        const h = this._renderer.handler;
-        const gl = h.gl!;
-        const fb = shadowMap.depthCamera.framebuffer;
-        const size = fb.width;
-
-        if (!this._varianceBlurArrayTexture || this._varianceBlurArraySize !== size) {
-            if (this._varianceBlurArrayTexture) {
-                gl.deleteTexture(this._varianceBlurArrayTexture);
-            }
-
-            this._varianceBlurArrayTexture = h.createEmptyTexture2DArrayExt(
-                size,
-                size,
-                MAX_SHADOW_MAPS,
-                h.floatTextureFilter,
-                "RGBA32F",
-                "CLAMP_TO_EDGE",
-                1
-            );
-            this._varianceBlurArraySize = this._varianceBlurArrayTexture ? size : 0;
-        }
-
-        const blurArrayTexture = this._varianceBlurArrayTexture;
-        if (!blurArrayTexture) return;
-
-        const program = h.programs.varianceBlur;
-        const u = program.uniforms!;
-        const a = program.attributes!;
-
-        program.activate();
-
-        gl.disable(gl.BLEND);
-        gl.disable(gl.DEPTH_TEST);
-        gl.depthMask(false);
-        gl.disable(gl.CULL_FACE);
-
-        gl.bindBuffer(gl.ARRAY_BUFFER, this._renderer.screenFramePositionBuffer);
-        gl.vertexAttribPointer(a.corners, 2, gl.FLOAT, false, 0, 0);
-
-        gl.uniform1i(u.u_layer, shadowMap._slot);
-
-        fb.activate();
-        fb.bindOutputTextureLayer(blurArrayTexture, shadowMap._slot);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this._depthArrayTexture);
-        gl.uniform1i(u.u_textureArray, 0);
-        gl.uniform2f(u.u_direction, 1.0, 0.0);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        fb.deactivate();
-
-        fb.activate();
-        fb.bindOutputTextureLayer(this._depthArrayTexture, shadowMap._slot);
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, blurArrayTexture);
-        gl.uniform2f(u.u_direction, 0.0, 1.0);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        fb.deactivate();
-
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.depthMask(true);
-        gl.enable(gl.DEPTH_TEST);
-        gl.enable(gl.CULL_FACE);
-        gl.enable(gl.BLEND);
     }
 
     public bindForward(program: ShaderProgram, textureUnitStart: number = DEFAULT_SHADOW_TEXTURE_UNIT_START): number {
@@ -379,7 +318,7 @@ export class ShadowManager {
 
             this._paramsData[vOffset] = sm.depthCamera.depthBiasWorld;
             this._paramsData[vOffset + 1] = sm.depthCamera.normalBias;
-            this._paramsData[vOffset + 2] = 0.0;
+            this._paramsData[vOffset + 2] = sm.grazingFadeDistance;
             this._paramsData[vOffset + 3] = camera.isOrthographic ? 1.0 : 0.0;
 
             this._depthRangeData[rOffset] = frustum.near;
@@ -485,25 +424,15 @@ export class ShadowManager {
         const h = this._renderer.handler;
         if (!h.gl) return false;
 
-        const tex = VARIANCE_SHADOW_ENABLED
-            ? h.createEmptyTexture2DArrayExt(
-                  size,
-                  size,
-                  MAX_SHADOW_MAPS,
-                  h.floatTextureFilter,
-                  "RGBA32F",
-                  "CLAMP_TO_EDGE",
-                  1
-              )
-            : h.createEmptyTexture2DArrayExt(
-                  size,
-                  size,
-                  MAX_SHADOW_MAPS,
-                  h.floatTextureFilter,
-                  "R32F",
-                  "CLAMP_TO_EDGE",
-                  1
-              );
+        const tex = h.createEmptyTexture2DArrayExt(
+            size,
+            size,
+            MAX_SHADOW_MAPS,
+            h.floatTextureFilter,
+            "R32F",
+            "CLAMP_TO_EDGE",
+            1
+        );
 
         if (!tex) return false;
 
