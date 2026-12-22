@@ -21,6 +21,7 @@ uniform int u_shadowMapCount;
 uniform highp sampler2DArray u_shadowMapDepthArray;
 
 #include "./shadowDefines.glsl"
+#include "./depthCamera.glsl"
 
 vec4 sampleShadowMapData(int index, vec2 uv) {
     return texture(u_shadowMapDepthArray, vec3(uv, float(u_shadowMapLayer[index])));
@@ -46,18 +47,8 @@ float getShadowMapVsmVisibility(vec2 moments, float receiverDepth) {
     return max(lit, reduceShadowMapLightBleeding(pMax));
 }
 
-float getShadowMapIsOrthographic(int index) {
-    return step(0.5, u_shadowMapParams[index].w);
-}
-
 float linearizeShadowMapDepth(int index, float depth) {
-    float near = u_shadowMapDepthRange[index].x;
-    float far = u_shadowMapDepthRange[index].y;
-    float ndc = depth * 2.0 - 1.0;
-    float perspective = (2.0 * near * far) / max(far + near - ndc * (far - near), 1e-6);
-    float orthographic = near + depth * (far - near);
-
-    return mix(perspective, orthographic, getShadowMapIsOrthographic(index));
+    return linearizeDepthCameraDepth(u_shadowMapParams[index], u_shadowMapDepthRange[index], depth);
 }
 
 float delinearizeShadowMapDepth(int index, float distance) {
@@ -68,14 +59,14 @@ float delinearizeShadowMapDepth(int index, float distance) {
     float perspective = ((far + near - (2.0 * near * far) / z) / range) * 0.5 + 0.5;
     float orthographic = (z - near) / range;
 
-    return clamp(mix(perspective, orthographic, getShadowMapIsOrthographic(index)), 0.0, 1.0);
+    return clamp(mix(perspective, orthographic, isDepthCameraOrthographic(u_shadowMapParams[index])), 0.0, 1.0);
 }
 
 float getShadowMapTexelWorld(int index, vec3 rtcPos) {
     float texelScale = u_shadowMapDepthRange[index].z;
     float lightDistance = length(u_shadowMapEyeRel[index] - rtcPos);
 
-    return mix(lightDistance * texelScale, texelScale, getShadowMapIsOrthographic(index));
+    return mix(lightDistance * texelScale, texelScale, isDepthCameraOrthographic(u_shadowMapParams[index]));
 }
 
 // Border over which a map hands over to the next one.
@@ -96,7 +87,6 @@ float getShadowMapEdgeFade(vec2 uv) {
 }
 
 vec3 getShadowMapLightDirection(int index, vec3 rtcPos) {
-    float isOrthographic = getShadowMapIsOrthographic(index);
     vec3 perspectiveDirection = normalize(u_shadowMapEyeRel[index] - rtcPos);
     vec3 orthographicForward = normalize(vec3(
         u_shadowMapViewProjRTE[index][0].z,
@@ -104,7 +94,7 @@ vec3 getShadowMapLightDirection(int index, vec3 rtcPos) {
         u_shadowMapViewProjRTE[index][2].z
     ));
     vec3 orthographicDirection = -orthographicForward;
-    return normalize(mix(perspectiveDirection, orthographicDirection, isOrthographic));
+    return normalize(mix(perspectiveDirection, orthographicDirection, bvec3(isDepthCameraOrthographic(u_shadowMapParams[index]))));
 }
 
 // Texel size the surface crosses along its slope: an orthographic map may be much finer one way than the other.
@@ -115,7 +105,7 @@ float getShadowMapSlopeTexelWorld(int index, vec3 N, float texelWorld) {
     vec2 texSize = vec2(textureSize(u_shadowMapDepthArray, 0).xy);
     float slopeTexel = 2.0 * (abs(dot(N, u)) / (dot(u, u) * texSize.x) + abs(dot(N, v)) / (dot(v, v) * texSize.y));
 
-    return mix(texelWorld, min(slopeTexel, texelWorld), getShadowMapIsOrthographic(index));
+    return mix(texelWorld, min(slopeTexel, texelWorld), isDepthCameraOrthographic(u_shadowMapParams[index]));
 }
 
 float getShadowMapSlopeBias(float ndotl, float texelWorld) {
@@ -291,8 +281,8 @@ vec2 getShadowMapVisibilityData(int shadowMapIndex, vec3 rtcPos, vec3 normal) {
     // Empty texel means lit, not unknown - see the PCF branch.
     float mapLinear = linearizeShadowMapDepth(shadowMapIndex, mapDepth);
     float visibility = mapDepth >= SHADOW_MAP_EMPTY_DEPTH
-        ? 1.0
-        : step(receiverLinear, mapLinear + depthThresholdWorld);
+    ? 1.0
+    : step(receiverLinear, mapLinear + depthThresholdWorld);
     return vec2(visibility, getShadowMapEdgeFade(uv));
     #endif
 }
