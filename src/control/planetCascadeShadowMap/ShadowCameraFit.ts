@@ -53,6 +53,8 @@ export interface IShadowCameraFitStats {
     orthoBounds: IOrthoBounds;
 }
 
+const VERTICAL_STEPS = 200;
+
 function projPerp(vector: Vec3, axis: Vec3): Vec3 {
     return vector.sub(axis.scaleTo(vector.dot(axis)));
 }
@@ -85,6 +87,27 @@ function getStableLightUp(lightDirection: Vec3): Vec3 {
     }
 
     return projected.normalize();
+}
+
+/**
+ * Up vector that puts the vertical under the camera on the diagonal of the map: vertical edges then step one texel
+ * at a time instead of in long runs. The vertical is rounded, so that the texel grid stays put while the camera moves.
+ */
+function getDiagonalLightUp(lightDirection: Vec3, vertical: Vec3): Vec3 {
+    let rounded = new Vec3(
+        Math.round(vertical.x * VERTICAL_STEPS),
+        Math.round(vertical.y * VERTICAL_STEPS),
+        Math.round(vertical.z * VERTICAL_STEPS)
+    );
+    let along = projPerp(rounded.normalize(), lightDirection);
+
+    if (along.length2() <= EPS12) {
+        return getStableLightUp(lightDirection);
+    }
+
+    along.normalize();
+
+    return along.add(lightDirection.cross(along)).normalize();
 }
 
 function isFittableBounds(bounds: IOrthoBounds): boolean {
@@ -147,7 +170,9 @@ export class ShadowCameraFit {
     public updateTiles(tiles: ViewDepthTiles, camera: PlanetCamera, sunPos: Vec3): boolean {
         let lightDirection = sunPos.normal().scale(-1.0);
 
-        return tiles.update(camera, lightDirection, getStableLightUp(lightDirection));
+        let vertical = camera.planet.ellipsoid.getSurfaceNormal3v(camera.eye);
+
+        return tiles.update(camera, lightDirection, getDiagonalLightUp(lightDirection, vertical));
     }
 
     /**
