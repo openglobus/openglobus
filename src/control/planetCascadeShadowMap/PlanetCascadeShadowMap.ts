@@ -25,11 +25,14 @@ const DEFAULT_TERRAIN_CASCADE_COUNT = 4;
 const DEFAULT_NEAR_CASCADE_COUNT = 3;
 const DEFAULT_SIZE = 2048;
 
-const TERRAIN_NORMAL_BIAS = 0.45;
+const DEFAULT_TERRAIN_NORMAL_BIAS = 0.0;
+const DEFAULT_NEAR_NORMAL_BIAS = 0.0;
 
 export interface IPlanetCascadeShadowMapParams extends IControlParams, IShadowCascadeFitParams {
     terrainCascadeCount?: number;
     nearCascadeCount?: number;
+    nearNormalBias?: number;
+    terrainNormalBias?: number;
     size?: number;
     excludeLayers?: Vector[];
     debug?: boolean;
@@ -48,6 +51,8 @@ export interface IPlanetCascadeShadowMapParams extends IControlParams, IShadowCa
  * changes it later.
  * @param {number} [params.nearCascadeCount=3] - How many shadow maps are added for near distance objects (see.nearDistance).
  * @param {number} [params.nearDistance=100] - Distance from the camera, in meters, covered by the near shadow maps.
+ * @param {number} [params.nearNormalBias=0] - Offset of the shaded point along its normal, in meters, in the near shadow maps.
+ * @param {number} [params.terrainNormalBias=0.45] - The same for the terrain shadow maps.
  * @param {number} [params.size=2048] - Side of a shadow map, in texels. All the shadow maps of the renderer have to be
  * of one size.
  * @param {Array.<Vector>} [params.excludeLayers] - Vector layers that cast no shadow.
@@ -57,6 +62,8 @@ export interface IPlanetCascadeShadowMapParams extends IControlParams, IShadowCa
 export class PlanetCascadeShadowMap extends Control {
     public readonly fit: ShadowCascadeFit;
     public readonly shadowMaps: ShadowMap[];
+    public nearNormalBias: number;
+    public terrainNormalBias: number;
 
     protected _size: number;
     protected _excludeLayers: Vector[];
@@ -79,6 +86,8 @@ export class PlanetCascadeShadowMap extends Control {
         this._excludeLayers = params.excludeLayers || [];
         this._maxTerrainCascades = params.terrainCascadeCount ?? DEFAULT_TERRAIN_CASCADE_COUNT;
         this._nearCascadeCount = params.nearCascadeCount ?? DEFAULT_NEAR_CASCADE_COUNT;
+        this.nearNormalBias = params.nearNormalBias ?? DEFAULT_NEAR_NORMAL_BIAS;
+        this.terrainNormalBias = params.terrainNormalBias ?? DEFAULT_TERRAIN_NORMAL_BIAS;
         this._showFrustums = params.showFrustums ?? false;
         this._debug = params.debug ? new ShadowCascadeDebug(this.fit) : null;
     }
@@ -246,7 +255,8 @@ export class PlanetCascadeShadowMap extends Control {
         this.fit.fit(this.shadowMaps.slice(0, count), planet.camera, planet.sunPos, this._nearCascadeCount);
 
         for (let i = 0; i < count; i++) {
-            this.shadowMaps[i].depthCamera.normalBias = i < this._nearCascadeCount ? 0.0 : TERRAIN_NORMAL_BIAS;
+            this.shadowMaps[i].depthCamera.normalBias =
+                i < this._nearCascadeCount ? this.nearNormalBias : this.terrainNormalBias;
         }
 
         for (let i = count; i < this.shadowMaps.length; i++) {

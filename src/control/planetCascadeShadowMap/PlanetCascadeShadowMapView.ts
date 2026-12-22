@@ -63,6 +63,13 @@ export class PlanetCascadeShadowMapView extends View<PlanetCascadeShadowMap> {
             (v) => (control.nearCascadeCount = v)
         );
         this._addNumber("Near distance, m", control.nearDistance, 10, (v) => (control.nearDistance = v));
+        this._addNumber("Near normal bias, m", control.nearNormalBias, 0.01, (v) => (control.nearNormalBias = v));
+        this._addNumber(
+            "Terrain normal bias, m",
+            control.terrainNormalBias,
+            0.01,
+            (v) => (control.terrainNormalBias = v)
+        );
         this._addSelect("Map size", SIZES, control.size, (v) => control.setSize(v));
         this._addSelect("Depth tiles", DEPTH_TILE_COUNTS, depthRange.tileCount, (v) => {
             depthRange.tileCount = v;

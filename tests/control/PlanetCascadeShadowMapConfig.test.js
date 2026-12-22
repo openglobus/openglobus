@@ -71,6 +71,16 @@ test("edits the settings of the shadow control of the renderer", () => {
     change(nearDistance, "50");
     expect(shadows.nearDistance).toBe(50);
 
+    const nearNormalBias = field(container, "Near normal bias, m");
+    expect(nearNormalBias.value).toBe("0");
+    change(nearNormalBias, "0.1");
+    expect(shadows.nearNormalBias).toBe(0.1);
+
+    const terrainNormalBias = field(container, "Terrain normal bias, m");
+    expect(terrainNormalBias.value).toBe("0.45");
+    change(terrainNormalBias, "0.2");
+    expect(shadows.terrainNormalBias).toBe(0.2);
+
     const size = field(container, "Map size");
     expect([...size.options].map((option) => option.value)).toEqual(["2048", "4096"]);
     change(size, "4096");
