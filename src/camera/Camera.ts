@@ -864,7 +864,8 @@ class Camera {
             fi.setProjectionMatrix(
                 viewAngle,
                 aspect,
-                fi.near,
+                // Only the orthographic near plane can be behind the camera
+                this._isOrthographic ? fi.near : Math.max(fi.near, 0.01),
                 fi.far,
                 this._isOrthographic,
                 fi.focusDistance,
