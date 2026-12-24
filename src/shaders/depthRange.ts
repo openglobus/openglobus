@@ -47,6 +47,7 @@ export function depthRange(): ShaderProgram {
 
             precision highp float;
             precision highp int;
+            precision highp sampler2D;
 
             const int MAX_FRUSTUMS = ${DEPTH_RANGE_MAX_FRUSTUMS};
 
