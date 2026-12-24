@@ -64,7 +64,7 @@ const FREE_NAVIGATION_EVENTS: FreeNavigationEventsList = [
 // Selected movement speed in meters per second
 const DEFAULT_SPEED = 0;
 const DEFAULT_MAX_SPEED = 1000000;
-const DEFAULT_MIN_SPEED = -DEFAULT_MAX_SPEED;
+const DEFAULT_MIN_SPEED = 0;
 
 // Mouse wheel step in meters per second near the zero speed
 const DEFAULT_SPEED_STEP = 1;
@@ -128,7 +128,7 @@ const FREE_NAVIGATION_PREDRAW_PRIORITY = -10000;
  * @extends {Control}
  * @param {IFreeNavigationParams} [options] - Free navigation options:
  * @param {number} [options.speed] - Initial selected movement speed in m/s. Default is 0
- * @param {number} [options.minSpeed] - Minimal selected movement speed in m/s. Default is -300
+ * @param {number} [options.minSpeed] - Minimal selected movement speed in m/s, a negative one reverses the movement keys. Default is 0
  * @param {number} [options.maxSpeed] - Maximal selected movement speed in m/s. Default is 1000000
  * @param {number} [options.speedStep] - Mouse wheel speed step near the zero speed in m/s. Default is 1
  * @param {number} [options.speedFactor] - Relative speed increment per one mouse wheel step. Default is 0.45
