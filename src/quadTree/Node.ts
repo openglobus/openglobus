@@ -500,10 +500,21 @@ class Node {
                 return;
             }
 
+            // goDown =
+            //     seg.tileZoom < 2 ||
+            //     (seg.terrainReady &&
+            //         seg.tileZoom < qts.maxZoomLimit &&
+            //         mainCamera.projectedSize(seg.lodCenter, seg._plainRadius) >=
+            //             (merge ? qts._curLodSize : qts.lodSize) &&
+            //         seg.checkZoom());
+
+            // optimimzation: a tile without its own heights repeats
+            // the surface of its parent, smaller tiles give the same shadow
             goDown =
                 seg.tileZoom < 2 ||
                 (seg.terrainReady &&
                     seg.tileZoom < qts.maxZoomLimit &&
+                    (!merge || seg.terrainExists || seg.tileZoom < seg.planet.terrain!.maxNativeZoom) &&
                     mainCamera.projectedSize(seg.lodCenter, seg._plainRadius) >=
                         (merge ? qts._curLodSize : qts.lodSize) &&
                     seg.checkZoom());
@@ -534,7 +545,8 @@ class Node {
                 if (!seg.plainProcessing) {
                     seg.createPlainSegmentAsync();
                 }
-                if (seg.plainReady) {
+                // The visible ground is loaded before the shadows
+                if (seg.plainReady && (!merge || qts._terrainCompleted)) {
                     seg.loadTerrain(true);
                 }
             }
