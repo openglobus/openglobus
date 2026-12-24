@@ -61,11 +61,7 @@ import { getSegmentRayDistance } from "../segment/segmentRaycast";
 import type { AtmosphereParameters } from "../shaders/atmos/atmos";
 import { AtmosphereDeferredShading } from "../renderer/AtmosphereDeferredShading";
 import { PhongDeferredShading } from "../renderer/PhongDeferredShading";
-import {
-    TERRAIN_CASCADE_SHADOW_TEXTURE_UNIT_OFFSET,
-    TERRAIN_PROJECTOR_TEXTURE_UNIT_OFFSET,
-    TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET
-} from "../renderer/textureUnits";
+import { TERRAIN_PROJECTOR_TEXTURE_UNIT_OFFSET, TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET } from "../renderer/textureUnits";
 import { normalizeShadeMode, SHADE_PHONG, SHADE_PBR, type ShadeMode, type ShadeModeInput } from "../shadeModeConstants";
 
 export interface IPlanetParams {
@@ -1910,8 +1906,7 @@ export class Planet extends Scene {
         renderer.bindLightingFeatures(
             sh,
             this.SLICE_SIZE + TERRAIN_PROJECTOR_TEXTURE_UNIT_OFFSET,
-            this.SLICE_SIZE + TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET,
-            this.SLICE_SIZE + TERRAIN_CASCADE_SHADOW_TEXTURE_UNIT_OFFSET
+            this.SLICE_SIZE + TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET
         );
 
         return sh;
@@ -1981,8 +1976,7 @@ export class Planet extends Scene {
         renderer.bindLightingFeatures(
             sh,
             this.SLICE_SIZE + TERRAIN_PROJECTOR_TEXTURE_UNIT_OFFSET,
-            this.SLICE_SIZE + TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET,
-            this.SLICE_SIZE + TERRAIN_CASCADE_SHADOW_TEXTURE_UNIT_OFFSET
+            this.SLICE_SIZE + TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET
         );
 
         return sh;

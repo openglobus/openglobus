@@ -32,6 +32,7 @@ uniform float frameOpacity;
 #include "../atmos/lut_helpers.glsl"
 #include "../atmos/atmosGroundColor.glsl"
 #include "../atmos/aerialPerspective.glsl"
+#include "./deferredShadows.glsl"
 
 layout (location = 0) out vec4 fragColor;
 
@@ -65,7 +66,7 @@ void main(void) {
     float specularMask = materials.b;
     float receiveShadows = materialReceivesShadowsMask(materialFlags);
     float directShadowVisibility =
-        getLightingFeatureShadowVisibility(rtcPos, normal);
+        getDeferredShadowVisibility(fragCoord, viewPos, rtcPos, normal);
     float shadowVisibility = mix(1.0, directShadowVisibility, receiveShadows);
 
     vec3 sunPos = lightPosition;

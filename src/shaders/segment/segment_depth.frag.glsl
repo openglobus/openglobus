@@ -4,7 +4,7 @@ precision highp float;
 
 uniform float frustumPickingColor;
 
-flat in float depthNearScale;
+in float depthNearScale;
 
 layout (location = 0) out vec4 frustumColor;
 layout (location = 1) out vec4 depthColor;

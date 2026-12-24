@@ -14,7 +14,8 @@ function createPlanet() {
             remove: (shadowMap) => added.splice(added.indexOf(shadowMap), 1)
         }
     };
-    return { planet: { renderer }, renderer, added };
+    const camera = { checkFly: vi.fn(), checkTerrainCollision: vi.fn(), update: vi.fn() };
+    return { planet: { renderer, camera }, renderer, added };
 }
 
 function addControl(planet, params) {
@@ -48,6 +49,35 @@ test("adds its shadow maps to the renderer and takes them away when it is turned
     control.remove();
 
     expect(added.length).toBe(0);
+});
+
+test("the shadow maps are fitted after all that moves the camera and the sun in the frame", () => {
+    const { planet, renderer } = createPlanet();
+    const control = addControl(planet, { size: 16 });
+    const { events } = renderer;
+    const order = [];
+    planet.camera.checkFly.mockImplementation(() => order.push("flight"));
+    planet.camera.checkTerrainCollision.mockImplementation(() => order.push("collision"));
+    planet.camera.update.mockImplementation(() => order.push("update"));
+    control.fit.fit = () => order.push("fit");
+    events.on("predraw", () => order.push("sun"));
+    events.on("predraw", () => order.push("navigation"), null, -10000);
+
+    events.dispatch(events.predraw, renderer);
+
+    expect(order).toEqual(["navigation", "sun", "flight", "collision", "update", "fit"]);
+});
+
+test("the shadow maps the renderer refuses are left out of the fit", () => {
+    const { planet, renderer, added } = createPlanet();
+    renderer.shadows.add = (shadowMap) => (added.length < 2 ? added.push(shadowMap) : -1);
+    const control = addControl(planet, { size: 16 });
+    control.fit.fit = vi.fn();
+
+    renderer.events.dispatch(renderer.events.predraw, renderer);
+
+    expect(control.shadowMaps.length).toBe(2);
+    expect(control.fit.fit.mock.calls[0][0]).toEqual(control.shadowMaps);
 });
 
 test("setSize resizes the shadow maps, and the ones made later", () => {

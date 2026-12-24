@@ -824,7 +824,7 @@ export class DepthCamera {
             reverseDepth: false
         };
 
-        const camera = planet ? new PlanetCamera(planet, params) : new Camera(params);
+        const camera = planet ? new PlanetCamera(planet, { ...params, maxAltitude: Infinity }) : new Camera(params);
 
         if (this.horizontalViewAngle != null) {
             camera.setHorizontalViewAngle(this.horizontalViewAngle);

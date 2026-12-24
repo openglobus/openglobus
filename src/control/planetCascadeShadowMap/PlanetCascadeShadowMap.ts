@@ -177,7 +177,7 @@ export class PlanetCascadeShadowMap extends Control {
         super.onactivate();
 
         this._createShadowMaps();
-        this.renderer!.events.on("predraw", this._onPreDraw, null, -1);
+        this.renderer!.events.on("predraw", this._onPreDraw, null, 1);
         this.renderer!.events.on("depthrange", this._onDepthRange);
         this.renderer!.requestRedraw();
     }
@@ -238,8 +238,15 @@ export class PlanetCascadeShadowMap extends Control {
     }
 
     protected _onPreDraw = () => {
+        let camera = this.planet!.camera;
+
+        // The renderer and the planet move the camera later in the frame
+        camera.checkFly();
+        camera.checkTerrainCollision();
+        camera.update();
+
         this._fitShadowMaps();
-        this._debug?.draw(this.shadowMaps, this.planet!.camera);
+        this._debug?.draw(this.shadowMaps, camera);
     };
 
     protected _onDepthRange = () => {
@@ -250,7 +257,7 @@ export class PlanetCascadeShadowMap extends Control {
 
     protected _fitShadowMaps() {
         let planet = this.planet!;
-        let count = this._getShadowMapCount();
+        let count = Math.min(this._getShadowMapCount(), this.shadowMaps.length);
 
         this.fit.fit(this.shadowMaps.slice(0, count), planet.camera, planet.sunPos, this._nearCascadeCount);
 

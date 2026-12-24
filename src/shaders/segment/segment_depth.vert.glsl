@@ -14,7 +14,7 @@ uniform vec3 rtcEyePositionHigh;
 uniform vec3 rtcEyePositionLow;
 uniform float height;
 
-flat out float depthNearScale;
+out float depthNearScale;
 
 void main(void) {
 

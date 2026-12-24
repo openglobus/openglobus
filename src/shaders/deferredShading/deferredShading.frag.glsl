@@ -21,6 +21,8 @@ uniform vec3 lightDiffuse;
 uniform vec4 lightSpecular;
 uniform float frameOpacity;
 
+#include "./deferredShadows.glsl"
+
 layout (location = 0) out vec4 fragColor;
 
 void main(void) {
@@ -52,7 +54,7 @@ void main(void) {
     float specularMask = materials.b;
     float receiveShadows = materialReceivesShadowsMask(materialFlags);
     float directShadowVisibility =
-        getLightingFeatureShadowVisibility(rtcPos, normal);
+        getDeferredShadowVisibility(fragCoord, viewPos, rtcPos, normal);
     float shadowVisibility = mix(1.0, directShadowVisibility, receiveShadows);
 
     vec4 lightWeighting;

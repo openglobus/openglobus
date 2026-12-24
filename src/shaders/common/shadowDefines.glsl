@@ -18,16 +18,12 @@
 // The larger, the wider the range of angles (ndotl).
 //
 #ifndef SHADOW_MAP_GRAZING_NDOTL
-#define SHADOW_MAP_GRAZING_NDOTL 0.6 //0.03
+#define SHADOW_MAP_GRAZING_NDOTL 0.03
 #endif
 
 #ifndef SHADOW_MAP_INTENSITY_DEFINED
 #define SHADOW_MAP_INTENSITY_DEFINED
 const float SHADOW_MAP_INTENSITY = 0.9;
-#endif
-
-#ifndef SHADOW_MAP_PCF
-#define SHADOW_MAP_PCF 5
 #endif
 
 #ifndef SHADOW_MAP_DISK_SAMPLES
@@ -55,14 +51,13 @@ const float SHADOW_MAP_INTENSITY = 0.9;
 #define SHADOW_MAP_NORMAL_TEXEL_BIAS 1.5
 #endif
 
-// Floor of the PCF comparison band, in meters, for surfaces facing the light head on,
-// where the depth derivative is near zero.
+// PCF comparison band, in meters. Not taken from the depth change per pixel: at a flat view
+// that is many meters, and the shadows of low casters would fade out.
 #ifndef SHADOW_MAP_MIN_TRANSITION
 #define SHADOW_MAP_MIN_TRANSITION 0.05
 #endif
 
-// The same floor for cascades, counted in cascade texels: a far cascade covers kilometers
-// per texel and needs a band to match, a near one does not.
+// The same band in shadow map texels. The narrower of the two is taken.
 #ifndef SHADOW_MAP_MIN_TRANSITION_TEXELS
 #define SHADOW_MAP_MIN_TRANSITION_TEXELS 0.5
 #endif

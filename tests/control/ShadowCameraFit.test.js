@@ -41,3 +41,21 @@ test("the sun overhead gives a valid map", () => {
     expect(up.length()).toBeCloseTo(1, 6);
     expect(up.dot(forward)).toBeCloseTo(0, 6);
 });
+
+test("the texel grid stays put while the sun turns", () => {
+    const fit = new ShadowCameraFit();
+    const eye = new Vec3(4.2e6, 4.5e6, 1.3e6);
+    const bounds = { left: -60, right: 60, bottom: -60, top: 60 };
+    const snap = (angle) => {
+        const right = new Vec3(Math.cos(angle), 0, Math.sin(angle));
+        return fit._snapOrthographicBounds(bounds, right, Vec3.UNIT_Y, eye, 1024, 1024);
+    };
+
+    const start = snap(0);
+    const texelSize = (start.right - start.left) / 1024;
+
+    for (let i = 1; i <= 10; i++) {
+        const texels = (snap(i * 1e-6).left - start.left) / texelSize;
+        expect(Math.abs(texels - Math.round(texels))).toBeLessThan(0.05);
+    }
+});

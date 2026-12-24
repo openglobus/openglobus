@@ -6,6 +6,7 @@ import { Vec3 } from "../../src/math/Vec3";
 import { NetworkMonitor } from "../../src/utils/NetworkMonitor";
 
 const LOD_SIZE = 100;
+const MAX_NATIVE_ZOOM = 14;
 
 function createStrategy(planet = {}) {
     const qts = new QuadTreeStrategy({ planet });
@@ -39,6 +40,8 @@ function viewNode(qts, params = {}) {
         segment: {
             tileZoom: params.zoom !== undefined ? params.zoom : 10,
             terrainReady: params.terrainReady !== undefined ? params.terrainReady : true,
+            terrainExists: !!params.terrainExists,
+            planet: { terrain: { maxNativeZoom: MAX_NATIVE_ZOOM } },
             initialized: true,
             plainProcessing: false,
             plainReady: params.plainReady !== undefined ? params.plainReady : true,
@@ -127,6 +130,47 @@ describe("Node.renderViewCameraTree", () => {
         rf[0].length = 0;
         node.renderViewCameraTree(0, viewCamera, 1, mainCamera, Infinity, true, null, true);
         expect(rf[0]).toEqual([child]);
+    });
+
+    test("a shadow map stops below the last terrain zoom, where the nodes have no own heights", () => {
+        const qts = createStrategy();
+        const rf = openSlot(qts);
+        qts._curLodSize = LOD_SIZE;
+
+        const goesDown = (zoom, terrainExists, merge = true) => {
+            const child = viewNode(qts, { zoom: zoom + 1, viewProjected: 40 });
+            const params = { zoom, terrainExists, projected: LOD_SIZE * 2, viewProjected: 40, children: [child] };
+            rf[0].length = 0;
+            viewNode(qts, params).renderViewCameraTree(0, viewCamera, 1, mainCamera, Infinity, true, null, merge);
+            return rf[0].includes(child);
+        };
+
+        expect(goesDown(MAX_NATIVE_ZOOM, false)).toBe(false);
+        expect(goesDown(MAX_NATIVE_ZOOM, true)).toBe(true);
+        // The server may miss this level only
+        expect(goesDown(MAX_NATIVE_ZOOM - 1, false)).toBe(true);
+        // A projector compares the depth with the main nodes
+        expect(goesDown(MAX_NATIVE_ZOOM, false, false)).toBe(true);
+    });
+
+    test("the heights for a shadow map wait until the visible ground is loaded", () => {
+        const qts = createStrategy();
+        openSlot(qts);
+
+        const node = viewNode(qts, { projected: LOD_SIZE / 2, terrainReady: false });
+        const draw = (merge) => node.renderViewCameraTree(0, viewCamera, 1, mainCamera, Infinity, true, null, merge);
+
+        qts._terrainCompleted = false;
+        draw(true);
+        expect(node.segment.loadTerrain).not.toHaveBeenCalled();
+        expect(qts._viewCamerasTerrainCompleted).toBe(false);
+
+        draw(false);
+        expect(node.segment.loadTerrain).toHaveBeenCalledTimes(1);
+
+        qts._terrainCompleted = true;
+        draw(true);
+        expect(node.segment.loadTerrain).toHaveBeenCalledTimes(2);
     });
 
     test("doesn't read the node state once the main list is full", () => {

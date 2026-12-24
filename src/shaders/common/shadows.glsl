@@ -99,22 +99,29 @@ float getShadowMapGrazingFade(vec3 rtcPos, vec3 faceNormal, vec3 lightDir) {
     return mix(fade, 1.0, level);
 }
 
+// Change of (uv, depth) in the map while the point moves by dP.
+vec3 getShadowMapStep(int index, vec4 clip, vec3 dP) {
+    vec4 d = u_shadowMapViewProjRTE[index] * vec4(dP, 0.0);
+
+    return 0.5 * (d.xyz - d.w * clip.xyz / clip.w) / clip.w;
+}
+
 // Visibility and its weight.
-vec2 getShadowMapVisibilityData(int index, vec3 rtcPos, vec3 N, vec3 faceNormal) {
+vec2 getShadowMapVisibilityData(int index, vec3 rtcPos, vec3 N, vec3 faceNormal, vec3 dPdx, vec3 dPdy) {
     float texelWorld = getShadowMapTexelWorld(index, rtcPos);
     float slopeTexelWorld = getShadowMapSlopeTexelWorld(index, N, texelWorld);
     float normalOffset = u_shadowMapParams[index].y + slopeTexelWorld * SHADOW_MAP_NORMAL_OFFSET_TEXELS;
 
     vec4 clip = u_shadowMapViewProjRTE[index] * vec4(rtcPos + N * normalOffset - u_shadowMapEyeRel[index], 1.0);
     vec3 ndc = clip.xyz / clip.w;
-    vec3 dx = dFdx(ndc) * 0.5;
-    vec3 dy = dFdy(ndc) * 0.5;
 
     if (clip.w <= 1e-6 || any(greaterThan(abs(ndc), vec3(1.0)))) {
         return vec2(0.0);
     }
 
     vec3 lightDir = getShadowMapLightDirection(index, rtcPos);
+    vec3 dx = getShadowMapStep(index, clip, dPdx);
+    vec3 dy = getShadowMapStep(index, clip, dPdy);
 
     ShadowMapReceiver r;
 
@@ -128,10 +135,7 @@ vec2 getShadowMapVisibilityData(int index, vec3 rtcPos, vec3 N, vec3 faceNormal)
 
     r.bias = u_shadowMapParams[index].x + getShadowMapSlopeBias(max(dot(N, lightDir), 0.0), slopeTexelWorld);
 
-    r.transitionWidth = max(
-        (abs(dx.z) + abs(dy.z)) * r.depthToMeters * float(SHADOW_MAP_PCF),
-        min(texelWorld * SHADOW_MAP_MIN_TRANSITION_TEXELS, SHADOW_MAP_MIN_TRANSITION)
-    );
+    r.transitionWidth = min(texelWorld * SHADOW_MAP_MIN_TRANSITION_TEXELS, SHADOW_MAP_MIN_TRANSITION);
 
     r.texelSize = 1.0 / vec2(textureSize(u_shadowMapDepthArray, 0).xy);
 
@@ -147,12 +151,13 @@ vec2 getShadowMapVisibilityData(int index, vec3 rtcPos, vec3 N, vec3 faceNormal)
 }
 
 // Maps in order, finest first: each takes only the coverage the ones before it left.
-float getShadowMapsDirectVisibility(vec3 rtcPos, vec3 normal) {
+// dPdx and dPdy are the screen derivatives of rtcPos, over one surface.
+float getShadowMapsDirectVisibility(vec3 rtcPos, vec3 normal, vec3 dPdx, vec3 dPdy) {
     vec3 N = normalize(normal);
 
     // Normal of the triangle, without the normal map.
     // The shading normal is kept where the derivatives cross an edge.
-    vec3 faceNormal = normalize(cross(dFdx(rtcPos), dFdy(rtcPos)));
+    vec3 faceNormal = normalize(cross(dPdx, dPdy));
     faceNormal = faceforward(faceNormal, rtcPos, faceNormal);
     faceNormal = mix(N, faceNormal, bvec3(dot(faceNormal, N) > 0.5));
 
@@ -164,7 +169,7 @@ float getShadowMapsDirectVisibility(vec3 rtcPos, vec3 normal) {
             break;
         }
 
-        vec2 visibilityData = getShadowMapVisibilityData(i, rtcPos, N, faceNormal);
+        vec2 visibilityData = getShadowMapVisibilityData(i, rtcPos, N, faceNormal, dPdx, dPdy);
         float visibility = clamp(visibilityData.x, 0.0, 1.0);
         float weight = clamp(visibilityData.y, 0.0, 1.0) * remaining;
 

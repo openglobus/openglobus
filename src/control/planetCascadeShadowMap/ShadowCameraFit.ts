@@ -331,10 +331,17 @@ export class ShadowCameraFit {
 
         let width = texelSizeX * resolutionX;
         let height = texelSizeY * resolutionY;
-        let anchorX = anchor.dot(right);
-        let anchorY = anchor.dot(up);
+
+        // The grid is counted from a point near the camera, from the planet center it slides when the sun moves
+        let step = Math.max(width, height);
+        let offset = new Vec3(anchor.x % step, anchor.y % step, anchor.z % step);
+
+        let anchorX = offset.dot(right);
+        let anchorY = offset.dot(up);
+
         let centerX = (bounds.left + bounds.right) * 0.5;
         let centerY = (bounds.bottom + bounds.top) * 0.5;
+
         let left = Math.floor((anchorX + centerX - width * 0.5) / texelSizeX) * texelSizeX - anchorX;
         let bottom = Math.floor((anchorY + centerY - height * 0.5) / texelSizeY) * texelSizeY - anchorY;
 

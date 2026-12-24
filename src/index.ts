@@ -38,7 +38,6 @@ export type {
 export { Projector } from "./renderer/projectors/Projector";
 export type { IShadowMapParams } from "./renderer/shadows/ShadowMap";
 export { ShadowMap } from "./renderer/shadows/ShadowMap";
-export { CascadeShadowMap } from "./renderer/cascadeShadows/CascadeShadowMap";
 export type { IDepthCameraParams } from "./renderer/depthCamera/DepthCamera";
 export { DepthCamera } from "./renderer/depthCamera/DepthCamera";
 export { DepthCameraHandler } from "./renderer/depthCamera/DepthCameraHandler";

@@ -21,7 +21,7 @@ uniform mat4 projectionMatrix;
 uniform mat4 viewMatrix;
 uniform float casterDepthShare;
 
-flat out float depthNearScale;
+out float depthNearScale;
 out float casterDepthOffset;
 
 void main(void) {

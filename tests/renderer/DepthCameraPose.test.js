@@ -20,3 +20,18 @@ test("a planet camera without a start pose gets finite angles", () => {
     expect(Number.isFinite(cam.getRoll())).toBe(true);
     expect(cam.getHeight()).toBeCloseTo(1000);
 });
+
+test("a planet camera may stand as far as the shadow map puts it", () => {
+    const planet = { ellipsoid: wgs84, getFrameRotation: (c) => wgs84.getNorthFrameRotation(c) };
+
+    const depthCamera = Object.create(DepthCamera.prototype);
+    depthCamera.width = depthCamera.height = 16;
+    depthCamera.near = 1;
+    depthCamera.far = 1000;
+    const camera = depthCamera._createCamera(planet);
+
+    camera.eye.set(1e8, 0, 0);
+    camera.update();
+
+    expect(camera.eye.x).toBe(1e8);
+});

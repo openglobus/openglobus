@@ -18,16 +18,11 @@ import { MAX_FLOAT, randomi } from "../math";
 import { Scene } from "../scene/Scene";
 import { screenFrame } from "../shaders/screenFrame";
 import { toneMappingProgram } from "../shaders/tone_mapping/toneMapping";
-import {
-    LIGHTING_FEATURE_CASCADE_SHADOWS,
-    LIGHTING_FEATURE_PROJECTORS,
-    LIGHTING_FEATURE_SHADOW_MAPS
-} from "../shaders/common/uniforms";
+import { LIGHTING_FEATURE_PROJECTORS, LIGHTING_FEATURE_SHADOW_MAPS } from "../shaders/common/uniforms";
 import type { IDeferredShadingPass } from "./IDeferredShadingPass";
 import type { ITransparencyPass } from "./ITransparencyPass";
 import { PhongDeferredShading } from "./PhongDeferredShading";
 import { ProjectorManager } from "./projectors/ProjectorManager";
-import { CascadeShadowManager } from "./cascadeShadows/CascadeShadowManager";
 import { ShadowManager } from "./shadows/ShadowManager";
 import { DepthCameraHandler } from "./depthCamera/DepthCameraHandler";
 import { DepthRange } from "./depthRange/DepthRange";
@@ -356,7 +351,6 @@ class Renderer {
     public _lightDiffuse: Float32Array;
     public _lightSpecular: Float32Array;
     public projectors: ProjectorManager;
-    public cascadeShadowManager: CascadeShadowManager;
     public shadows: ShadowManager;
     public depthCameraHandler: DepthCameraHandler;
 
@@ -395,7 +389,6 @@ class Renderer {
         this._lightDiffuse = new Float32Array(3);
         this._lightSpecular = new Float32Array(4);
         this.projectors = new ProjectorManager(this);
-        this.cascadeShadowManager = new CascadeShadowManager(this);
         this.shadows = new ShadowManager(this);
         this.depthCameraHandler = new DepthCameraHandler(this);
         this.depthRange = new DepthRange(this);
@@ -882,8 +875,7 @@ class Renderer {
     public get activeLightingFeatures(): number {
         return (
             (this.projectors.activeCount > 0 ? LIGHTING_FEATURE_PROJECTORS : 0) |
-            (this.shadows.activeCount > 0 ? LIGHTING_FEATURE_SHADOW_MAPS : 0) |
-            (this.cascadeShadowManager.activeCount > 0 ? LIGHTING_FEATURE_CASCADE_SHADOWS : 0)
+            (this.shadows.activeCount > 0 ? LIGHTING_FEATURE_SHADOW_MAPS : 0)
         );
     }
 
@@ -894,23 +886,14 @@ class Renderer {
      * @param {ShaderProgram} program - Activated program.
      * @param {number} [projectorUnit] - First texture unit for projectors.
      * @param {number} [shadowUnit] - Texture unit for shadow maps.
-     * @param {number} [cascadeUnit] - Texture unit for cascade shadows.
      */
-    public bindLightingFeatures(
-        program: ShaderProgram,
-        projectorUnit?: number,
-        shadowUnit?: number,
-        cascadeUnit?: number
-    ) {
+    public bindLightingFeatures(program: ShaderProgram, projectorUnit?: number, shadowUnit?: number) {
         const u = program.uniforms;
         if (u.u_projectorCount) {
             this.projectors.bindForward(program, projectorUnit);
         }
         if (u.u_shadowMapCount) {
             this.shadows.bindForward(program, shadowUnit);
-        }
-        if (u.u_cascadeShadowCount) {
-            this.cascadeShadowManager.bindForward(program, cascadeUnit);
         }
     }
 
@@ -1216,7 +1199,6 @@ class Renderer {
         this._initializeScenes();
 
         this.depthCameraHandler.init();
-        this.cascadeShadowManager.init();
 
         this._initializeControls();
 
@@ -2407,7 +2389,6 @@ class Renderer {
 
         this._textureResourceManager.clear();
         this.projectors.clear();
-        this.cascadeShadowManager.destroy();
         this.depthCameraHandler.destroy();
         this.shadows.clear();
 
