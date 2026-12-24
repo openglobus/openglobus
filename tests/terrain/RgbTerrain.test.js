@@ -95,3 +95,12 @@ test("RgbTerrain elevation cache keeps the least recently used tiles up to eleva
     terrain.clearCache();
     expect(terrain.getCacheInfo()).toEqual({ tiles: 0 });
 });
+
+test.each([
+    [undefined, -9958],
+    [-5, 37],
+    [0, 42]
+])("RgbTerrain rgb2Height with minHeight %s", (minHeight, height) => {
+    const terrain = new RgbTerrain(null, { minHeight, resolution: 1 });
+    expect(terrain.rgb2Height(0, 0, 42)).toBe(height);
+});
