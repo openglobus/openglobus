@@ -93,17 +93,23 @@ test("a frame drawn while a read is on its way is skipped", () => {
     expect(framebuffer.readPixelBuffersAsync).toHaveBeenCalledTimes(2);
 });
 
-test("the depths come with the view of the frame they were read in", () => {
+test("the depths come with the view and the time of the frame they were read in", () => {
+    vi.useFakeTimers({ toFake: ["performance"] });
     const { renderer, depthRange, framebuffer, eye } = createDepthRange();
     renderer.events.on("depthrange", () => {});
 
+    const time = performance.now();
     depthRange.frame();
     eye.set(10, 20, 30);
+    vi.advanceTimersByTime(50);
     expect(depthRange.eye.toArray()).toEqual([0, 0, 0]);
+    expect(depthRange.readAt).toBe(-Infinity);
 
     framebuffer.finish();
     expect(depthRange.eye.toArray()).toEqual([1, 2, 3]);
     expect(depthRange.forward.toArray()).toEqual([0, 0, -1]);
+    expect(depthRange.readAt).toBe(time);
+    vi.useRealTimers();
 });
 
 test("a read that comes after the framebuffers are gone is dropped", () => {
@@ -171,16 +177,17 @@ test("a tile count changed while a read is on its way asks for another frame", (
     expect(read()).toBe(0);
 });
 
-test("a new nearest depth asks for another frame, the same one does not", () => {
+test("a new nearest or farthest depth asks for another frame, the same one does not", () => {
     const { renderer, depthRange, framebuffer } = createDepthRange();
     renderer.events.on("depthrange", () => {});
     depthRange.tileSize = depthRange._getTileSize();
     const pixels = new Float32Array([0, 20, 0, 0]);
     framebuffer.getPixelBufferData = () => pixels;
-    const read = (nearest) => {
+    const read = (nearest, farthest = 20) => {
         renderer.requestRedraw.mockClear();
         depthRange.frame();
         pixels[0] = nearest;
+        pixels[1] = farthest;
         framebuffer.finish();
         return renderer.requestRedraw.mock.calls.length;
     };
@@ -189,6 +196,8 @@ test("a new nearest depth asks for another frame, the same one does not", () => 
     expect(read(5)).toBe(0);
     expect(read(4)).toBe(1);
     expect(read(4)).toBe(0);
+    expect(read(4, 30)).toBe(1);
+    expect(read(4, 30)).toBe(0);
 });
 
 test("getRange takes all the tiles but the empty ones", () => {

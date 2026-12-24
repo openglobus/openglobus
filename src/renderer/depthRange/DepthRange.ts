@@ -1,3 +1,18 @@
+/*
+ * Copyright 2026 Michael Gevlich
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
 import { MAX32 } from "../../math";
 import { Vec3 } from "../../math/Vec3";
 import { depthRange, DEPTH_RANGE_MAX_FRUSTUMS } from "../../shaders/depthRange";
@@ -30,6 +45,9 @@ export class DepthRange {
     public readonly forward: Vec3;
     public readonly up: Vec3;
 
+    /** Time of the frame the depths were read in, as of performance.now(). */
+    public readAt: number;
+
     /** Nearest and farthest view depth of each tile, 4 numbers a tile, row by row from the bottom; farthest < 0 when empty. */
     public tiles: Float32Array;
     public columns: number;
@@ -43,6 +61,7 @@ export class DepthRange {
     protected _inverseProjections: Float32Array;
     protected _isReadRequested: boolean;
     protected _nearest: number;
+    protected _farthest: number;
 
     constructor(renderer: Renderer) {
         this.maxDistance = MAX32;
@@ -50,6 +69,7 @@ export class DepthRange {
         this.eye = new Vec3();
         this.forward = new Vec3();
         this.up = new Vec3();
+        this.readAt = -Infinity;
         this.tiles = new Float32Array(0);
         this.columns = 0;
         this.rows = 0;
@@ -59,6 +79,7 @@ export class DepthRange {
         this._framebuffers = [];
         this._isReadRequested = false;
         this._nearest = Infinity;
+        this._farthest = Infinity;
         this._inverseProjections = new Float32Array(DEPTH_RANGE_MAX_FRUSTUMS * 16);
     }
 
@@ -189,6 +210,7 @@ export class DepthRange {
         let eye = camera.eye.clone();
         let forward = camera.getForward().clone();
         let up = camera.getUp().clone();
+        let readAt = performance.now();
 
         framebuffers[framebuffers.length - 1].readPixelBuffersAsync((fb) => {
             if (!this._framebuffers.includes(fb)) return;
@@ -202,15 +224,17 @@ export class DepthRange {
             this.eye.copy(eye);
             this.forward.copy(forward);
             this.up.copy(up);
+            this.readAt = readAt;
 
             let range = [0.0, 0.0];
             this.getRange(range);
 
-            if (isGridOutdated || range[0] !== this._nearest) {
+            if (isGridOutdated || range[0] !== this._nearest || range[1] !== this._farthest) {
                 r.requestRedraw();
             }
 
             this._nearest = range[0];
+            this._farthest = range[1];
 
             r.events.dispatch(r.events.depthrange, this);
         });
