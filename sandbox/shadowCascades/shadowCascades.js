@@ -126,6 +126,8 @@ function setView(view) {
     globus.planet.renderer.requestRedraw?.();
 }
 
+globus.planet.addControl(new control.OrthoSwitcher());
+
 window.shadowCascadesSandbox = {
     globus,
     shadows,
