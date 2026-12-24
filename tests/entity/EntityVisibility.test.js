@@ -62,4 +62,20 @@ describe("Entity visibility", () => {
         entity.setVisibility(true);
         expect(entity.strip.getVisibility()).toBe(true);
     });
+
+    test("carries visibility to the point cloud", () => {
+        const entity = new Entity({
+            pointCloud: {
+                points: [[0, 0, 0, 255, 0, 0, 255, {}]]
+            }
+        });
+
+        expect(entity.pointCloud.getVisibility()).toBe(true);
+
+        entity.setVisibility(false);
+        expect(entity.pointCloud.getVisibility()).toBe(false);
+
+        entity.setVisibility(true);
+        expect(entity.pointCloud.getVisibility()).toBe(true);
+    });
 });
