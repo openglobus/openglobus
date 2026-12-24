@@ -87,7 +87,9 @@ camera.setLonLat(new LonLat(9.0401, 46.4284, 1090), new LonLat(9.0404, 46.4286, 
 
 // Coarse terrain, while the detailed one is loading, pushes the camera up.
 camera.setTerrainCollisionActivity(false);
-globus.planet.quadTreeStrategy.events.on("terraincompleted", () => camera.setTerrainCollisionActivity(true));
+globus.planet.quadTreeStrategy.events.on("terraincompleted", () =>
+    camera.setTerrainCollisionActivity(!camera.isOrthographic)
+);
 
 const shadows = new control.PlanetCascadeShadowMap();
 globus.planet.addControl(shadows);

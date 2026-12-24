@@ -67,7 +67,7 @@ class SkyBox extends Scene {
         let sh = h.programs.skybox;
         let shu = sh.uniforms;
         if (cam.isOrthographic) {
-            const near = cam.frustum.near;
+            const near = Math.max(cam.frustum.near, 0.1);
             const far = cam.frustum.far;
             const aspect = cam.getAspectRatio();
             const top = near * Math.tan(cam.viewAngle * RADIANS_HALF);
