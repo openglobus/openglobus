@@ -54,7 +54,7 @@ function createDepthCamera(params) {
         deactivate: () => {},
         bindOutputTextureLayer: () => {},
         bindOutputTexture: () => {},
-        checkStatus: () => 1
+        validateComplete: () => true
     };
     return depthCamera;
 }

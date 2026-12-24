@@ -151,12 +151,13 @@ export class ShadowManager {
 
         fb.activate();
         fb.bindOutputTextureLayer(this._depthArrayTexture, shadowMap._slot);
-        const status = fb.checkStatus();
+        const isComplete = fb.validateComplete(
+            `ShadowManager._rebindFramebufferToLayer(): framebuffer incomplete, slot=${shadowMap._slot}. ` +
+                `Check float color-buffer support for R32F.`
+        );
         fb.deactivate();
 
-        if (status !== gl.FRAMEBUFFER_COMPLETE) {
-            console.warn(`ShadowManager._rebindFramebufferToLayer(): framebuffer incomplete after framebufferTextureLayer
-                (status=${fb.statusToText(status)}, slot=${shadowMap._slot}). Check float color-buffer support for RGBA32F.`);
+        if (!isComplete) {
             return false;
         }
 
@@ -342,56 +343,6 @@ export class ShadowManager {
         gl.activeTexture(gl.TEXTURE0);
 
         return size;
-    }
-
-    public bindDeferred(
-        program: ShaderProgram,
-        textureUnitStart: number = DEFAULT_SHADOW_TEXTURE_UNIT_START,
-        shadowMapIndex: number = 0
-    ): number {
-        const gl = this._renderer.handler.gl;
-        if (!gl) return 0;
-
-        const u = program.uniforms!;
-        const active = this._getActiveShadowMaps();
-        const total = active.length;
-
-        if (total === 0 || shadowMapIndex < 0 || shadowMapIndex >= total) {
-            gl.uniform1i(u.u_shadowMapCount!, 0);
-            gl.uniform1i(u.u_shadowMapDepthArray!, textureUnitStart);
-            return 0;
-        }
-
-        const sm = active[shadowMapIndex];
-        const camera = sm.depthCamera.camera;
-        const frustum = camera.frustums[0];
-        const activeCameraEye = this._renderer.activeCamera.eye;
-        const pvRTE = camera.getProjectionViewRTEMatrix();
-
-        gl.uniform1i(u.u_shadowMapCount, 1);
-        gl.uniform3f(u.u_shadowMapCameraEye, activeCameraEye.x, activeCameraEye.y, activeCameraEye.z);
-        gl.uniform1i(u.u_shadowMapLayer, sm._slot);
-        gl.uniformMatrix4fv(u.u_shadowMapViewProjRTE, false, pvRTE);
-        gl.uniform3f(
-            u.u_shadowMapEyeRel,
-            camera.eye.x - activeCameraEye.x,
-            camera.eye.y - activeCameraEye.y,
-            camera.eye.z - activeCameraEye.z
-        );
-        gl.uniform4f(
-            u.u_shadowMapParams,
-            sm.depthCamera.depthBiasWorld,
-            sm.depthCamera.normalBias,
-            0.0,
-            camera.isOrthographic ? 1.0 : 0.0
-        );
-        gl.uniform3f(u.u_shadowMapDepthRange, frustum.near, frustum.far, sm.depthCamera.texelScale);
-        gl.activeTexture(gl.TEXTURE0 + textureUnitStart);
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this._depthArrayTexture);
-        gl.uniform1i(u.u_shadowMapDepthArray!, textureUnitStart);
-        gl.activeTexture(gl.TEXTURE0);
-
-        return 1;
     }
 
     protected _deleteDepthArrayTexture(): void {

@@ -51,7 +51,7 @@ function createShadowMap(params = {}) {
         deactivate: () => {},
         bindOutputTextureLayer: () => {},
         bindOutputTexture: () => {},
-        checkStatus: () => 1
+        validateComplete: () => true
     };
     return new ShadowMap({ depthCamera });
 }
