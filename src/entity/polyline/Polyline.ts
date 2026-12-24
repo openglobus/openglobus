@@ -713,7 +713,7 @@ class Polyline {
 
     public appendPath3v(path3v: SegmentPath3vExt, pathColors?: NumberArray4[], pathTimes?: number[]) {
         this._path3v.push(path3v);
-        if (pathColors) this._pathColors.push(pathColors);
+        if (pathColors) this._pathColors[this._path3v.length - 1] = pathColors;
         if (this._pathTimes) this._pathTimes[this._path3v.length - 1] = pathTimes ? pathTimes.slice() : [];
 
         if (this._batchRenderer && this._visibility) {
