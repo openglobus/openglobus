@@ -285,7 +285,7 @@ export class CameraLock extends Control {
 
                     pc.setTerrainCollisionActivity(false);
                     pc.checkTerrainCollision();
-                    pc.setTerrainCollisionActivity(true);
+                    pc.setTerrainCollisionActivity(!pc.isOrthographic);
 
                     if (pc.getAltitude() < pc.minAltitude) {
                         cam.eye.copy(savedEye);
