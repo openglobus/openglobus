@@ -86,15 +86,6 @@ void main() {
     lowDiff = nextLow - rtcEyePositionLow;
     vec4 vNext = viewMatrixRTE * vec4(highDiff + lowDiff, 1.0);
 
-    if (depthOffset != 0.0) {
-        float vCurrentDepthOffsetScale = getDepthOffsetScale(depthOffset, vCurrent.xyz, depthOffsetNear);
-        float vPrevDepthOffsetScale = getDepthOffsetScale(depthOffset, vPrev.xyz, depthOffsetNear);
-        float vNextDepthOffsetScale = getDepthOffsetScale(depthOffset, vNext.xyz, depthOffsetNear);
-        vCurrent.xyz += vCurrent.xyz * vCurrentDepthOffsetScale;
-        vPrev.xyz += vPrev.xyz * vPrevDepthOffsetScale;
-        vNext.xyz += vNext.xyz * vNextDepthOffsetScale;
-    }
-
 /*Clip near plane, the point behind view plane*/
     if (vCurrent.z > NEAR) {
         if (vPrev.z < NEAR && abs(order) == 1.0) {
@@ -102,6 +93,12 @@ void main() {
         } else if (vNext.z < NEAR && abs(order) == 2.0) {
             vCurrent = vNext + (vCurrent - vNext) * (NEAR - vNext.z) / (vCurrent.z - vNext.z);
         }
+    }
+
+    if (depthOffset != 0.0) {
+        vCurrent.xyz = applyDepthOffset(depthOffset, vCurrent.xyz, depthOffsetNear, proj[3][3]);
+        vPrev.xyz = applyDepthOffset(depthOffset, vPrev.xyz, depthOffsetNear, proj[3][3]);
+        vNext.xyz = applyDepthOffset(depthOffset, vNext.xyz, depthOffsetNear, proj[3][3]);
     }
 
     vec4 dCurrent = proj * vCurrent;

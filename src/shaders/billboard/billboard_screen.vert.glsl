@@ -60,8 +60,7 @@ void main() {
     vec4 posRTE = viewMatrixRTE * vec4(highDiff + lowDiff, 1.0);
 
     if (depthOffset != 0.0) {
-        float depthOffsetScale = getDepthOffsetScale(depthOffset, posRTE.xyz, depthOffsetNear);
-        posRTE.xyz += posRTE.xyz * depthOffsetScale;
+        posRTE.xyz = applyDepthOffset(depthOffset, posRTE.xyz, depthOffsetNear, projectionMatrix[3][3]);
     }
 
     vec4 projPos = projectionMatrix * posRTE;
