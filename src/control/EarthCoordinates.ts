@@ -36,6 +36,14 @@ const COPY_BUTTON_HTML = `<button type="button" class="og-coordinates-copy-btn" 
 
 const TYPE_HTML = [DECIMAL_TEMPLATE, DEGREE_TEMPLATE];
 
+function toDegMinSec(value: number): string {
+    // Round the whole angle to seconds first, so 60 seconds never appear
+    const seconds = Math.round(Math.abs(value) * 3600);
+    const deg = Math.floor(seconds / 3600);
+    const min = Math.floor((seconds % 3600) / 60);
+    return `${deg}°${min}'${seconds % 60}"`;
+}
+
 /**
  * Control displays mouse or screen center Earth coordinates.
  * @param {Boolean} [options.center] - Earth coordinates by screen center otherwise mouse pointer. False is default.
@@ -124,17 +132,8 @@ export class EarthCoordinates extends Control {
                 this._lonSideEl!.innerHTML = "W";
             }
 
-            let t = 0;
-
-            let deg = lat < 0 ? Math.ceil(lat) : Math.floor(lat);
-            let min = Math.floor((t = Math.abs(lat - deg) * 60));
-            let sec = Math.floor((t - min) * 6000) / 100.0;
-            this._latValEl!.innerHTML = Math.abs(deg) + "°" + min + "'" + sec.toFixed(0) + '"';
-
-            deg = lon < 0 ? Math.ceil(lon) : Math.floor(lon);
-            min = Math.floor((t = Math.abs(lon - deg) * 60));
-            sec = Math.floor((t - min) * 6000) / 100.0;
-            this._lonValEl!.innerHTML = Math.abs(deg) + "°" + min + "'" + sec.toFixed(0) + '"';
+            this._latValEl!.innerHTML = toDegMinSec(lat);
+            this._lonValEl!.innerHTML = toDegMinSec(lon);
         }
     }
 
