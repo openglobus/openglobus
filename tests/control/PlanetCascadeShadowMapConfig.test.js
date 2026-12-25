@@ -88,7 +88,7 @@ test("edits the settings of the shadow control of the renderer", () => {
     expect(renderer.shadows.method).toBe("HARD");
 
     const size = field(container, "Map size");
-    expect([...size.options].map((option) => option.value)).toEqual(["2048", "4096"]);
+    expect([...size.options].map((option) => option.value)).toEqual(["1024", "2048", "4096"]);
     change(size, "4096");
     expect(shadows.size).toBe(4096);
 
