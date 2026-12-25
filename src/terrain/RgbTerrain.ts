@@ -134,7 +134,7 @@ class RgbTerrain extends GlobusTerrain {
 
         this._imageDataCache = new LRUCache(options.imageDataCacheSize || 50);
 
-        this._minHeight = options.minHeight || -10000.0;
+        this._minHeight = options.minHeight ?? -10000.0;
         this._resolution = options.resolution || 0.1;
         this._rgbToHeight = resolveRgbToHeightFunc(options);
         this._encoding = options.rgbToHeightFunc
