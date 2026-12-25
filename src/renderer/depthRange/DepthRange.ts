@@ -48,6 +48,9 @@ export class DepthRange {
     /** Time of the frame the depths were read in, as of performance.now(). */
     public readAt: number;
 
+    /** True when the frame the depths were read in was orthographic. */
+    public isOrthographic: boolean;
+
     /** Nearest and farthest view depth of each tile, 4 numbers a tile, row by row from the bottom; farthest < 0 when empty. */
     public tiles: Float32Array;
     public columns: number;
@@ -70,6 +73,7 @@ export class DepthRange {
         this.forward = new Vec3();
         this.up = new Vec3();
         this.readAt = -Infinity;
+        this.isOrthographic = false;
         this.tiles = new Float32Array(0);
         this.columns = 0;
         this.rows = 0;
@@ -211,6 +215,7 @@ export class DepthRange {
         let forward = camera.getForward().clone();
         let up = camera.getUp().clone();
         let readAt = performance.now();
+        let isOrthographic = camera.isOrthographic;
 
         framebuffers[framebuffers.length - 1].readPixelBuffersAsync((fb) => {
             if (!this._framebuffers.includes(fb)) return;
@@ -225,6 +230,7 @@ export class DepthRange {
             this.forward.copy(forward);
             this.up.copy(up);
             this.readAt = readAt;
+            this.isOrthographic = isOrthographic;
 
             let range = [0.0, 0.0];
             this.getRange(range);
