@@ -51,7 +51,11 @@ moonLayer.add(
     })
 );
 
-planet.addControls([new control.TimelineControl(), new control.LayerSwitcher()]);
+planet.addControls([
+    new control.TimelineControl(),
+    new control.LayerSwitcher(),
+    new control.PlanetCascadeShadowMap({ excludeLayers: [moonLayer] })
+]);
 
 const eye = planet.ellipsoid.lonLatToCartesian(new LonLat(30, 5, 20000000));
 planet.camera.set(eye, new Vec3(), new Vec3(0, 0, 1));
