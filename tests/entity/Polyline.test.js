@@ -161,3 +161,13 @@ test("getColor4v does not apply Polyline opacity", () => {
     const opaqueColored = new Polyline({ path3v: makePaths(), color: "red", opacity: 0.3 });
     expect(opaqueColored.getColor4v().w).toBeCloseTo(1);
 });
+
+test("appendPath3v keeps the colors of the new segment when the first segment has none", () => {
+    const red = [1, 0, 0, 1];
+    const polyline = new Polyline({ path3v: makePaths().slice(0, 1), color: "blue" });
+
+    polyline.appendPath3v(makePaths()[1], [red, red]);
+
+    expect(polyline.getPathColors()[0]).toBeUndefined();
+    expect(polyline.getPathColors()[1]).toEqual([red, red]);
+});
