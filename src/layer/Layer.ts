@@ -602,6 +602,7 @@ class Layer {
                 if (this.isEqual(p._layers[i])) {
                     p.renderer && p.renderer.clearPickingColor(this);
                     p._layers.splice(i, 1);
+                    this.events.off("visibilitychange", p._onLayerVisibilityChanged);
                     p.updateVisibleLayers();
                     this.clear();
                     p.events.dispatch(p.events.layerremove, this);
