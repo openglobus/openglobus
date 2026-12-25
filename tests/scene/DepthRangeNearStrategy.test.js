@@ -7,7 +7,9 @@ function createScene(altitude, nearest) {
     const frustum = { near: 1, far: 1000 };
     const scene = { altitude, nearest, frustum };
     scene.depthRange = {
+        maxDistance: 50000,
         eye: new Vec3(6378137, 0, 0),
+        forward: new Vec3(0, 1, 0),
         readAt: -Infinity,
         requestRead: vi.fn(() => (scene.depthRange.readAt = performance.now())),
         getRange(out) {
@@ -21,10 +23,14 @@ function createScene(altitude, nearest) {
         handler: { idleMode: false },
         relativeCenter: new Vec3(),
         requestRedraw: vi.fn(),
-        setRelativeCenter: vi.fn((c) => scene.renderer.relativeCenter.copy(c))
+        setRelativeCenter: vi.fn((c = scene.camera.eye) => scene.renderer.relativeCenter.copy(c))
     };
     scene.camera = {
         eye: new Vec3(6378137, 0, 0),
+        eyeNorm: new Vec3(1, 0, 0),
+        slope: 1,
+        getUp: () => new Vec3(0, 0, 1),
+        getForward: () => new Vec3(0, 1, 0),
         isMoving: false,
         isFlying: () => false,
         frustums: [frustum],
@@ -54,43 +60,70 @@ test("is used by default, disableDepthRangeNear leaves the altitude alone", () =
     expect(scene.depthRange.requestRead).not.toHaveBeenCalled();
 });
 
-test("the altitude decides while nothing is near or the depths cannot be used", () => {
-    const strategy = new DepthRangeNearStrategy();
+test("the altitude strategy follows its rules in both projections", () => {
+    const strategy = new AltitudeNearPlaneStrategy();
 
-    for (const [altitude, near] of [
-        [50, 0.1],
-        [500, 1],
-        [5000, 50]
-    ]) {
-        const far = createScene(altitude, altitude);
-        strategy.applyNear(far.camera);
-        expect(far.frustum.near).toBe(near);
+    for (const isOrthographic of [false, true]) {
+        for (const [altitude, near] of [
+            [50, 0.1],
+            [500, 1],
+            [5000, 50]
+        ]) {
+            const scene = createScene(altitude, 0.1);
+            scene.camera.isOrthographic = isOrthographic;
+            strategy.applyNear(scene.camera);
+            expect(scene.frustum.near).toBe(near);
+
+            const { far } = scene.frustum;
+            strategy.applyDepthFar(scene.camera);
+            expect(scene.frustum.far).toBe(far);
+        }
+    }
+});
+
+test("the altitude does not matter above the ground, the plane is the closest one while nothing is seen", () => {
+    for (const altitude of [50, 5000, 1e7]) {
+        const scene = createScene(altitude, 1000);
+        new DepthRangeNearStrategy().applyNear(scene.camera);
+        expect(scene.frustum.near).toBe(10);
 
         const empty = createScene(altitude, Infinity);
+        empty.frustum.near = 3500;
         new DepthRangeNearStrategy().applyNear(empty.camera);
-        expect(empty.frustum.near).toBe(near);
+        expect(empty.frustum.near).toBe(0.01);
         expect(empty.depthRange.requestRead).toHaveBeenCalledTimes(1);
+    }
+});
 
-        const ortho = createScene(altitude, 0.1);
-        ortho.camera.reverseDepthActive = false;
-        strategy.applyNear(ortho.camera);
-        expect(ortho.frustum.near).toBe(near);
+test("the plane is close near the ground, even when the ground is out of the view", () => {
+    for (const [altitude, near] of [
+        [11, 10],
+        [9, 0.1],
+        [2, 0.1],
+        [1, 0.01],
+        [-1, 0.01]
+    ]) {
+        const scene = createScene(altitude, 1000);
+        new DepthRangeNearStrategy().applyNear(scene.camera);
+        expect(scene.frustum.near).toBeCloseTo(near, 6);
     }
 });
 
 test("the plane follows the nearest geometry by steps of ten times", () => {
     const strategy = new DepthRangeNearStrategy();
-    const scene = createScene(5000, 1000);
+    const scene = createScene(5000, 2e7);
 
     for (const [nearest, near] of [
-        [1000, 50],
-        [190, 10],
+        [2e7, 3500],
+        [30000, 1000],
+        [2500, 100],
+        [250, 10],
         [39, 1],
         [3.9, 0.1],
-        [0.3, 0.1],
-        [0, 0.1],
+        [0.3, 0.01],
+        [0, 0.01],
         [500, 10],
-        [1000, 50]
+        [2e7, 3500]
     ]) {
         scene.nearest = nearest;
         strategy.applyNear(scene.camera);
@@ -100,19 +133,46 @@ test("the plane follows the nearest geometry by steps of ten times", () => {
 
 test("the plane stays still while the nearest depth wavers around a step", () => {
     const strategy = new DepthRangeNearStrategy();
-    const scene = createScene(5000, 39);
+    const scene = createScene(5000, 190);
     strategy.applyNear(scene.camera);
+    expect(scene.frustum.near).toBe(1);
     scene.camera.setNearFar.mockClear();
 
-    for (const nearest of [41, 39, 60, 38, 79, 5]) {
+    for (const nearest of [210, 190, 300, 180, 390, 45]) {
         scene.nearest = nearest;
         strategy.applyNear(scene.camera);
     }
     expect(scene.camera.setNearFar).not.toHaveBeenCalled();
 
-    scene.nearest = 81;
+    scene.nearest = 430;
     strategy.applyNear(scene.camera);
     expect(scene.frustum.near).toBeCloseTo(10, 6);
+});
+
+test("the plane comes closer at once by the way of the camera, before new depths come", () => {
+    const strategy = new DepthRangeNearStrategy();
+    const scene = createScene(5000, 2e7);
+    strategy.applyNear(scene.camera);
+    expect(scene.frustum.near).toBe(3500);
+
+    scene.camera.isMoving = true;
+    scene.camera.eye.x -= 1.89e7;
+    strategy.applyNear(scene.camera);
+    expect(scene.frustum.near).toBeCloseTo(1000, 6);
+
+    // The nearest depth from so far is not exact, it may be here already
+    scene.camera.eye.x -= 1.1e6 - 5000;
+    strategy.applyNear(scene.camera);
+    expect(scene.frustum.near).toBe(0.01);
+});
+
+test("the plane is not so close that the horizon falls out of the depth buffer", () => {
+    for (const maxDistance of [1e5, 1e6, 2.6e7]) {
+        const scene = createScene(5000, Infinity);
+        scene.depthRange.maxDistance = maxDistance;
+        new DepthRangeNearStrategy().applyNear(scene.camera);
+        expect((scene.frustum.near / maxDistance) * 2 ** 24).toBeGreaterThan(0.99);
+    }
 });
 
 describe("the depths are read rarely, each time the main thread waits for the GPU", () => {
@@ -130,44 +190,51 @@ describe("the depths are read rarely, each time the main thread waits for the GP
         return scene.depthRange.requestRead.mock.calls.length;
     };
 
-    test("once a second while the camera stands or is moved", () => {
+    const createReadScene = (nearest) => {
+        const scene = createScene(5000, nearest);
+        scene.depthRange.requestRead = vi.fn(() => {
+            scene.depthRange.readAt = performance.now();
+            scene.depthRange.eye.copy(scene.camera.eye);
+            scene.depthRange.forward.copy(scene.camera.getForward());
+        });
+        return scene;
+    };
+
+    test("once a second while the camera stands, in each frame of the idle mode", () => {
         const strategy = new DepthRangeNearStrategy();
-        const scene = createScene(5000, 5000);
+        const scene = createReadScene(5000);
         expect(drawSecond(scene, strategy)).toBe(1);
 
-        scene.camera.isMoving = true;
-        expect(drawSecond(scene, strategy, () => (scene.camera.eye.x += 1))).toBe(1);
-
-        scene.renderer.handler.idleMode = true;
-        expect(drawSecond(scene, strategy, () => (scene.camera.eye.x += 1))).toBe(1);
-    });
-
-    test("in each frame of a flight, and of the idle mode while the camera stands", () => {
-        const strategy = new DepthRangeNearStrategy();
-        const scene = createScene(5000, 5000);
-        scene.camera.isFlying = () => true;
-        expect(drawSecond(scene, strategy)).toBe(50);
-
-        scene.camera.isFlying = () => false;
         scene.renderer.handler.idleMode = true;
         expect(drawSecond(scene, strategy)).toBe(50);
     });
 
-    test("at once when the camera may have come up to something", () => {
+    test("once in a hundred meters of a movement, or in a half of the way to the nearest", () => {
+        for (const [nearest, step, reads] of [
+            [60, 1, 0],
+            [60, 10, 4],
+            [5000, 10, 0],
+            [5000, 200, 3]
+        ]) {
+            const strategy = new DepthRangeNearStrategy();
+            const scene = createReadScene(nearest);
+            drawSecond(scene, strategy);
+
+            scene.camera.isMoving = true;
+            expect(drawSecond(scene, strategy, () => (scene.camera.eye.x += step))).toBe(reads);
+        }
+    });
+
+    test("when the camera turns, something close may come into the view", () => {
         const strategy = new DepthRangeNearStrategy();
-        const scene = createScene(5000, 100);
-        strategy.applyNear(scene.camera);
-        expect(scene.frustum.near).toBeCloseTo(10, 6);
-        scene.depthRange.requestRead.mockClear();
+        const scene = createReadScene(5000);
+        drawSecond(scene, strategy);
 
+        let angle = 0;
+        scene.camera.getForward = () => new Vec3(Math.sin(angle), Math.cos(angle), 0);
         scene.camera.isMoving = true;
-        scene.camera.eye.x += 79;
-        strategy.applyNear(scene.camera);
-        expect(scene.depthRange.requestRead).not.toHaveBeenCalled();
-
-        scene.camera.eye.x += 2;
-        strategy.applyNear(scene.camera);
-        expect(scene.depthRange.requestRead).toHaveBeenCalledTimes(1);
+        expect(drawSecond(scene, strategy, () => (angle = 0.2))).toBe(0);
+        expect(drawSecond(scene, strategy, () => (angle += Math.PI / 100))).toBeGreaterThan(4);
     });
 
     test("at once when the camera stops, a moved one asks for the next frame", () => {
@@ -191,6 +258,17 @@ describe("the depths are read rarely, each time the main thread waits for the GP
         strategy.applyNear(scene.camera);
         expect(scene.depthRange.requestRead).toHaveBeenCalledTimes(1);
     });
+});
+
+test("the depths of an orthographic frame are not taken in the perspective", () => {
+    const strategy = new DepthRangeNearStrategy();
+    const scene = createScene(500, -90);
+    scene.depthRange.isOrthographic = true;
+    scene.frustum.near = -50;
+    scene.camera.focusDistance = 500;
+
+    strategy.applyNear(scene.camera);
+    expect(scene.frustum.near).toBe(10);
 });
 
 test("the relative center moves to the camera near geometry, once in ten kilometers", () => {
@@ -219,7 +297,8 @@ test("the relative center moves to the camera near geometry, once in ten kilomet
 describe("orthographic far plane", () => {
     const HORIZON = 700000;
 
-    // Depths come three frames later. What is behind the far plane of the previous frame is not in them, as tiles are collected before
+    // Depths come three frames later. What is behind the far plane the previous frame ended with is not in them, as tiles are collected before.
+    // scene.far is the far plane of the image
     function createOrthoScene(viewHeight, farthest) {
         const scene = createScene(5000, 100);
         const { frustum, camera, depthRange, renderer } = scene;
@@ -238,15 +317,17 @@ describe("orthographic far plane", () => {
                     depthRange.readAt = read.time;
                     read = null;
                 }
+                prevFar = frustum.far;
                 strategy.applyNear(camera);
+                scene.far = frustum.far;
+                strategy.applyDepthFar(camera);
                 vi.advanceTimersByTime(8);
                 if (isRequested && !read) {
                     const drawn = scene.objects.filter((d) => d < Math.min(prevFar, frustum.far));
                     read = { age: 0, farthest: Math.max(...drawn), time: performance.now() };
                 }
                 isRequested = false;
-                prevFar = frustum.far;
-                scene.fars.push(frustum.far);
+                scene.fars.push(scene.far);
                 vi.advanceTimersByTime(8);
             }
         };
@@ -266,6 +347,7 @@ describe("orthographic far plane", () => {
         renderer.handler.getHeight = () => 1000;
         camera.isOrthographic = true;
         camera.reverseDepthActive = false;
+        camera.update = () => {};
 
         depthRange.maxDistance = HORIZON;
         depthRange.requestRead = vi.fn(() => (isRequested = true));
@@ -278,7 +360,7 @@ describe("orthographic far plane", () => {
     }
 
     // Size of a depth step in screen pixels
-    const getStep = ({ frustum }) => (frustum.far / 2 ** 24 / (frustum.top - frustum.bottom)) * 1000;
+    const getStep = ({ frustum, far }) => (far / 2 ** 24 / (frustum.top - frustum.bottom)) * 1000;
 
     beforeEach(() => vi.useFakeTimers({ toFake: ["performance"] }));
     afterEach(() => vi.useRealTimers());
@@ -289,18 +371,49 @@ describe("orthographic far plane", () => {
             const scene = createOrthoScene(viewHeight, 500);
 
             scene.draw(strategy);
-            expect(scene.frustum.far).toBeGreaterThan(HORIZON);
-            expect(scene.frustum.near).toBe(50);
+            expect(scene.far).toBeGreaterThan(HORIZON);
+            expect(scene.frustum.near).toBe(0.01);
 
             scene.draw(strategy, 50);
             expect(getStep(scene)).toBeGreaterThan(0.05);
             expect(getStep(scene)).toBeLessThan(0.13);
 
-            const { far } = scene.frustum;
+            const { far } = scene;
             scene.fars.length = 0;
             scene.move(strategy, 100);
             expect(new Set(scene.fars)).toEqual(new Set([far]));
         }
+    });
+
+    test("the near plane goes behind the camera when the bottom of the view begins under the ground", () => {
+        const strategy = new DepthRangeNearStrategy();
+        const scene = createOrthoScene(400, 5000);
+        const tilt = (degrees, altitude) => {
+            const a = (degrees * Math.PI) / 180;
+            scene.altitude = altitude;
+            scene.camera.slope = Math.sin(a);
+            scene.camera.getUp = () => new Vec3(Math.cos(a), 0, Math.sin(a));
+            scene.draw(strategy);
+            return scene.frustum.near;
+        };
+
+        expect(tilt(90, 5)).toBe(0.01);
+        expect(tilt(30, 300)).toBe(0.01);
+
+        for (const [degrees, altitude] of [
+            [30, 100],
+            [10, 60],
+            [10, -50]
+        ]) {
+            // Height of the lowest ray where it begins
+            const a = (degrees * Math.PI) / 180;
+            const start = altitude - 200 * Math.cos(a) - tilt(degrees, altitude) * Math.sin(a);
+            expect(start).toBeGreaterThan(0);
+            expect(start).toBeLessThan(100);
+        }
+
+        expect(tilt(0, 50)).toBeCloseTo(0);
+        expect(tilt(-20, 50)).toBeCloseTo(0);
     });
 
     test("the widest range does not flicker when the camera moves in a part of frames only", () => {
@@ -308,7 +421,7 @@ describe("orthographic far plane", () => {
         const scene = createOrthoScene(4, 500);
         scene.draw(strategy, 50);
 
-        const { far } = scene.frustum;
+        const { far } = scene;
         scene.fars.length = 0;
         for (let i = 0; i < 100; i++) {
             scene.camera.isMoving = i % 3 === 0;
@@ -324,26 +437,51 @@ describe("orthographic far plane", () => {
 
         scene.objects = Array.from({ length: 400 }, (_, i) => 100 + i * 500);
         scene.move(strategy, 500);
-        expect(scene.frustum.far).toBeGreaterThan(200000);
+        expect(scene.far).toBeGreaterThan(200000);
     });
 
     test("does not cut off what stands behind a gap once the camera stops", () => {
         const strategy = new DepthRangeNearStrategy();
         const scene = createOrthoScene(4, 500);
         scene.draw(strategy, 50);
-        expect(scene.frustum.far).toBeLessThan(10000);
+        expect(scene.far).toBeLessThan(10000);
 
         scene.objects = [100, 50000];
         scene.move(strategy, 20);
         scene.draw(strategy, 200);
-        expect(scene.frustum.far).toBeGreaterThan(50000);
-        expect(scene.frustum.far).toBeLessThan(50000 * 2.6);
+        expect(scene.far).toBeGreaterThan(50000);
+        expect(scene.far).toBeLessThan(50000 * 2.6);
+    });
+
+    test("the depths are drawn up to the horizon, the image does not change its far plane for them", () => {
+        const strategy = new DepthRangeNearStrategy();
+        const scene = createOrthoScene(4, 500);
+        scene.draw(strategy, 50);
+
+        const { far } = scene;
+        expect(far).toBeLessThan(10000);
+        expect(scene.frustum.far).toBeGreaterThan(HORIZON);
+
+        scene.fars.length = 0;
+        scene.move(strategy, 20);
+        scene.draw(strategy, 200);
+        expect(new Set(scene.fars)).toEqual(new Set([far]));
+    });
+
+    test("finds what stands behind a gap while the camera moves", () => {
+        const strategy = new DepthRangeNearStrategy();
+        const scene = createOrthoScene(4, 500);
+        scene.draw(strategy, 50);
+
+        scene.objects = [100, 50000];
+        scene.move(strategy, 100);
+        expect(scene.far).toBeGreaterThan(50000);
     });
 
     test("the depths are read once a second, and not at all from high up", () => {
         const space = createOrthoScene(1e7, 6e6);
         space.draw(new DepthRangeNearStrategy(), 20);
-        expect(space.frustum.far).toBeGreaterThan(6378137 * 2);
+        expect(space.far).toBeGreaterThan(6378137 * 2);
         expect(space.depthRange.requestRead).not.toHaveBeenCalled();
         expect(space.renderer.requestRedraw).not.toHaveBeenCalled();
 
