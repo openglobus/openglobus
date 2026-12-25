@@ -117,8 +117,9 @@ class WMS extends XYZ {
         height: number = 256,
         extra?: string
     ): string {
+        const separator = !url.includes("?") ? "?" : /[?&]$/.test(url) ? "" : "&";
         return (
-            `${url}?LAYERS=${layers}&FORMAT=${format}&SERVICE=WMS&VERSION=${version}&REQUEST=${request}&SRS=${srs}&BBOX=${bbox}&WIDTH=${width}&HEIGHT=${height}` +
+            `${url}${separator}LAYERS=${layers}&FORMAT=${format}&SERVICE=WMS&VERSION=${version}&REQUEST=${request}&SRS=${srs}&BBOX=${bbox}&WIDTH=${width}&HEIGHT=${height}` +
             (extra ? `&${extra}` : "")
         );
     }
