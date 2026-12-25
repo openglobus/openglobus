@@ -1,0 +1,41 @@
+{
+    "name": "@openglobus/ext-mvt",
+    "version": "0.1.0",
+    "description": "Mapbox Vector Tiles for openglobus: place names overlay for satellite imagery",
+    "type": "module",
+    "license": "Apache-2.0",
+    "keywords": [
+        "openglobus-extension",
+        "mvt",
+        "vector-tiles",
+        "labels"
+    ],
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "import": "./dist/index.js"
+        },
+        "./fonts/*": "./dist/fonts/*"
+    },
+    "files": [
+        "dist/"
+    ],
+    "sideEffects": false,
+    "scripts": {
+        "build": "vite build && tsc --emitDeclarationOnly",
+        "dev": "vite build --watch",
+        "fonts": "node fonts/charset.mjs && bash fonts/build.sh"
+    },
+    "dependencies": {
+        "earcut": "~3.0.2"
+    },
+    "peerDependencies": {
+        "@openglobus/og": "^1.0.0-rc.52"
+    },
+    "devDependencies": {
+        "@openglobus/og": "file:../..",
+        "@types/earcut": "~3.0.0",
+        "typescript": "^5.8.3",
+        "vite": "^8.3.5"
+    }
+}
