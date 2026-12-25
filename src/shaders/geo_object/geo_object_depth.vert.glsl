@@ -58,7 +58,7 @@ void main(void) {
     gl_Position.z += projectionMatrix[3][2] * (depthNearScale - 1.0);
 
     // Depth clamp without EXT_depth_clamp:
-    // casters in front of near are not clipped, but get its depth.
+    // casters in front of near are not clipped.
     // The depth is squeezed here and restored in the fragment shader.
     float depth = gl_Position.z;
     gl_Position.z = mix(depth, gl_Position.w, casterDepthShare);

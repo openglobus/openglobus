@@ -130,7 +130,7 @@ function getDistanceFromPixel(x: number, y: number, camera: Camera, framebuffer:
  * @param {number} [options.depthBiasWorld=1] - Occlusion bias of the receivers in meters.
  * @param {number} [options.normalBias=0.45] - Offset of the receiver point along its normal in meters.
  * @param {number} [options.casterDistance=0] - How far in front of the near plane the casters are drawn too, in meters.
- * They get the depth of the near plane. Only for an orthographic camera.
+ * Their depth is below 0. Only for an orthographic camera.
  * @param {LonLat|Array.<number>} [options.lonLat] - Start position with a planet, `[lon, lat, height]`. Without
  * lonLat and eye the camera looks down at lon 0, lat 0 from the focus distance.
  * @param {LonLat|Array.<number>} [options.lookLonLat] - Point to look at with a planet, `[lon, lat, height]`.

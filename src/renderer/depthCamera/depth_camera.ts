@@ -45,7 +45,7 @@ export function depth_camera() {
 
                 gl_Position =  m * vec4(highDiff * step(1.0, length(highDiff)) + lowDiff, 1.0);
 
-                // Depth clamp without EXT_depth_clamp: casters in front of near are not clipped, but get its depth.
+                // Depth clamp without EXT_depth_clamp: casters in front of near are not clipped.
                 // The depth is squeezed here and restored in the fragment shader.
                 float depth = gl_Position.z;
                 gl_Position.z = mix(depth, gl_Position.w, casterDepthShare);
@@ -61,7 +61,7 @@ export function depth_camera() {
             layout(location = 0) out vec4 depthColor;
 
             void main(void) {
-                float depth = clamp(gl_FragCoord.z + casterDepthOffset, 0.0, 1.0);
+                float depth = min(gl_FragCoord.z + casterDepthOffset, 1.0);
                 depthColor = vec4(depth, depth, depth, 1.0);
             }`
     });
