@@ -3,10 +3,13 @@ precision highp float;
 
 uniform float frustumPickingColor;
 
+in float depthNearScale;
+
 layout (location = 0) out vec4 frustumColor;
 layout (location = 1) out vec4 depthColor;
 
 void main() {
     frustumColor = vec4(frustumPickingColor, frustumPickingColor, frustumPickingColor, 1.0);
-    depthColor = vec4(gl_FragCoord.z, gl_FragCoord.z, gl_FragCoord.z, 1.0);
+    float depth = gl_FragCoord.z / depthNearScale;
+    depthColor = vec4(depth, depth, depth, 1.0);
 }

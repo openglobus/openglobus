@@ -319,6 +319,23 @@ class ShaderProgram {
         return program;
     }
 
+    /**
+     * Returns a new program of the same material, not compiled and with no handler.
+     * @returns {ShaderProgram}
+     */
+    public clone(): ShaderProgram {
+        return new ShaderProgram(this.name, this._material);
+    }
+
+    /**
+     * True if the shader sources mention the name.
+     * @param {string} name - Define name.
+     * @returns {boolean}
+     */
+    public usesDefine(name: string): boolean {
+        return this.vertexShader.includes(name) || this.fragmentShader.includes(name);
+    }
+
     protected _createVariant(mask: number): ShaderProgram {
         const defines: ProgramDefines = { ...this._defines };
 
@@ -541,7 +558,10 @@ class ShaderProgram {
     protected _getShaderCompileStatus(shader: WebGLShader, src: string): boolean {
         if (!this.gl) return false;
 
-        this.gl.shaderSource(shader, injectDefines(src, this._defineHeader));
+        this.gl.shaderSource(
+            shader,
+            injectDefines(src, defineHeader(this._handler?._defines || {}) + this._defineHeader)
+        );
         this.gl.compileShader(shader);
         if (!this.gl.getShaderParameter(shader, this.gl.COMPILE_STATUS)) {
             cons.logErr(`Shader program "${this.name}":${this.gl.getShaderInfoLog(shader)}.`);

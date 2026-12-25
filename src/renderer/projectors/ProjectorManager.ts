@@ -247,20 +247,20 @@ export class ProjectorManager {
      * normally — we never overwrite that slot with the shared array texture.
      */
     protected _rebindFramebufferToLayer(projector: Projector): boolean {
-        const gl = this._renderer.handler.gl;
-        if (!gl) return false;
+        if (!this._renderer.handler.gl) return false;
 
         const fb = projector.depthCamera.framebuffer;
         if (!fb._fbo) return false;
 
         fb.activate();
         fb.bindOutputTextureLayer(this._depthArrayTexture, projector._slot);
-        const status = fb.checkStatus();
+        const isComplete = fb.validateComplete(
+            `ProjectorManager._rebindFramebufferToLayer(): framebuffer incomplete, slot=${projector._slot}. ` +
+                `Check float color-buffer support for R32F.`
+        );
         fb.deactivate();
 
-        if (status !== gl.FRAMEBUFFER_COMPLETE) {
-            console.warn(`ProjectorManager._rebindFramebufferToLayer(): framebuffer incomplete after framebufferTextureLayer
-                (status=${fb.statusToText(status)}, slot=${projector._slot}). Check float color-buffer support for R32F.`);
+        if (!isComplete) {
             return false;
         }
 

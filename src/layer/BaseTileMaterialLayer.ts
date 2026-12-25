@@ -102,6 +102,7 @@ export abstract class BaseTileMaterialLayer extends Layer {
         } else {
             const segment = material.segment;
             const layerId = this.__id;
+            let isNativeReady = false;
 
             if (segment.passReady || this._allowsLoadWithoutPassReady()) {
                 let node = segment.node;
@@ -114,6 +115,8 @@ export abstract class BaseTileMaterialLayer extends Layer {
                         const mat = seg.materials[layerId];
                         if (!mat || !mat.isReady) {
                             targetNode = node;
+                        } else if (seg.tileZoom === this.maxNativeZoom) {
+                            isNativeReady = true;
                         }
                     }
 
@@ -130,10 +133,16 @@ export abstract class BaseTileMaterialLayer extends Layer {
                     if (!mat.isReady && !mat.isLoading) {
                         this._triggerDefaultMaterialLoad(mat, material, targetNode, forceLoading);
                     }
+
+                    isNativeReady = false;
                 }
             }
 
             this._applyReadyParentTexture(material, segment, layerId);
+
+            if (isNativeReady) {
+                material.textureNotExists();
+            }
         }
 
         return material.texOffset;

@@ -9,13 +9,8 @@ vec3 applyProjectorDecal(vec3 surfaceColor, vec4 projectorDecal) {
 }
 #endif
 
-// cascadeShadows.glsl takes its defines from shadows.glsl
-#if defined(USE_SHADOW_MAPS) || defined(USE_CASCADE_SHADOWS)
+#ifdef USE_SHADOW_MAPS
 #include "./shadows.glsl"
-#endif
-
-#ifdef USE_CASCADE_SHADOWS
-#include "./cascadeShadows.glsl"
 #endif
 
 void applyLightingFeatureProjectors(vec3 rtcPos, vec3 normal, out vec4 projectorDecal, out vec3 projectorLight) {
@@ -28,12 +23,9 @@ void applyLightingFeatureProjectors(vec3 rtcPos, vec3 normal, out vec4 projector
 }
 
 float getLightingFeatureShadowVisibility(vec3 rtcPos, vec3 normal) {
-    float visibility = 1.0;
     #ifdef USE_SHADOW_MAPS
-    visibility *= getShadowMapsDirectVisibility(rtcPos, normal);
+    return getShadowMapsDirectVisibility(rtcPos, normal, dFdx(rtcPos), dFdy(rtcPos));
+    #else
+    return 1.0;
     #endif
-    #ifdef USE_CASCADE_SHADOWS
-    visibility *= getCascadeShadowDirectVisibility(rtcPos, normal);
-    #endif
-    return visibility;
 }

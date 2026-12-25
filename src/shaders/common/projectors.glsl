@@ -33,6 +33,8 @@ uniform highp sampler2DArray u_projectorDepthArray;
 // Image/video sources, each TEXTURE_2D at its own size, multiplied with u_projectorColor (see applyProjector()).
 uniform sampler2D u_projectorSource[PROJECTOR_MAX_SOURCES];
 
+#include "./depthCamera.glsl"
+
 // Enables 3x3 depth filtering.
 // 1 = smoother occlusion edges; 0 = faster, hard depth comparison.
 #ifndef PROJECTOR_PCF
@@ -90,13 +92,7 @@ uniform sampler2D u_projectorSource[PROJECTOR_MAX_SOURCES];
 #endif
 
 float linearizeProjectorDepth(int index, float depth) {
-    float near = u_projectorDepthRange[index].x;
-    float far = u_projectorDepthRange[index].y;
-    float ndc = depth * 2.0 - 1.0;
-    float perspective = (2.0 * near * far) / max(far + near - ndc * (far - near), 1e-6);
-    float orthographic = near + depth * (far - near);
-
-    return mix(perspective, orthographic, step(0.5, u_projectorParams[index].w));
+    return linearizeDepthCameraDepth(u_projectorParams[index], u_projectorDepthRange[index], depth);
 }
 
 float sampleProjectorDepth(int index, vec2 uv) {
@@ -126,7 +122,7 @@ float getProjectorVisibility(int projectorIndex, vec3 rtcPos, vec3 normal, out v
     float ndotl = max(dot(N, projectorLightDir), 0.0);
 
     float texelScale = u_projectorDepthRange[projectorIndex].z;
-    float texelWorld = mix(length(toProjector) * texelScale, texelScale, step(0.5, u_projectorParams[projectorIndex].w));
+    float texelWorld = mix(length(toProjector) * texelScale, texelScale, isDepthCameraOrthographic(u_projectorParams[projectorIndex]));
 
     float slopeTexels = min((1.0 - ndotl) / max(ndotl, 0.05) * PROJECTOR_SLOPE_DEPTH_BIAS, PROJECTOR_MAX_SLOPE_DEPTH_BIAS);
     float slopeBiasWorld = slopeTexels * texelWorld;

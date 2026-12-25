@@ -18,18 +18,14 @@ import { MAX_FLOAT, randomi } from "../math";
 import { Scene } from "../scene/Scene";
 import { screenFrame } from "../shaders/screenFrame";
 import { toneMappingProgram } from "../shaders/tone_mapping/toneMapping";
-import {
-    LIGHTING_FEATURE_CASCADE_SHADOWS,
-    LIGHTING_FEATURE_PROJECTORS,
-    LIGHTING_FEATURE_SHADOW_MAPS
-} from "../shaders/common/uniforms";
+import { LIGHTING_FEATURE_PROJECTORS, LIGHTING_FEATURE_SHADOW_MAPS } from "../shaders/common/uniforms";
 import type { IDeferredShadingPass } from "./IDeferredShadingPass";
 import type { ITransparencyPass } from "./ITransparencyPass";
 import { PhongDeferredShading } from "./PhongDeferredShading";
 import { ProjectorManager } from "./projectors/ProjectorManager";
-import { CascadeShadowManager } from "./cascadeShadows/CascadeShadowManager";
 import { ShadowManager } from "./shadows/ShadowManager";
 import { DepthCameraHandler } from "./depthCamera/DepthCameraHandler";
+import { DepthRange } from "./depthRange/DepthRange";
 import { TextureResourceManager } from "../utils/TextureResourceManager";
 import type { RendererTextureRequest } from "../utils/TextureResourceManager";
 import { WOITPass } from "./WOITPass";
@@ -215,6 +211,13 @@ class Renderer {
     public activeCamera: Camera;
 
     /**
+     * Point the coordinates of the entities are taken from on the GPU, set with setRelativeCenter().
+     * @public
+     * @type {Vec3}
+     */
+    public readonly relativeCenter: Vec3;
+
+    /**
      * Renderer events. Represents interface for setting events like mousemove, predraw, keypress etc.
      * @public
      * @type {RendererEvents}
@@ -348,9 +351,10 @@ class Renderer {
     public _lightDiffuse: Float32Array;
     public _lightSpecular: Float32Array;
     public projectors: ProjectorManager;
-    public cascadeShadowManager: CascadeShadowManager;
     public shadows: ShadowManager;
     public depthCameraHandler: DepthCameraHandler;
+
+    public depthRange: DepthRange;
 
     //public lightColor: Float32Array;
     //public lightIntensity: number;
@@ -385,9 +389,9 @@ class Renderer {
         this._lightDiffuse = new Float32Array(3);
         this._lightSpecular = new Float32Array(4);
         this.projectors = new ProjectorManager(this);
-        this.cascadeShadowManager = new CascadeShadowManager(this);
         this.shadows = new ShadowManager(this);
         this.depthCameraHandler = new DepthCameraHandler(this);
+        this.depthRange = new DepthRange(this);
 
         this.lightAmbient = params.lightAmbient || [0.2, 0.2, 0.2];
         this.lightDiffuse = params.lightDiffuse || [1, 1, 1];
@@ -406,6 +410,8 @@ class Renderer {
         this._scenesArr = [];
 
         this.scenes = {};
+
+        this.relativeCenter = new Vec3();
 
         this.activeCamera = new Camera({
             width: this.handler.canvas?.width,
@@ -708,8 +714,9 @@ class Renderer {
         }
     }
 
-    public setRelativeCenter(c?: Vec3) {
-        this.events.dispatch(this.events.changerelativecenter, c || this.activeCamera.eye);
+    public setRelativeCenter(c: Vec3 = this.activeCamera.eye) {
+        this.relativeCenter.copy(c);
+        this.events.dispatch(this.events.changerelativecenter, c);
         this.requestRedraw();
     }
 
@@ -868,8 +875,7 @@ class Renderer {
     public get activeLightingFeatures(): number {
         return (
             (this.projectors.activeCount > 0 ? LIGHTING_FEATURE_PROJECTORS : 0) |
-            (this.shadows.activeCount > 0 ? LIGHTING_FEATURE_SHADOW_MAPS : 0) |
-            (this.cascadeShadowManager.activeCount > 0 ? LIGHTING_FEATURE_CASCADE_SHADOWS : 0)
+            (this.shadows.activeCount > 0 ? LIGHTING_FEATURE_SHADOW_MAPS : 0)
         );
     }
 
@@ -880,23 +886,14 @@ class Renderer {
      * @param {ShaderProgram} program - Activated program.
      * @param {number} [projectorUnit] - First texture unit for projectors.
      * @param {number} [shadowUnit] - Texture unit for shadow maps.
-     * @param {number} [cascadeUnit] - Texture unit for cascade shadows.
      */
-    public bindLightingFeatures(
-        program: ShaderProgram,
-        projectorUnit?: number,
-        shadowUnit?: number,
-        cascadeUnit?: number
-    ) {
+    public bindLightingFeatures(program: ShaderProgram, projectorUnit?: number, shadowUnit?: number) {
         const u = program.uniforms;
         if (u.u_projectorCount) {
             this.projectors.bindForward(program, projectorUnit);
         }
         if (u.u_shadowMapCount) {
             this.shadows.bindForward(program, shadowUnit);
-        }
-        if (u.u_cascadeShadowCount) {
-            this.cascadeShadowManager.bindForward(program, cascadeUnit);
         }
     }
 
@@ -1073,6 +1070,7 @@ class Renderer {
         this.depthFramebuffer.init();
 
         this.handler.addProgram(depthPack());
+        this.depthRange.init();
 
         this.depthPackFramebuffer = new Framebuffer(this.handler, {
             width: this.depthFramebuffer.width,
@@ -1201,7 +1199,6 @@ class Renderer {
         this._initializeScenes();
 
         this.depthCameraHandler.init();
-        this.cascadeShadowManager.init();
 
         this._initializeControls();
 
@@ -1888,6 +1885,8 @@ class Renderer {
             this._readDepthBuffer();
         }
 
+        this.depthRange.frame();
+
         // Tone mapping followed by rendering on the screen
         this._screenFrame();
 
@@ -2230,7 +2229,7 @@ class Renderer {
         let d = invPV.mulVec4(ndc).affinity().toVec3().subA(camera.eye);
         let zView = d.dot(camera.getForward());
 
-        if (zView <= 0) {
+        if (zView <= 0 && !camera.isOrthographic) {
             return;
         }
 
@@ -2295,7 +2294,20 @@ class Renderer {
 
         if (isOrtho === this.activeCamera.isOrthographic) return;
 
-        const dist = isOrtho ? await this.getDepthMinDistanceAsync() : 0;
+        const { depthRange, activeCamera } = this;
+        const range = [0.0, 0.0];
+        let dist = 0.0;
+
+        if (isOrtho) {
+            const isActual =
+                depthRange.eye.equal(activeCamera.eye) && depthRange.forward.equal(activeCamera.getForward());
+
+            if (!isActual || !depthRange.getRange(range)) {
+                dist = await this.getDepthMinDistanceAsync();
+            } else if (!depthRange.isOrthographic) {
+                dist = range[0];
+            }
+        }
 
         if (request !== this._projectionRequest) return;
 
@@ -2372,6 +2384,7 @@ class Renderer {
 
         this.depthFramebuffer = null;
         this.depthPackFramebuffer = null;
+        this.depthRange.destroy();
         this.forwardFramebuffer = null;
         this.hdrFramebuffer = null;
         this.toneMappingFramebuffer = null;
@@ -2389,7 +2402,6 @@ class Renderer {
 
         this._textureResourceManager.clear();
         this.projectors.clear();
-        this.cascadeShadowManager.destroy();
         this.depthCameraHandler.destroy();
         this.shadows.clear();
 

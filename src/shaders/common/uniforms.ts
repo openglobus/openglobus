@@ -22,6 +22,7 @@ export const projectorUniforms = {
 
 export const shadowMapUniforms = {
     u_shadowMapCount: "int",
+    u_shadowMapCameraEye: "vec3",
     u_shadowMapLayer: "intxx",
     u_shadowMapViewProjRTE: "mat4",
     u_shadowMapEyeRel: "vec3",
@@ -30,28 +31,15 @@ export const shadowMapUniforms = {
     u_shadowMapDepthArray: "sampler2darray"
 };
 
-export const cascadeShadowUniforms = {
-    u_cascadeShadowCount: "int",
-    u_cascadeShadowLayer: "intxx",
-    u_cascadeShadowViewProjRTE: "mat4",
-    u_cascadeShadowEyeRel: "vec3",
-    u_cascadeShadowParams: "vec4",
-    u_cascadeShadowSplits: "vec4",
-    u_cascadeShadowViewForward: "vec3",
-    u_cascadeShadowDepthArray: "sampler2darray"
-};
-
 /** Uniforms of lightingFeatures.glsl; the ones of a feature switched off are inactive in that variant. */
 export const lightingFeatureUniforms = {
     ...projectorUniforms,
-    ...shadowMapUniforms,
-    ...cascadeShadowUniforms
+    ...shadowMapUniforms
 };
 
 /** Uniforms of programs that receive shadows but no projectors. */
 export const shadowFeatureUniforms = {
-    ...shadowMapUniforms,
-    ...cascadeShadowUniforms
+    ...shadowMapUniforms
 };
 
 /**
@@ -61,17 +49,14 @@ export const shadowFeatureUniforms = {
  */
 export const lightingFeatureDefines = {
     USE_PROJECTORS: false,
-    USE_SHADOW_MAPS: false,
-    USE_CASCADE_SHADOWS: false
+    USE_SHADOW_MAPS: false
 };
 
 /** Switch defines of programs that receive shadows but no projectors. */
 export const shadowFeatureDefines = {
-    USE_SHADOW_MAPS: false,
-    USE_CASCADE_SHADOWS: false
+    USE_SHADOW_MAPS: false
 };
 
 /** Bits of the lighting feature switches in variant masks. */
 export const LIGHTING_FEATURE_PROJECTORS = variantBit("USE_PROJECTORS");
 export const LIGHTING_FEATURE_SHADOW_MAPS = variantBit("USE_SHADOW_MAPS");
-export const LIGHTING_FEATURE_CASCADE_SHADOWS = variantBit("USE_CASCADE_SHADOWS");

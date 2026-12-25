@@ -1,9 +1,5 @@
 import { Planet } from "../../src/scene/Planet";
-import {
-    LIGHTING_FEATURE_CASCADE_SHADOWS,
-    LIGHTING_FEATURE_PROJECTORS,
-    LIGHTING_FEATURE_SHADOW_MAPS
-} from "../../src/shaders/common/uniforms";
+import { LIGHTING_FEATURE_PROJECTORS, LIGHTING_FEATURE_SHADOW_MAPS } from "../../src/shaders/common/uniforms";
 import * as shaders from "../../src/shaders/segment/segment";
 
 /**
@@ -37,16 +33,14 @@ describe("Planet forward terrain program", () => {
         expect(projectors).not.toBe(terrain);
         expect(projectors._defines).toMatchObject({
             USE_PROJECTORS: true,
-            USE_SHADOW_MAPS: false,
-            USE_CASCADE_SHADOWS: false
+            USE_SHADOW_MAPS: false
         });
         expect(planet._terrainForwardProgram()).toBe(projectors);
 
-        renderer.activeLightingFeatures = LIGHTING_FEATURE_SHADOW_MAPS | LIGHTING_FEATURE_CASCADE_SHADOWS;
+        renderer.activeLightingFeatures = LIGHTING_FEATURE_SHADOW_MAPS;
         expect(planet._terrainForwardProgram()._defines).toMatchObject({
             USE_PROJECTORS: false,
-            USE_SHADOW_MAPS: true,
-            USE_CASCADE_SHADOWS: true
+            USE_SHADOW_MAPS: true
         });
 
         renderer.activeLightingFeatures = 0;

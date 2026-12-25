@@ -125,7 +125,7 @@ export class QuadTreeStrategy {
      * @type {number}
      */
     protected _lodSize: number;
-    protected _curLodSize: number;
+    public _curLodSize: number;
     protected _minLodSize: number;
     public _maxLodSize: number;
 
@@ -152,6 +152,12 @@ export class QuadTreeStrategy {
      * @public
      */
     public _viewWalkFrame: number = 0;
+
+    /**
+     * Shadow map collection, marks the nodes it took in place of all the ones under them.
+     */
+    public _viewShadowMergedMark: number = 0;
+    protected _viewShadowMergedTaken: boolean = false;
 
     /**
      * Neighbor search counter, an opaque node of the current frame is marked with it.
@@ -407,15 +413,39 @@ export class QuadTreeStrategy {
     }
 
     protected _addViewCameraOpaqueNode(slot: number, camera: Camera, frustumMask: number, node: Node) {
+        if (this._viewShadowMergedTaken && this._isUnderViewShadowMergedNode(node)) {
+            return;
+        }
+
         const inFrustum = node.getFrustumMask(camera) & frustumMask;
         if (inFrustum) {
             this._addViewCameraNode(slot, node, inFrustum);
         }
     }
 
+    /** Whether the view camera has taken the node, or one above it, as fine enough for its shadow map. */
+    protected _isUnderViewShadowMergedNode(node: Node): boolean {
+        let n: Node | null = node;
+        while (n) {
+            if (n._viewShadowMergedMark === this._viewShadowMergedMark) {
+                return true;
+            }
+            n = n.parentNode;
+        }
+        return false;
+    }
+
+    /** Takes a node in place of the ones under it. */
+    public _addViewShadowMergedNode(slot: number, node: Node, inFrustum: number) {
+        node._viewShadowMergedMark = this._viewShadowMergedMark;
+        this._viewShadowMergedTaken = true;
+        this._addViewCameraNode(slot, node, inFrustum);
+    }
+
     /**
-     * Runs after the main collection is complete. Takes the opaque main nodes the view camera sees, then walks
-     * the tree for the parts the main camera has not rendered, never going under a main rendered node.
+     * Collects nodes for the depth cameras, after the main camera nodes are collected.
+     * Takes the nodes the main camera has not rendered, then its opaque ones.
+     * Shadow maps replace small nodes with a bigger one when its detail is enough.
      * @protected
      */
     protected _collectViewCamerasRenderNodes(mainCamera: PlanetCamera) {
@@ -454,6 +484,13 @@ export class QuadTreeStrategy {
             rf.length = camera.frustums.length;
             this._clearViewCameraRenderedNodes(slot);
 
+            this._viewShadowMergedMark++;
+            this._viewShadowMergedTaken = false;
+
+            const merge = !!dc.shadowMap && camera.isOrthographic;
+
+            this._collectViewRenderNodes(slot, camera, frustumMask, mainCamera, mainState, merge);
+
             if (mainState) {
                 const rn = this._renderedNodes;
 
@@ -472,8 +509,6 @@ export class QuadTreeStrategy {
                     }
                 }
             }
-
-            this._collectViewRenderNodes(slot, camera, frustumMask, mainCamera, mainState);
         }
     }
 
@@ -611,6 +646,7 @@ export class QuadTreeStrategy {
             }
 
             this._linkOpaqueNodes(opaqueNodes);
+            this._equalizeOpaqueNodes(opaqueNodes);
 
             this._collectViewCamerasRenderNodes(cam);
         }
@@ -661,6 +697,21 @@ export class QuadTreeStrategy {
         this._cornerMoved = false;
     }
 
+    /**
+     * Joins the edges of the opaque nodes with their neighbors, once a frame and before any pass, so that the depth
+     * cameras and the screen draw the same surface.
+     * @protected
+     */
+    protected _equalizeOpaqueNodes(opaqueNodes: Node[]) {
+        const terrain = this.planet.terrain;
+
+        if (terrain && terrain.equalizeVertices) {
+            for (let i = opaqueNodes.length - 1; i >= 0; i--) {
+                opaqueNodes[i].segment.equalize();
+            }
+        }
+    }
+
     public preRender() {
         this._skipPreRender = false;
         for (let i = 0; i < this._quadTreeList.length; i++) {
@@ -698,7 +749,7 @@ export class QuadTreeStrategy {
         this._horizonDist2 = this._getHorizonDist2(cam);
     }
 
-    protected _getHorizonDist2(cam: Camera): number {
+    public _getHorizonDist2(cam: Camera): number {
         let planet = this.planet,
             r = planet.ellipsoid.polarSize,
             h = (planet.terrain ? planet.terrain.getMaxHeight() : 0) * planet._heightFactor,
@@ -727,7 +778,8 @@ export class QuadTreeStrategy {
         camera: Camera,
         frustumMask: number,
         mainCamera: PlanetCamera,
-        mainState: boolean
+        mainState: boolean,
+        merge: boolean
     ) {
         const horizonDist2 = camera.isOrthographic ? Infinity : this._getHorizonDist2(camera);
 
@@ -739,7 +791,8 @@ export class QuadTreeStrategy {
                 mainCamera,
                 horizonDist2,
                 mainState,
-                null
+                null,
+                merge
             );
         }
     }

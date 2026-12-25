@@ -44,6 +44,7 @@ import { Quat } from "../math/Quat";
 import { QuadTreeStrategy } from "../quadTree/QuadTreeStrategy";
 import { Ray } from "../math/Ray";
 import { AltitudeNearPlaneStrategy, type INearPlaneStrategy } from "./AltitudeNearPlaneStrategy";
+import { DepthRangeNearStrategy } from "./DepthRangeNearStrategy";
 import { Scene } from "./Scene";
 import { SimpleSkyBackground } from "../control/SimpleSkyBackground";
 import { Sun } from "../control/Sun";
@@ -60,11 +61,7 @@ import { getSegmentRayDistance } from "../segment/segmentRaycast";
 import type { AtmosphereParameters } from "../shaders/atmos/atmos";
 import { AtmosphereDeferredShading } from "../renderer/AtmosphereDeferredShading";
 import { PhongDeferredShading } from "../renderer/PhongDeferredShading";
-import {
-    TERRAIN_CASCADE_SHADOW_TEXTURE_UNIT_OFFSET,
-    TERRAIN_PROJECTOR_TEXTURE_UNIT_OFFSET,
-    TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET
-} from "../renderer/textureUnits";
+import { TERRAIN_PROJECTOR_TEXTURE_UNIT_OFFSET, TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET } from "../renderer/textureUnits";
 import { normalizeShadeMode, SHADE_PHONG, SHADE_PBR, type ShadeMode, type ShadeModeInput } from "../shadeModeConstants";
 
 export interface IPlanetParams {
@@ -93,6 +90,7 @@ export interface IPlanetParams {
     maxNodesCount?: number;
     transparentBackground?: boolean;
     nearPlaneStrategy?: INearPlaneStrategy;
+    disableDepthRangeNear?: boolean;
     shadeMode?: ShadeModeInput;
     reverseDepth?: boolean;
 }
@@ -182,6 +180,7 @@ type IndexBufferCacheData = { buffer: WebGLBufferExt | null };
  * @param {number} [options.vectorTileSize] - Vector tile texture size for vector layer baking.
  * @param {boolean} [options.transparentBackground=false] - Enables transparent renderer background.
  * @param {INearPlaneStrategy} [options.nearPlaneStrategy] - Near-plane strategy implementation.
+ * @param {boolean} [options.disableDepthRangeNear=false] - Sets the near plane by the camera altitude only, not by the nearest drawn geometry.
  * @param {number|string} [options.shadeMode=0.5] - Terrain shading mode: `0|none|unlit`, `0.5|phong`, `1|pbr`.
  * @param {boolean} [options.reverseDepth=true] - Enables reverse-Z depth for the default planet camera in perspective mode.
  *
@@ -487,7 +486,10 @@ export class Planet extends Scene {
             maxAltitude,
             reverseDepth: options.reverseDepth
         });
-        this.nearPlaneStrategy = options.nearPlaneStrategy ?? new AltitudeNearPlaneStrategy();
+
+        this.nearPlaneStrategy =
+            options.nearPlaneStrategy ??
+            (options.disableDepthRangeNear ? new AltitudeNearPlaneStrategy() : new DepthRangeNearStrategy());
 
         this.emptyTexture = null;
         this.transparentTexture = null;
@@ -1246,6 +1248,7 @@ export class Planet extends Scene {
 
         r.addPickingCallback(this, this._renderColorPickingFramebufferPASS);
         r.addDepthCallback(this, () => {
+            this.nearPlaneStrategy.applyDepthFar(this.camera);
             this.renderDepthFramebuffer(this.camera, this.quadTreeStrategy);
         });
     }
@@ -1774,6 +1777,7 @@ export class Planet extends Scene {
         this.camera.checkTerrainCollision();
         this.applyNear(this.camera);
         this.camera.update();
+        this.renderer!.depthRange.maxDistance = Math.sqrt(this.quadTreeStrategy._getHorizonDist2(this.camera));
 
         // Here is the planet node dispatches a draw event before
         // rendering begins, and we have got render nodes.
@@ -1903,8 +1907,7 @@ export class Planet extends Scene {
         renderer.bindLightingFeatures(
             sh,
             this.SLICE_SIZE + TERRAIN_PROJECTOR_TEXTURE_UNIT_OFFSET,
-            this.SLICE_SIZE + TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET,
-            this.SLICE_SIZE + TERRAIN_CASCADE_SHADOW_TEXTURE_UNIT_OFFSET
+            this.SLICE_SIZE + TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET
         );
 
         return sh;
@@ -1974,8 +1977,7 @@ export class Planet extends Scene {
         renderer.bindLightingFeatures(
             sh,
             this.SLICE_SIZE + TERRAIN_PROJECTOR_TEXTURE_UNIT_OFFSET,
-            this.SLICE_SIZE + TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET,
-            this.SLICE_SIZE + TERRAIN_CASCADE_SHADOW_TEXTURE_UNIT_OFFSET
+            this.SLICE_SIZE + TERRAIN_SHADOW_TEXTURE_UNIT_OFFSET
         );
 
         return sh;
@@ -1995,7 +1997,6 @@ export class Planet extends Scene {
         transparentSurface: boolean = false
     ) => {
         let isFirstPass = sliceIndex === 0;
-        let isEq = this.terrain!.equalizeVertices;
 
         for (let j = 0, len = currentNode._fadingNodes.length; j < len; j++) {
             let f = currentNode._fadingNodes[j].segment;
@@ -2008,7 +2009,6 @@ export class Planet extends Scene {
                 // blink over the current LOD. Draw fading terrain inline before current LOD.
                 if (transparentSurface) {
                     if (isFirstPass) {
-                        isEq && f.equalize();
                         f.readyToEngage && f.engage();
                         f.updateRTCEyePosition(camera);
                         f.screenRendering(sh, sl, sliceIndex, undefined, false, forcedOpacity);
@@ -2027,7 +2027,6 @@ export class Planet extends Scene {
                     outTransparentSegments!.push(f);
                 } else {
                     if (isFirstPass) {
-                        isEq && f.equalize();
                         f.readyToEngage && f.engage();
                         f.updateRTCEyePosition(camera);
                         f.screenRendering(sh, sl, sliceIndex, undefined, false, forcedOpacity);
@@ -2171,7 +2170,6 @@ export class Planet extends Scene {
 
         let nodes = new Map<number, boolean>();
 
-        let isEq = this.terrain!.equalizeVertices;
         let i = renderedNodes.length;
         const transparentSurface = this.renderer!.frameOpacity < 1.0;
 
@@ -2207,7 +2205,6 @@ export class Planet extends Scene {
             if (s._transitionOpacity < 1) {
                 quadTreeStrategy._transparentSegments.push(s);
             } else {
-                isEq && s.equalize();
                 s.readyToEngage && s.engage();
                 s.updateRTCEyePosition(cam);
                 s.screenRendering(sh, sl[0], 0);

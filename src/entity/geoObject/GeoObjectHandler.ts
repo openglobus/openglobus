@@ -701,7 +701,7 @@ export class GeoObjectHandler {
         }
     }
 
-    protected _depthCameraPASS(camera: Camera) {
+    protected _depthCameraPASS(camera: Camera, casterDepthShare: number) {
         let r = this._renderer!,
             sh = r.handler.programs.geo_object_depth_camera,
             p = sh,
@@ -725,6 +725,7 @@ export class GeoObjectHandler {
             ec.scaleByDistance[3]
         );
         gl.uniform1f(u.uFocusDistance, camera.isOrthographic ? camera.focusDistance : 0.0);
+        gl.uniform1f(u.casterDepthShare, casterDepthShare);
 
         gl.uniform3fv(u.rtcEyePositionHigh, this._rtcEyePositionHigh);
         gl.uniform3fv(u.rtcEyePositionLow, this._rtcEyePositionLow);
@@ -770,12 +771,12 @@ export class GeoObjectHandler {
         }
     }
 
-    public drawDepthCameraPass(camera: Camera) {
+    public drawDepthCameraPass(camera: Camera, casterDepthShare: number) {
         if (
             this._geoObjects.length &&
             (this._entityCollection.receiveProjectors || this._entityCollection.receiveShadows)
         ) {
-            this._depthCameraPASS(camera);
+            this._depthCameraPASS(camera, casterDepthShare);
         }
     }
 

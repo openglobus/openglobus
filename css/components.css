@@ -1357,3 +1357,25 @@ DOCK
     background-clip: padding-box;
     pointer-events: none;
 }
+
+.og-cascade-shadow {
+    padding: 5px;
+    color: var(--og-text);
+}
+
+.og-cascade-shadow select {
+    width: 100%;
+    height: 24px;
+    background: var(--og-surface);
+    border: 1px solid var(--og-border);
+    color: var(--og-text);
+}
+
+.og-cascade-shadow__stats {
+    height: calc(10 * 1.6em);
+    margin: 10px 5px 5px;
+    font: 12px monospace;
+    line-height: 1.6;
+    white-space: pre;
+    overflow: hidden;
+}

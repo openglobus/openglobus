@@ -1,16 +1,18 @@
 import { cons } from "../../cons";
 import type { DepthCamera } from "../depthCamera/DepthCamera";
-import { varianceBlur } from "../../shaders/varianceBlur";
+import { Framebuffer } from "../../webgl/Framebuffer";
 import type { ShaderProgram } from "../../webgl/ShaderProgram";
 import type { Renderer } from "../Renderer";
 import { DEFAULT_SHADOW_TEXTURE_UNIT_START } from "../textureUnits";
 import { ShadowMap } from "./ShadowMap";
 
-export const MAX_SHADOW_MAPS = 4;
-export const VARIANCE_SHADOW_ENABLED = false;
+export const MAX_SHADOW_MAPS = 7;
+export const SHADOW_METHODS = ["HARD", "PCF", "PCF_DISK"] as const;
+export type ShadowMethod = (typeof SHADOW_METHODS)[number];
 
 export class ShadowManager {
     protected _renderer: Renderer;
+    protected _method: ShadowMethod;
     protected _shadowMaps: ShadowMap[];
     protected _activeShadowMaps: ShadowMap[];
 
@@ -22,13 +24,18 @@ export class ShadowManager {
     protected _updateActiveShadowMaps: boolean;
 
     protected _depthArrayTexture: WebGLTexture | null;
+
+    //
+    // One depth buffer for all shadow maps. Saves video memory.
+    //
+    protected _sharedDepthFramebuffer: Framebuffer | null;
+
     protected _depthSize: number;
-    protected _varianceBlurArrayTexture: WebGLTexture | null;
-    protected _varianceBlurArraySize: number;
     protected _freeSlots: number[];
 
     constructor(renderer: Renderer) {
         this._renderer = renderer;
+        this._method = "PCF";
         this._shadowMaps = [];
         this._activeShadowMaps = [];
 
@@ -40,14 +47,28 @@ export class ShadowManager {
         this._updateActiveShadowMaps = true;
 
         this._depthArrayTexture = null;
+        this._sharedDepthFramebuffer = null;
         this._depthSize = 0;
-        this._varianceBlurArrayTexture = null;
-        this._varianceBlurArraySize = 0;
         this._freeSlots = [];
+    }
 
-        if (VARIANCE_SHADOW_ENABLED) {
-            this._renderer.addProgram(varianceBlur());
+    /**
+     * Shadow filter, sets SHADOW_METHOD of the shaders.
+     * @public
+     * @type {ShadowMethod}
+     */
+    public get method(): ShadowMethod {
+        return this._method;
+    }
+
+    public set method(method: ShadowMethod) {
+        if (method === this._method) {
+            return;
         }
+
+        this._method = method;
+        this._renderer.handler.setProgramDefine("SHADOW_METHOD", `SHADOW_METHOD_${method}`);
+        this._renderer.requestRedraw();
     }
 
     public get activeCount(): number {
@@ -90,6 +111,7 @@ export class ShadowManager {
 
         const registered = depthCamera._handlerIndex === -1;
         if (registered) {
+            depthCamera.sharedDepthFramebuffer = this._sharedDepthFramebuffer;
             depthCameraHandler.add(depthCamera);
         }
 
@@ -129,19 +151,25 @@ export class ShadowManager {
 
         fb.activate();
         fb.bindOutputTextureLayer(this._depthArrayTexture, shadowMap._slot);
-        const status = fb.checkStatus();
+        const isComplete = fb.validateComplete(
+            `ShadowManager._rebindFramebufferToLayer(): framebuffer incomplete, slot=${shadowMap._slot}. ` +
+                `Check float color-buffer support for R32F.`
+        );
         fb.deactivate();
 
-        if (status !== gl.FRAMEBUFFER_COMPLETE) {
-            console.warn(`ShadowManager._rebindFramebufferToLayer(): framebuffer incomplete after framebufferTextureLayer
-                (status=${fb.statusToText(status)}, slot=${shadowMap._slot}). Check float color-buffer support for RGBA32F.`);
+        if (!isComplete) {
             return false;
         }
+
+        gl.deleteTexture(shadowMap.depthTexture);
+        fb.textures = [];
 
         return true;
     }
 
     protected _restoreFramebufferAttachment(shadowMap: ShadowMap): void {
+        shadowMap.depthCamera.sharedDepthFramebuffer = null;
+
         const gl = this._renderer.handler.gl;
         if (!gl) return;
 
@@ -164,6 +192,31 @@ export class ShadowManager {
         this._shadowMaps[index] = shadowMap;
         this._updateActiveShadowMaps = true;
         return true;
+    }
+
+    /**
+     * Sets the size of all the shadow maps, they share one texture.
+     * @param {number} size - Side of a shadow map, in texels.
+     */
+    public setSize(size: number): void {
+        if (!this._shadowMaps.length || size === this._depthSize) {
+            return;
+        }
+
+        this._deleteDepthArrayTexture();
+
+        if (!this._createDepthArrayTexture(size)) {
+            return;
+        }
+
+        for (let i = 0; i < this._shadowMaps.length; i++) {
+            const shadowMap = this._shadowMaps[i];
+            shadowMap._slot = i;
+            shadowMap.depthCamera.setSize(size, size);
+            this._rebindFramebufferToLayer(shadowMap);
+        }
+
+        this._renderer.requestRedraw();
     }
 
     public getByDepthCamera(depthCamera: DepthCamera): ShadowMap | null {
@@ -197,6 +250,10 @@ export class ShadowManager {
 
         this._renderer.depthCameraHandler.remove(shadowMap.depthCamera);
 
+        if (!this._shadowMaps.length) {
+            this._deleteDepthArrayTexture();
+        }
+
         return true;
     }
 
@@ -214,6 +271,7 @@ export class ShadowManager {
         this._shadowMaps.length = 0;
         this._activeShadowMaps.length = 0;
         this._updateActiveShadowMaps = false;
+        this._deleteDepthArrayTexture();
 
         this._freeSlots.length = 0;
         for (let i = MAX_SHADOW_MAPS - 1; i >= 0; i--) {
@@ -223,86 +281,7 @@ export class ShadowManager {
 
     public dispose(): void {
         this.clear();
-        const gl = this._renderer.handler.gl;
-        if (gl && this._depthArrayTexture) {
-            gl.deleteTexture(this._depthArrayTexture);
-        }
-        if (gl && this._varianceBlurArrayTexture) {
-            gl.deleteTexture(this._varianceBlurArrayTexture);
-        }
-        this._depthArrayTexture = null;
-        this._depthSize = 0;
-        this._varianceBlurArrayTexture = null;
-        this._varianceBlurArraySize = 0;
         this._freeSlots.length = 0;
-    }
-
-    public blurShadowMap(shadowMap: ShadowMap): void {
-        if (shadowMap._slot === -1 || !this._depthArrayTexture) return;
-
-        const h = this._renderer.handler;
-        const gl = h.gl!;
-        const fb = shadowMap.depthCamera.framebuffer;
-        const size = fb.width;
-
-        if (!this._varianceBlurArrayTexture || this._varianceBlurArraySize !== size) {
-            if (this._varianceBlurArrayTexture) {
-                gl.deleteTexture(this._varianceBlurArrayTexture);
-            }
-
-            this._varianceBlurArrayTexture = h.createEmptyTexture2DArrayExt(
-                size,
-                size,
-                MAX_SHADOW_MAPS,
-                h.floatTextureFilter,
-                "RGBA32F",
-                "CLAMP_TO_EDGE",
-                1
-            );
-            this._varianceBlurArraySize = this._varianceBlurArrayTexture ? size : 0;
-        }
-
-        const blurArrayTexture = this._varianceBlurArrayTexture;
-        if (!blurArrayTexture) return;
-
-        const program = h.programs.varianceBlur;
-        const u = program.uniforms!;
-        const a = program.attributes!;
-
-        program.activate();
-
-        gl.disable(gl.BLEND);
-        gl.disable(gl.DEPTH_TEST);
-        gl.depthMask(false);
-        gl.disable(gl.CULL_FACE);
-
-        gl.bindBuffer(gl.ARRAY_BUFFER, this._renderer.screenFramePositionBuffer);
-        gl.vertexAttribPointer(a.corners, 2, gl.FLOAT, false, 0, 0);
-
-        gl.uniform1i(u.u_layer, shadowMap._slot);
-
-        fb.activate();
-        fb.bindOutputTextureLayer(blurArrayTexture, shadowMap._slot);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this._depthArrayTexture);
-        gl.uniform1i(u.u_textureArray, 0);
-        gl.uniform2f(u.u_direction, 1.0, 0.0);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        fb.deactivate();
-
-        fb.activate();
-        fb.bindOutputTextureLayer(this._depthArrayTexture, shadowMap._slot);
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, blurArrayTexture);
-        gl.uniform2f(u.u_direction, 0.0, 1.0);
-        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-        fb.deactivate();
-
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, null);
-        gl.activeTexture(gl.TEXTURE0);
-        gl.depthMask(true);
-        gl.enable(gl.DEPTH_TEST);
-        gl.enable(gl.CULL_FACE);
-        gl.enable(gl.BLEND);
     }
 
     public bindForward(program: ShaderProgram, textureUnitStart: number = DEFAULT_SHADOW_TEXTURE_UNIT_START): number {
@@ -351,6 +330,7 @@ export class ShadowManager {
         }
 
         gl.uniform1i(u.u_shadowMapCount!, size);
+        gl.uniform3f(u.u_shadowMapCameraEye!, activeCameraEye.x, activeCameraEye.y, activeCameraEye.z);
         gl.uniform1iv(u.u_shadowMapLayer!, this._layerData);
         gl.uniformMatrix4fv(u.u_shadowMapViewProjRTE!, false, this._viewProjData);
         gl.uniform3fv(u.u_shadowMapEyeRel!, this._eyeRelData);
@@ -365,56 +345,20 @@ export class ShadowManager {
         return size;
     }
 
-    public bindDeferred(
-        program: ShaderProgram,
-        textureUnitStart: number = DEFAULT_SHADOW_TEXTURE_UNIT_START,
-        shadowMapIndex: number = 0
-    ): number {
-        const gl = this._renderer.handler.gl;
-        if (!gl) return 0;
-
-        const u = program.uniforms!;
-        const active = this._getActiveShadowMaps();
-        const total = active.length;
-
-        if (total === 0 || shadowMapIndex < 0 || shadowMapIndex >= total) {
-            gl.uniform1i(u.u_shadowMapCount!, 0);
-            gl.uniform1i(u.u_shadowMapDepthArray!, textureUnitStart);
-            return 0;
+    protected _deleteDepthArrayTexture(): void {
+        if (this._depthArrayTexture) {
+            this._renderer.handler.gl?.deleteTexture(this._depthArrayTexture);
         }
-
-        const sm = active[shadowMapIndex];
-        const camera = sm.depthCamera.camera;
-        const frustum = camera.frustums[0];
-        const activeCameraEye = this._renderer.activeCamera.eye;
-        const pvRTE = camera.getProjectionViewRTEMatrix();
-
-        gl.uniform1i(u.u_shadowMapCount, 1);
-        gl.uniform1i(u.u_shadowMapLayer, sm._slot);
-        gl.uniformMatrix4fv(u.u_shadowMapViewProjRTE, false, pvRTE);
-        gl.uniform3f(
-            u.u_shadowMapEyeRel,
-            camera.eye.x - activeCameraEye.x,
-            camera.eye.y - activeCameraEye.y,
-            camera.eye.z - activeCameraEye.z
-        );
-        gl.uniform4f(
-            u.u_shadowMapParams,
-            sm.depthCamera.depthBiasWorld,
-            sm.depthCamera.normalBias,
-            0.0,
-            camera.isOrthographic ? 1.0 : 0.0
-        );
-        gl.uniform3f(u.u_shadowMapDepthRange, frustum.near, frustum.far, sm.depthCamera.texelScale);
-        gl.activeTexture(gl.TEXTURE0 + textureUnitStart);
-        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this._depthArrayTexture);
-        gl.uniform1i(u.u_shadowMapDepthArray!, textureUnitStart);
-        gl.activeTexture(gl.TEXTURE0);
-
-        return 1;
+        this._sharedDepthFramebuffer?.destroy();
+        this._depthArrayTexture = null;
+        this._depthSize = 0;
     }
 
     protected _ensureDepthArrayTexture(size: number): boolean {
+        if (!this._shadowMaps.length && this._depthSize !== size) {
+            this._deleteDepthArrayTexture();
+        }
+
         if (this._depthArrayTexture) {
             if (this._depthSize !== size) {
                 cons.logWrn(
@@ -433,26 +377,28 @@ export class ShadowManager {
         const h = this._renderer.handler;
         if (!h.gl) return false;
 
-        const tex = VARIANCE_SHADOW_ENABLED
-            ? h.createEmptyTexture2DArrayExt(
-                  size,
-                  size,
-                  MAX_SHADOW_MAPS,
-                  h.floatTextureFilter,
-                  "RGBA32F",
-                  "CLAMP_TO_EDGE",
-                  1
-              )
-            : h.createEmptyTexture2DArrayExt(
-                  size,
-                  size,
-                  MAX_SHADOW_MAPS,
-                  h.floatTextureFilter,
-                  "R32F",
-                  "CLAMP_TO_EDGE",
-                  1
-              );
+        const tex = h.createEmptyTexture2DArrayExt(
+            size,
+            size,
+            MAX_SHADOW_MAPS,
+            h.floatTextureFilter,
+            "R32F",
+            "CLAMP_TO_EDGE",
+            1
+        );
+
         if (!tex) return false;
+
+        if (!this._sharedDepthFramebuffer) {
+            this._sharedDepthFramebuffer = new Framebuffer(h, {
+                width: size,
+                height: size,
+                depthComponent: this._renderer.depthComponent,
+                targets: []
+            });
+        }
+
+        this._sharedDepthFramebuffer.setSize(size, size);
 
         this._depthArrayTexture = tex;
         this._depthSize = size;

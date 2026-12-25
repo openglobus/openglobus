@@ -1,4 +1,5 @@
 import { Renderer } from "../../src/renderer/Renderer";
+import { Vec3 } from "../../src/math/Vec3";
 
 /**
  * Stub framebuffer: a read stays in flight until complete() is called.
@@ -30,8 +31,11 @@ function createRenderer() {
         activeCamera: {
             isOrthographic: false,
             focusDistance: 0,
+            eye: new Vec3(1, 2, 3),
+            getForward: () => new Vec3(0, 0, -1),
             frustums: [{ inverseProjectionViewMatrix: { clone: () => ({ frame }) } }]
         },
+        depthRange: { eye: new Vec3(), forward: new Vec3(), getRange: () => false },
         events: { projchanged: "projchanged", dispatch: vi.fn() },
         requestRedraw: vi.fn(),
         _drawDepthPack: vi.fn(),
@@ -119,6 +123,56 @@ describe("setOrthographicProjection", () => {
         expect(r.activeCamera.isOrthographic).toBe(true);
         expect(r.activeCamera.focusDistance).toBe(100);
         expect(r.events.dispatch).toHaveBeenCalledTimes(1);
+    });
+
+    test("takes the focus distance from the depth range when the camera stands", async () => {
+        const r = createRenderer();
+        r.depthRange = {
+            eye: r.activeCamera.eye.clone(),
+            forward: r.activeCamera.getForward(),
+            isOrthographic: false,
+            getRange: (out) => {
+                out[0] = 30;
+                out[1] = 500;
+                return true;
+            }
+        };
+
+        await r.setOrthographicProjection(true);
+
+        expect(r.activeCamera.focusDistance).toBe(30);
+        expect(r.depthPackFramebuffer.reads).toBe(0);
+        expect(r.events.dispatch).toHaveBeenCalledTimes(1);
+
+        // Nothing has moved since an orthographic frame, the scale is the same
+        await r.setOrthographicProjection(false);
+        r.activeCamera.focusDistance = 45;
+        r.depthRange.isOrthographic = true;
+        await r.setOrthographicProjection(true);
+
+        expect(r.activeCamera.focusDistance).toBe(45);
+        expect(r.depthPackFramebuffer.reads).toBe(0);
+        r.depthRange.isOrthographic = false;
+    });
+
+    test.each([
+        ["moved", (camera) => (camera.eye.x += 1000)],
+        ["turned", (camera) => (camera.getForward = () => new Vec3(0, 1, 0))]
+    ])("reads the depth again when the camera has %s", async (_name, change) => {
+        const r = createRenderer();
+        r.depthRange = {
+            eye: r.activeCamera.eye.clone(),
+            forward: r.activeCamera.getForward(),
+            isOrthographic: false,
+            getRange: () => true
+        };
+        change(r.activeCamera);
+
+        const p = r.setOrthographicProjection(true);
+        r.depthPackFramebuffer.complete();
+        await p;
+
+        expect(r.activeCamera.focusDistance).toBe(100);
     });
 
     test("switches to perspective without reading the depth", async () => {

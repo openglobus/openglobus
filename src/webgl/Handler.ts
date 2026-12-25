@@ -25,6 +25,7 @@ import { ImageCanvas } from "../ImageCanvas";
 import { Vec2 } from "../math/Vec2";
 import type { NumberArray2 } from "../math/Vec2";
 import { ShaderProgram } from "./ShaderProgram";
+import type { ProgramDefines } from "./ShaderProgram";
 import { Stack } from "../Stack";
 import { throttle } from "../utils/shared";
 
@@ -142,6 +143,8 @@ class Handler {
      */
     public programs: Record<string, ShaderProgram>;
 
+    public _defines: ProgramDefines;
+
     /**
      * Current active shader program.
      * @public
@@ -244,6 +247,8 @@ class Handler {
         this.gl = null;
 
         this.programs = {};
+
+        this._defines = {};
 
         this.activeProgram = null;
 
@@ -786,6 +791,25 @@ class Handler {
     public addPrograms(programsArr: ShaderProgram[]) {
         for (let i = 0; i < programsArr.length; i++) {
             this.addProgram(programsArr[i]);
+        }
+    }
+
+    /**
+     * Sets a preprocessor define for all shader programs and rebuilds the ones that use it.
+     * @public
+     * @param {string} name - Define name.
+     * @param {number | string} value - Define value.
+     */
+    public setProgramDefine(name: string, value: number | string) {
+        if (this._defines[name] === value) return;
+
+        this._defines[name] = value;
+
+        for (const program of Object.values(this.programs)) {
+            if (program.usesDefine(name)) {
+                program.remove();
+                this.addProgram(program.clone());
+            }
         }
     }
 

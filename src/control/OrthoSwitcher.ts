@@ -32,6 +32,10 @@ export class OrthoSwitcher extends Control {
         this._toggleBtn.events.on("change", this._onToggle);
         this.renderer!.events.on("projchanged", this._onProjectionChanged);
         this._toggleBtn.setActive(this.renderer!.activeCamera.isOrthographic, true);
+
+        if (this.renderer!.activeCamera.isOrthographic) {
+            this.planet?.camera.setTerrainCollisionActivity(false);
+        }
     }
 
     public override onremove() {
@@ -50,5 +54,6 @@ export class OrthoSwitcher extends Control {
 
     protected _onProjectionChanged = (camera: Camera) => {
         this._toggleBtn.setActive(camera.isOrthographic, true);
+        this.planet?.camera.setTerrainCollisionActivity(!camera.isOrthographic);
     };
 }

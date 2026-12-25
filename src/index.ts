@@ -38,7 +38,6 @@ export type {
 export { Projector } from "./renderer/projectors/Projector";
 export type { IShadowMapParams } from "./renderer/shadows/ShadowMap";
 export { ShadowMap } from "./renderer/shadows/ShadowMap";
-export { CascadeShadowMap } from "./renderer/cascadeShadows/CascadeShadowMap";
 export type { IDepthCameraParams } from "./renderer/depthCamera/DepthCamera";
 export { DepthCamera } from "./renderer/depthCamera/DepthCamera";
 export { DepthCameraHandler } from "./renderer/depthCamera/DepthCameraHandler";
@@ -60,17 +59,9 @@ export { AtmosphereDeferredShading } from "./renderer/AtmosphereDeferredShading"
 export { WOITPass } from "./renderer/WOITPass";
 export { ProjectorsPass } from "./renderer/projectors/ProjectorsPass";
 export { ProjectorManager } from "./renderer/projectors/ProjectorManager";
+export type { ShadowMethod } from "./renderer/shadows/ShadowManager";
 export { ShadowManager } from "./renderer/shadows/ShadowManager";
 export { SHADE_UNLIT, SHADE_PHONG, SHADE_PBR, type ShadeMode, type ShadeModeInput } from "./shadeModeConstants";
-export type { CameraFootprintCorners, ICameraFootprintParams } from "./utils/cameraFootprint";
-export { CameraFootprint, getCameraFootprint } from "./utils/cameraFootprint";
-export type {
-    ILightSpaceBounds,
-    IOrthoBounds,
-    IShadowCameraFitParams,
-    IShadowCameraFitStats
-} from "./utils/shadowCameraFit";
-export { ShadowCameraFit } from "./utils/shadowCameraFit";
 export type { ITimeZoneData, ITimeZoneFeature, ITimeZoneProviderParams } from "./utils/tz";
 export { TimeZoneProvider, tzOffsetMinutes } from "./utils/tz";
 export { setTheme, getTheme } from "./theme";

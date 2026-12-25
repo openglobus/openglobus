@@ -1,6 +1,5 @@
 export { Renderer } from "./renderer/Renderer";
 export { ShadowMap } from "./renderer/shadows/ShadowMap";
-export { CascadeShadowMap } from "./renderer/cascadeShadows/CascadeShadowMap";
 export { Scene } from "./scene/Scene";
 export { Axes } from "./scene/Axes";
 export { SkyBox } from "./scene/SkyBox";

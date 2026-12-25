@@ -2,6 +2,7 @@ import type { PlanetCamera } from "../camera/PlanetCamera";
 
 export interface INearPlaneStrategy {
     applyNear(camera: PlanetCamera): void;
+    applyDepthFar(camera: PlanetCamera): void;
 }
 
 export interface IAltitudeNearPlaneRule {
@@ -49,6 +50,8 @@ export class AltitudeNearPlaneStrategy implements INearPlaneStrategy {
 
         camera.setNearFar(targetNear, targetFar);
     }
+
+    public applyDepthFar(_camera: PlanetCamera): void {}
 
     protected _resolveNear(altitude: number): number {
         for (let i = 0; i < this._rules.length; i++) {

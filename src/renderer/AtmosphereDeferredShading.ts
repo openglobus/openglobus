@@ -1,6 +1,6 @@
 import { deferredShadingAtmos } from "../shaders/deferredShading/deferredShadingAtmos";
 import { PhongDeferredShading } from "./PhongDeferredShading";
-import { DEFAULT_CASCADE_SHADOW_TEXTURE_UNIT_START, DEFAULT_SHADOW_TEXTURE_UNIT_START } from "./textureUnits";
+import { DEFAULT_SHADOW_TEXTURE_UNIT_START } from "./textureUnits";
 import type { Renderer } from "./Renderer";
 import type { Atmosphere } from "../control/atmosphere/Atmosphere";
 import type { AtmosphereParameters } from "../shaders/atmos/atmos";
@@ -79,12 +79,7 @@ export class AtmosphereDeferredShading extends PhongDeferredShading {
         // Atmosphere LUT and aerial perspective volume
         this._atmosphere.bindForward(p, 4, 5);
 
-        r.bindLightingFeatures(
-            p,
-            undefined,
-            DEFAULT_SHADOW_TEXTURE_UNIT_START,
-            DEFAULT_CASCADE_SHADOW_TEXTURE_UNIT_START
-        );
+        r.bindLightingFeatures(p, undefined, DEFAULT_SHADOW_TEXTURE_UNIT_START);
 
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 

@@ -28,18 +28,15 @@ const globe = new Globe({
     layers: [new OpenStreetMap(), grid]
 });
 
-const { exports: visibleExtent } = await globe.extensions.load(
-    "https://cdn.jsdelivr.net/npm/@openglobus/ext-visible-extent/dist/index.js"
-);
-
-window.visibleExtent = visibleExtent;
+await globe.extensions.load("https://cdn.jsdelivr.net/npm/@openglobus/ext-visible-extent/dist/index.js");
 
 const panel = document.getElementById("panel");
 for (const name in EXTENTS) {
     const label = document.createElement("label");
     label.innerHTML = `<input type="radio" name="extent" value="${name}"> ${name}`;
     label.firstChild.onchange = () => {
-        visibleExtent.set(grid, EXTENTS[name]);
+        grid.properties.visibleExtent = EXTENTS[name];
+        globe.planet.renderer.requestRedraw();
         if (EXTENTS[name]) globe.planet.flyExtent(EXTENTS[name]);
     };
     panel.appendChild(label);

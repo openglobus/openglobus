@@ -46,8 +46,4 @@ export class ShadowMap {
     public get depthTexture(): WebGLTexture | null {
         return this.depthCamera.framebuffer.textures[0] || null;
     }
-
-    public blur(): void {
-        this._manager?.blurShadowMap(this);
-    }
 }

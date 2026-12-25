@@ -60,3 +60,22 @@ test("a failed wait releases the framebuffer and still calls back", async () => 
     fb.readPixelBuffersAsync();
     expect(count(calls, "readPixels")).toBe(2);
 });
+
+test("pixels are allocated by the first read", () => {
+    const { fb, calls } = createFramebuffer("ALREADY_SIGNALED");
+    fb.pixelBuffers = [{ buffer: {}, data: null, TypeArrayConstructor: Float32Array, glType: 0, glAttachment: 0 }];
+    const color = [7, 7, 7, 7];
+
+    fb.readData(0, 0, color);
+    expect(color).toEqual([7, 7, 7, 7]);
+
+    fb.readPixelBuffers();
+    const data = fb.pixelBuffers[0].data;
+
+    expect(data).toBeInstanceOf(Float32Array);
+    expect(data.length).toBe(4);
+    expect(count(calls, "getBufferSubData")).toBe(1);
+
+    fb.readPixelBuffers();
+    expect(fb.pixelBuffers[0].data).toBe(data);
+});

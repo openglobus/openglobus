@@ -26,6 +26,7 @@ export type RendererEventsType = [
     "postforwardpass",
     "transparentpass",
     "gbufferpass",
+    "depthrange",
     "postdraw",
     "resize",
     "resizeend",
@@ -1106,6 +1107,13 @@ const RENDERER_EVENTS: RendererEventsType = [
      * @event gbufferpass
      */
     "gbufferpass",
+
+    /**
+     * Triggered when the view depths of a frame are read, a few frames after it. They are read while the event
+     * has handlers or DepthRange.requestRead() is called.
+     * @event depthrange
+     */
+    "depthrange",
 
     /**
      * Triggered after a scene frame is rendered (after render nodes).

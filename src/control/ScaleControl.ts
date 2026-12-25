@@ -116,6 +116,8 @@ export class ScaleControl extends Control {
             s0 = cam.project3v(Vec3.ZERO);
             dist = this.planet!.getDistanceFromPixel(s0) || 0;
         }
+
+        dist = Math.abs(dist);
         let p0 = cam.getForward().scaleTo(dist).addA(cam.eye);
         let tempSize = dist * Math.tan(cam.viewAngle * RADIANS);
         let p1 = p0.add(cam.getRight().scaleTo(tempSize));

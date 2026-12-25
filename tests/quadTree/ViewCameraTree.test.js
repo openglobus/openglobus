@@ -6,6 +6,7 @@ import { Vec3 } from "../../src/math/Vec3";
 import { NetworkMonitor } from "../../src/utils/NetworkMonitor";
 
 const LOD_SIZE = 100;
+const MAX_NATIVE_ZOOM = 14;
 
 function createStrategy(planet = {}) {
     const qts = new QuadTreeStrategy({ planet });
@@ -39,6 +40,8 @@ function viewNode(qts, params = {}) {
         segment: {
             tileZoom: params.zoom !== undefined ? params.zoom : 10,
             terrainReady: params.terrainReady !== undefined ? params.terrainReady : true,
+            terrainExists: !!params.terrainExists,
+            planet: { terrain: { maxNativeZoom: MAX_NATIVE_ZOOM } },
             initialized: true,
             plainProcessing: false,
             plainReady: params.plainReady !== undefined ? params.plainReady : true,
@@ -46,9 +49,13 @@ function viewNode(qts, params = {}) {
             _nw: corner,
             _ne: corner,
             _se: corner,
-            lodCenter: { projected: params.projected !== undefined ? params.projected : 0 },
+            lodCenter: {
+                projected: params.projected !== undefined ? params.projected : 0,
+                viewProjected: params.viewProjected
+            },
             _plainRadius: 1,
             checkZoom: () => true,
+            gridSize: 32,
             initialize: vi.fn(),
             createPlainSegmentAsync: vi.fn(),
             loadTerrain: vi.fn()
@@ -70,7 +77,7 @@ function viewNode(qts, params = {}) {
 }
 
 const mainCamera = { projectedSize: (center) => center.projected };
-const viewCamera = { eye: new Vec3(0, 0, 0) };
+const viewCamera = { eye: new Vec3(0, 0, 0), projectedSize: (center) => center.viewProjected };
 
 function walk(qts, root, { frustumMask = 1, horizonDist2 = Infinity, mainState = true } = {}) {
     root.renderViewCameraTree(0, viewCamera, frustumMask, mainCamera, horizonDist2, mainState, null);
@@ -107,6 +114,63 @@ describe("Node.renderViewCameraTree", () => {
         expect(big._viewWalkFrame).toBe(qts._viewWalkFrame);
         // Leaves are not marked, clearTree keeps the branches above them only
         expect(small._viewWalkFrame).toBe(-1);
+    });
+
+    test("a shadow map takes its own nodes by a LOD that ignores the main camera slope", () => {
+        const qts = createStrategy();
+        const rf = openSlot(qts);
+        qts._curLodSize = LOD_SIZE / 2;
+
+        const child = viewNode(qts, { zoom: 11, projected: LOD_SIZE / 4, viewProjected: 40 });
+        const node = viewNode(qts, { zoom: 10, projected: LOD_SIZE * 0.75, viewProjected: 40, children: [child] });
+
+        walk(qts, node);
+        expect(rf[0]).toEqual([node]);
+
+        rf[0].length = 0;
+        node.renderViewCameraTree(0, viewCamera, 1, mainCamera, Infinity, true, null, true);
+        expect(rf[0]).toEqual([child]);
+    });
+
+    test("a shadow map stops below the last terrain zoom, where the nodes have no own heights", () => {
+        const qts = createStrategy();
+        const rf = openSlot(qts);
+        qts._curLodSize = LOD_SIZE;
+
+        const goesDown = (zoom, terrainExists, merge = true) => {
+            const child = viewNode(qts, { zoom: zoom + 1, viewProjected: 40 });
+            const params = { zoom, terrainExists, projected: LOD_SIZE * 2, viewProjected: 40, children: [child] };
+            rf[0].length = 0;
+            viewNode(qts, params).renderViewCameraTree(0, viewCamera, 1, mainCamera, Infinity, true, null, merge);
+            return rf[0].includes(child);
+        };
+
+        expect(goesDown(MAX_NATIVE_ZOOM, false)).toBe(false);
+        expect(goesDown(MAX_NATIVE_ZOOM, true)).toBe(true);
+        // The server may miss this level only
+        expect(goesDown(MAX_NATIVE_ZOOM - 1, false)).toBe(true);
+        // A projector compares the depth with the main nodes
+        expect(goesDown(MAX_NATIVE_ZOOM, false, false)).toBe(true);
+    });
+
+    test("the heights for a shadow map wait until the visible ground is loaded", () => {
+        const qts = createStrategy();
+        openSlot(qts);
+
+        const node = viewNode(qts, { projected: LOD_SIZE / 2, terrainReady: false });
+        const draw = (merge) => node.renderViewCameraTree(0, viewCamera, 1, mainCamera, Infinity, true, null, merge);
+
+        qts._terrainCompleted = false;
+        draw(true);
+        expect(node.segment.loadTerrain).not.toHaveBeenCalled();
+        expect(qts._viewCamerasTerrainCompleted).toBe(false);
+
+        draw(false);
+        expect(node.segment.loadTerrain).toHaveBeenCalledTimes(1);
+
+        qts._terrainCompleted = true;
+        draw(true);
+        expect(node.segment.loadTerrain).toHaveBeenCalledTimes(2);
     });
 
     test("doesn't read the node state once the main list is full", () => {
@@ -202,6 +266,27 @@ describe("Node.renderViewCameraTree", () => {
         walk(qts, parent);
 
         expect(leaf.segment.loadTerrain).toHaveBeenCalledWith(true);
+    });
+
+    test("stops at the first node with the cells not larger than a view camera pixel, above the main rendered ones", () => {
+        const qts = createStrategy();
+        const rf = openSlot(qts);
+
+        const mainRendered = viewNode(qts, { state: RENDERING, viewProjected: 10 });
+        const merged = viewNode(qts, { state: WALKTHROUGH, ready: true, viewProjected: 20, children: [mainRendered] });
+        const root = viewNode(qts, { state: WALKTHROUGH, ready: true, viewProjected: 40, children: [merged] });
+
+        root.renderViewCameraTree(0, viewCamera, 1, mainCamera, Infinity, true, null, true);
+
+        expect(rf[0]).toEqual([merged]);
+        expect(merged._viewShadowMergedMark).toBe(qts._viewShadowMergedMark);
+        expect(qts._isUnderViewShadowMergedNode({ _viewShadowMergedMark: -1, parentNode: merged })).toBe(true);
+        expect(qts._isUnderViewShadowMergedNode({ _viewShadowMergedMark: -1, parentNode: null })).toBe(false);
+
+        // A main rendered node is never replaced by itself, it comes from the main list
+        rf[0].length = 0;
+        mainRendered.renderViewCameraTree(0, viewCamera, 1, mainCamera, Infinity, true, null, true);
+        expect(rf[0]).toEqual([]);
     });
 
     test("leaves the terrain flag alone when its nodes have the terrain", () => {
@@ -334,6 +419,29 @@ describe("QuadTreeStrategy._collectViewCamerasRenderNodes", () => {
         qts._collectViewCamerasRenderNodes(mainCamera);
 
         expect(qts.getViewCameraRenderedNodes(0)).toEqual([justOpaque, fadingOut]);
+    });
+
+    test("leaves out the main nodes under the ones a shadow map has taken", () => {
+        const dc = depthCamera();
+        dc.shadowMap = {};
+        const qts = createScene([dc]);
+
+        const merged = { _viewShadowMergedMark: -1, parentNode: null };
+        const under = { ...renderedNode(1.0), _viewShadowMergedMark: -1, parentNode: merged };
+        const beside = { ...renderedNode(1.0), _viewShadowMergedMark: -1, parentNode: null };
+        const renderViewCameraTree = vi.fn((slot) => qts._addViewShadowMergedNode(slot, merged, 1));
+        qts._quadTreeList = [{ renderViewCameraTree }];
+        qts._renderedNodes = [under, beside];
+
+        qts._collectViewCamerasRenderNodes(mainCamera);
+
+        expect(renderViewCameraTree.mock.calls[0][7]).toBe(true);
+        expect(qts.getViewCameraRenderedNodes(0)).toEqual([merged, beside]);
+
+        // Only a shadow map bears the merged nodes, a projector compares the depth with the main ones
+        dc.shadowMap = null;
+        qts._collectViewCamerasRenderNodes(mainCamera);
+        expect(renderViewCameraTree.mock.calls[1][7]).toBe(false);
     });
 
     test("takes every main node when the transition opacity is off", () => {

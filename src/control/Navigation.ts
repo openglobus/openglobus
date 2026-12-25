@@ -24,6 +24,7 @@ import { Vec3 } from "../math/Vec3";
 import { input } from "../input/input";
 import { Plane } from "../math/Plane";
 import { createEvents, type EventsHandler } from "../Events";
+import type { PlanetCamera } from "../camera/PlanetCamera";
 import * as math from "../math";
 
 export type NavigationMode = "north" | "adaptive" | "free";
@@ -78,6 +79,9 @@ const DEFAULT_DRAG_INERTIA = 230;
 
 // Camera moves vertically (up/down) when slope is less than this threshold
 const MIN_SLOPE = 0.35;
+
+// Largest turn of the camera in one frame of the orthographic zoom
+const MIN_ZOOM_TURN_COS = Math.cos(2.0 * math.RADIANS);
 
 // Vertical rotation is reduced when camera is close to poles
 const DEFAULT_POLE_THRESHOLD = 0.999;
@@ -405,39 +409,7 @@ export class Navigation extends Control {
             }
             if (!this.disableTilt) {
                 let d_v_v = this.vel_v * this.dt;
-                cam.rotateVertical(d_v_v, this._targetRotationPoint, 0.1);
-            }
-
-            // Ortho: keep `focusDistance = |altitude|` invariant during tilt.
-            // `rotateVertical` orbits eye around the pivot preserving
-            // `dist(eye, pivot)`, but altitude over terrain changes. Slide eye
-            // along the picking ray (`-forward` in ortho) so that altitude
-            // returns to `focusDistance`. This preserves scale and keeps the
-            // pivot under the same screen pixel (parallel rays).
-            if (cam.isOrthographic && this._targetRotationPoint) {
-                const preFocus = cam.focusDistance;
-                cam.checkTerrainCollision();
-                const alt = Math.abs(cam.getAltitude());
-                if (preFocus > 0 && alt > 0) {
-                    const fwd = cam.getForward();
-                    const n = cam.eye.getNormal();
-                    const cosT = -fwd.dot(n);
-                    if (cosT > 1e-2) {
-                        let s = (preFocus - alt) / cosT;
-                        if (!Number.isFinite(s)) {
-                            s = 0;
-                        }
-                        const maxStep = Math.max(preFocus * 0.25, 1.0);
-                        if (s > maxStep) {
-                            s = maxStep;
-                        } else if (s < -maxStep) {
-                            s = -maxStep;
-                        }
-                        if (Math.abs(s) > 1e-6) {
-                            cam.eye.addA(fwd.scaleTo(-s));
-                        }
-                    }
-                }
+                cam.rotateVertical(d_v_v, this._targetRotationPoint);
             }
 
             this.events.dispatch(this.events.rotate, this);
@@ -454,16 +426,15 @@ export class Navigation extends Control {
         }
         if (this.planet) {
             this.planet.stopFlying();
-            const tp = this._getTargetPoint(e.pos);
-            this._targetRotationPoint = tp ? tp : null;
-            if (tp) {
-                this._targetZoomPoint = null;
-                this._targetDragPoint = null;
+            const eye = this.planet.camera.eye;
+            const tp = this._getTargetPoint(e.pos) || eye.clone();
+            this._targetRotationPoint = tp;
+            this._targetZoomPoint = null;
+            this._targetDragPoint = null;
 
-                this.vel.set(0, 0, 0);
-                this._tUp = tp.getNormal();
-                this._tRad = this.planet.camera.eye.distance(tp);
-            }
+            this.vel.set(0, 0, 0);
+            this._tUp = tp.getNormal();
+            this._tRad = eye.distance(tp);
         }
     };
 
@@ -492,6 +463,14 @@ export class Navigation extends Control {
             if (!_targetZoomPoint) return;
 
             this._targetZoomPoint = _targetZoomPoint;
+
+            if (cam.isOrthographic) {
+                const depth = _targetZoomPoint.sub(cam.eye).dot(cam.getForward());
+                if (depth < cam.focusDistance * 0.5) {
+                    cam.eye.addA(cam.getForward().scaleTo(depth - cam.focusDistance));
+                }
+            }
+
             this._grabbedSphere.radius = this._targetZoomPoint.length();
 
             this._curPitch = cam.getPitch();
@@ -555,11 +534,7 @@ export class Navigation extends Control {
 
         this._targetDragPoint = this._grabbedPoint;
 
-        if (this.planet.camera.isOrthographic) {
-            this._grabbedDist = this.planet.getDistanceFromPixel(e.pos);
-        } else {
-            this._grabbedDist = this.renderer!.activeCamera.eye.distance(this._grabbedPoint);
-        }
+        this._grabbedDist = this.renderer!.activeCamera.eye.distance(this._grabbedPoint);
 
         this.renderer!.handler.canvas!.classList.add("ogGrabbingPoiner");
 
@@ -591,12 +566,9 @@ export class Navigation extends Control {
                 this._targetDragPoint = this._grabbedPoint;
                 this.force = targetEye.sub(cam.eye).scale(this.dragInertia);
             } else if (cam.isOrthographic) {
-                const dist = this._grabbedDist;
-                const p1 = new Vec3();
-                const dir = cam.unproject(e.x, e.y, dist, p1);
-
-                const p0 = p1.sub(dir.scaleTo(dist));
-                const _targetDragPoint = new Ray(p0, dir).hitSphere(this._grabbedSphere);
+                const { origin, direction } = cam.getRay(e.x, e.y);
+                const p0 = origin.sub(direction.scaleTo(this._grabbedSphere.radius));
+                const _targetDragPoint = new Ray(p0, direction).hitSphere(this._grabbedSphere);
 
                 if (!_targetDragPoint) {
                     return;
@@ -848,6 +820,12 @@ export class Navigation extends Control {
             // Common
             let cam = this.planet!.camera;
             let a = this._targetZoomPoint;
+
+            if (cam.isOrthographic) {
+                this._zoomOrthographic(cam, a);
+                return;
+            }
+
             let eye = cam.eye.clone();
             let dir = a.sub(cam.eye).normalize();
 
@@ -856,9 +834,13 @@ export class Navigation extends Control {
 
             let d_v = this.vel.scaleTo(this.dt);
 
-            // if camera eye position under the dome of the grabbed sphere
-            if (this._grabbedSphere.radius > eye.length()) {
-                velDir *= -1;
+            if (this._curPitch > -0.1 || this._grabbedSphere.radius > eye.length()) {
+                let dist = a.distance(eye);
+                let step = Math.sign(this.vel.dot(dir)) * Math.min(d_v.length(), dist * 0.5);
+                cam.eye = eye.addA(dir.scaleTo(step));
+                cam.update();
+                this.events.dispatch(this.events.zoom, this);
+                return;
             }
 
             //let d_s = d_v.projToVec(cam.getForward().scale(velDir));
@@ -912,30 +894,58 @@ export class Navigation extends Control {
             }
 
             //cam.checkTerrainCollision();
+        }
+    }
 
-            if (cam.isOrthographic) {
-                let alt = cam.getAltitude();
-                if (alt) {
-                    cam.focusDistance = Math.abs(alt);
-                    const w2 = cam.width * 0.5;
-                    const h2 = cam.height * 0.5;
-                    const px = (this._currScreenPos.x - w2) / w2;
-                    const py = -(this._currScreenPos.y - h2) / h2;
-                    const f = cam.frustums[0];
-                    const Wx = 0.5 * (f.right - f.left);
-                    const Wy = 0.5 * (f.top - f.bottom);
-                    const offCursor = cam
-                        .getRight()
-                        .scaleTo(Wx * px)
-                        .addA(cam.getUp().scaleTo(Wy * py));
-                    const fwd = cam.getForward();
-                    const eyeToA = a.sub(cam.eye);
-                    const aLat = eyeToA.sub(fwd.scaleTo(fwd.dot(eyeToA)));
-                    cam.eye.addA(aLat.subA(offCursor));
-                    //cam.update();
-                }
+    /**
+     * Scales the orthographic view around the target point, the point stays under the cursor.
+     * @protected
+     */
+    protected _zoomOrthographic(cam: PlanetCamera, target: Vec3) {
+        const dist = cam.eye.distance(target);
+        const step = Math.min((this.vel.length() * this.dt) / dist, 0.5);
+        const scale = this.vel.dot(cam.getForward()) > 0 ? 1.0 - step : 1.0 + step;
+        const { eye, focusDistance } = cam;
+        const rotation = cam.getRotation();
+        const prevForward = cam.getForward().clone();
+
+        cam.eye = target.add(eye.sub(target).scale(scale));
+
+        if (!this.freeMode) {
+            this._corrRoll();
+            cam.setPitchYawRoll(this._curPitch, this._curYaw, this._curRoll);
+            if (
+                prevForward.dot(cam.getForward()) < MIN_ZOOM_TURN_COS ||
+                (scale > 1.0 && target.dot(cam.getForward()) > 0.0)
+            ) {
+                cam.setRotation(rotation);
             }
         }
+
+        cam.focusDistance = focusDistance * scale;
+
+        const offset = target.sub(cam.getRay(this._currScreenPos.x, this._currScreenPos.y).origin);
+        const forward = cam.getForward();
+        cam.eye.addA(offset.subA(forward.scaleTo(forward.dot(offset))));
+
+        const maxLength = cam.maxAltitude + this.planet!.ellipsoid.getEquatorialSize();
+        const extra = target.sub(cam.eye).dot(forward) - cam.focusDistance;
+        if (scale > 1.0 && extra > 0.0 && cam.eye.length() > 0.999 * maxLength) {
+            cam.eye.addA(forward.scaleTo(extra));
+        }
+
+        if (
+            (scale < 1.0 && cam.focusDistance < cam.minAltitude) ||
+            (scale > 1.0 && (cam.focusDistance > cam.maxAltitude || cam.eye.length() > maxLength))
+        ) {
+            cam.eye = eye;
+            cam.setRotation(rotation);
+            cam.focusDistance = focusDistance;
+            this.vel.set(0, 0, 0);
+            return;
+        }
+
+        this.events.dispatch(this.events.zoom, this);
     }
 
     protected _updateVel() {

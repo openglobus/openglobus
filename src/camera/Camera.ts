@@ -864,7 +864,8 @@ class Camera {
             fi.setProjectionMatrix(
                 viewAngle,
                 aspect,
-                fi.near,
+                // Only the orthographic near plane can be behind the camera
+                this._isOrthographic ? fi.near : Math.max(fi.near, 0.01),
                 fi.far,
                 this._isOrthographic,
                 fi.focusDistance,
@@ -1233,8 +1234,8 @@ class Camera {
 
         if (this.isOrthographic) {
             if (dist) {
-                let dx = 0.5 * (f.right - f.left) * px,
-                    dy = 0.5 * (f.top - f.bottom) * py;
+                let dx = 0.5 * ((f.right - f.left) * px + f.right + f.left),
+                    dy = 0.5 * ((f.top - f.bottom) * py + f.top + f.bottom);
 
                 let wdy = this.getUp().scale(dy),
                     wdx = this.getRight().scale(dx);
@@ -1284,8 +1285,8 @@ class Camera {
             let px = (x - w) / w,
                 py = -(y - h) / h;
             let f = this.frustums[0];
-            let dx = 0.5 * (f.right - f.left) * px,
-                dy = 0.5 * (f.top - f.bottom) * py;
+            let dx = 0.5 * ((f.right - f.left) * px + f.right + f.left),
+                dy = 0.5 * ((f.top - f.bottom) * py + f.top + f.bottom);
             let origin = this.eye.add(this.getRight().scale(dx)).addA(this.getUp().scale(dy));
             return res ? res.set(origin, this.getForward()) : new Ray(origin, this.getForward());
         }
