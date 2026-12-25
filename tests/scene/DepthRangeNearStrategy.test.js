@@ -167,11 +167,11 @@ test("the plane comes closer at once by the way of the camera, before new depths
 });
 
 test("the plane is not so close that the horizon falls out of the depth buffer", () => {
-    for (const maxDistance of [1e5, 1e6, 2.6e7]) {
+    for (const maxDistance of [1e5, 1e6, 1.43e7, 2.6e7]) {
         const scene = createScene(5000, Infinity);
         scene.depthRange.maxDistance = maxDistance;
         new DepthRangeNearStrategy().applyNear(scene.camera);
-        expect((scene.frustum.near / maxDistance) * 2 ** 24).toBeGreaterThan(0.99);
+        expect((scene.frustum.near / maxDistance) * 2 ** 24).toBeGreaterThan(1.99);
     }
 });
 

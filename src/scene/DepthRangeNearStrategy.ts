@@ -108,7 +108,8 @@ export class DepthRangeNearStrategy implements INearPlaneStrategy {
         const farthestNear = Math.max(0.0, nearest) * NEAREST_SHARE;
         const near = Math.min(Math.max(current, getNearStep(farthestNear / 2.0)), getNearStep(farthestNear));
 
-        const horizonNear = getNearStep(renderer.depthRange.maxDistance / DEPTH_STEPS) * 10.0;
+        // Two depth steps for the horizon, with one the globe is lost from far away
+        const horizonNear = getNearStep((2.0 * renderer.depthRange.maxDistance) / DEPTH_STEPS) * 10.0;
         const targetNear = Math.min(Math.max(near, horizonNear, MIN_NEAR), MAX_NEAR);
 
         if (current !== targetNear) {
