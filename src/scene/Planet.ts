@@ -1248,6 +1248,7 @@ export class Planet extends Scene {
 
         r.addPickingCallback(this, this._renderColorPickingFramebufferPASS);
         r.addDepthCallback(this, () => {
+            this.nearPlaneStrategy.applyDepthFar(this.camera);
             this.renderDepthFramebuffer(this.camera, this.quadTreeStrategy);
         });
     }
