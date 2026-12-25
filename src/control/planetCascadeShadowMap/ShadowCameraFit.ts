@@ -110,6 +110,10 @@ function getDiagonalLightUp(lightDirection: Vec3, vertical: Vec3): Vec3 {
     return along.add(lightDirection.cross(along)).normalize();
 }
 
+function getGridOffset(point: Vec3, step: number): Vec3 {
+    return new Vec3(point.x % step, point.y % step, point.z % step);
+}
+
 function isFittableBounds(bounds: IOrthoBounds): boolean {
     return bounds.right > bounds.left && bounds.top > bounds.bottom;
 }
@@ -232,22 +236,25 @@ export class ShadowCameraFit {
         );
         depthCamera.casterDistance = this.casterHeight / sinElevation;
 
-        // 4. Keep the depth range to the receivers with a margin of the map size, the casters in front of it are drawn
-        // anyway. The eye moves along forward only, so the box stays exactly as it was fitted.
-        let near = Math.max(orthoBounds.right - orthoBounds.left, orthoBounds.top - orthoBounds.bottom);
-        let eyeOffset = bounds.minZ - 2.0 * near;
-        let eye = camera.eye.add(forward.scaleTo(eyeOffset));
-        let far = bounds.maxZ + near - eyeOffset;
+        // 4. Keep the depth range to the receivers with a margin of the map size. The eye stays in place while the view moves.
+        let size = Math.max(orthoBounds.right - orthoBounds.left, orthoBounds.top - orthoBounds.bottom);
+        let offset = getGridOffset(camera.eye, size);
+        let offsetX = offset.dot(right);
+        let offsetY = offset.dot(up);
+        let minZ = bounds.minZ + offset.dot(forward);
+        let maxZ = bounds.maxZ + offset.dot(forward);
+        let eyeZ = (Math.floor(minZ / size) - 2.0) * size;
+        let eye = camera.eye.sub(offset).addA(forward.scaleTo(eyeZ));
 
         // 5. Apply, then hand the depth pass its biases.
         shadowCamera.set(eye, eye.add(forward), up);
         shadowCamera.frustum.setOrthoProjection(
-            orthoBounds.left,
-            orthoBounds.right,
-            orthoBounds.bottom,
-            orthoBounds.top,
-            near,
-            far
+            orthoBounds.left + offsetX,
+            orthoBounds.right + offsetX,
+            orthoBounds.bottom + offsetY,
+            orthoBounds.top + offsetY,
+            minZ - size - eyeZ,
+            maxZ + size - eyeZ
         );
         shadowCamera.update();
 
@@ -333,8 +340,7 @@ export class ShadowCameraFit {
         let height = texelSizeY * resolutionY;
 
         // The grid is counted from a point near the camera, from the planet center it slides when the sun moves
-        let step = Math.max(width, height);
-        let offset = new Vec3(anchor.x % step, anchor.y % step, anchor.z % step);
+        let offset = getGridOffset(anchor, Math.max(width, height));
 
         let anchorX = offset.dot(right);
         let anchorY = offset.dot(up);

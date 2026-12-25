@@ -59,3 +59,51 @@ test("the texel grid stays put while the sun turns", () => {
         expect(Math.abs(texels - Math.round(texels))).toBeLessThan(0.05);
     }
 });
+
+test("the light camera stays in place while the view moves and still covers it", () => {
+    const fit = new ShadowCameraFit();
+    const forward = new Vec3(0.6, 0, -0.8);
+    const up = Vec3.UNIT_Y;
+    const right = forward.cross(up);
+    const bounds = { minX: -4, maxX: 4, minY: -3, maxY: 5, minZ: 2, maxZ: 9 };
+    const tiles = { bounds, forward, right, up, getBounds: () => true };
+    const start = new Vec3(4.2e6, 4.5e6, 1.3e6);
+    const eyes = new Set();
+
+    for (let i = 0; i < 100; i++) {
+        const eye = start.add(new Vec3(0.01, 0.007, -0.005).scale(i));
+        const camera = { eye, planet: { ellipsoid: { getSurfaceNormal3v: (p) => p.normal() } } };
+        let lightEye, box;
+        const depthCamera = {
+            initialized: true,
+            framebuffer: { width: 1024, height: 1024 },
+            camera: {
+                set: (e) => (lightEye = e),
+                update: () => {},
+                frustum: { setOrthoProjection: (...args) => (box = args) }
+            }
+        };
+
+        expect(fit.fit(depthCamera, camera, 1, 10, tiles)).toBe(true);
+        eyes.add(`${lightEye.x} ${lightEye.y} ${lightEye.z}`);
+
+        const [left, rightEdge, bottom, top, near, far] = box;
+
+        for (const [x, y, z] of [
+            [bounds.minX, bounds.minY, bounds.minZ],
+            [bounds.maxX, bounds.maxY, bounds.maxZ]
+        ]) {
+            const corner = eye.add(right.scaleTo(x)).addA(up.scaleTo(y)).addA(forward.scaleTo(z)).subA(lightEye);
+
+            expect(corner.dot(right)).toBeGreaterThan(left);
+            expect(corner.dot(right)).toBeLessThan(rightEdge);
+            expect(corner.dot(up)).toBeGreaterThan(bottom);
+            expect(corner.dot(up)).toBeLessThan(top);
+            expect(corner.dot(forward)).toBeGreaterThan(near);
+            expect(corner.dot(forward)).toBeLessThan(far);
+        }
+    }
+
+    // A step only when the view leaves a cell of the grid
+    expect(eyes.size).toBeLessThan(5);
+});
