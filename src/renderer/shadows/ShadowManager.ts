@@ -6,7 +6,7 @@ import type { Renderer } from "../Renderer";
 import { DEFAULT_SHADOW_TEXTURE_UNIT_START } from "../textureUnits";
 import { ShadowMap } from "./ShadowMap";
 
-export const MAX_SHADOW_MAPS = 8;
+export const MAX_SHADOW_MAPS = 7;
 export const SHADOW_METHODS = ["HARD", "PCF", "PCF_DISK"] as const;
 export type ShadowMethod = (typeof SHADOW_METHODS)[number];
 

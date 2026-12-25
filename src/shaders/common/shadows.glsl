@@ -1,15 +1,15 @@
-const int MAX_SHADOW_MAPS = 8;
+const int MAX_SHADOW_MAPS = 7;
 
 // u_shadowMapParams layout:
 // x = depthBiasWorld   // occlusion bias in meters, from DepthCamera.depthBiasWorld
-// y = normalBiasWorld  // bias along receiver normal in RTC/world units, usually meters
+// y = normalBiasWorld  // bias along receiver normal in meters, from DepthCamera.normalBias
 // z = unused
 // w = isOrthographic   // 0.0 = perspective, 1.0 = orthographic
 
 // u_shadowMapDepthRange layout:
 // x = near, y = far    // light clip planes in meters, turn stored depth back into meters
-// z = texelScale       // world size of one shadow texel: absolute for an orthographic
-//                      // light, per meter of distance for a perspective one
+// z = texelScale       // world size of one shadow texel along the longer side of the map: absolute
+//                      // for an orthographic light, per meter of distance for a perspective one
 
 uniform mat4 u_shadowMapViewProjRTE[MAX_SHADOW_MAPS];
 uniform vec4 u_shadowMapParams[MAX_SHADOW_MAPS];

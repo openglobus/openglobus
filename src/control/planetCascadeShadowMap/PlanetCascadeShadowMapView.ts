@@ -4,10 +4,10 @@ import { Input } from "../../ui/Input";
 import { View } from "../../ui/View";
 import type { PlanetCascadeShadowMap } from "./PlanetCascadeShadowMap";
 
-const TERRAIN_CASCADE_COUNTS = [1, 2, 3, 4, 5, 6];
-const NEAR_CASCADE_COUNTS = [0, 1, 2, 3, 4];
+const TERRAIN_CASCADE_COUNTS = [1, 2, 3, 4];
+const NEAR_CASCADE_COUNTS = [0, 1, 2, 3];
 const SIZES = [2048, 4096];
-const DEPTH_TILE_COUNTS = [8, 16, 24, 32, 48];
+const DEPTH_TILE_COUNTS = [8, 16, 24, 32];
 
 const TEMPLATE = `<div class="og-cascade-shadow">
     <div class="og-cascade-shadow__options"></div>

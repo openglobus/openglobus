@@ -55,16 +55,16 @@ test("edits the settings of the shadow control of the renderer", () => {
     expect(shadows.fit.minTexelsPerPixel).toBe(0.9);
 
     const cascades = field(container, "Max terrain cascades");
-    expect([...cascades.options].map((option) => option.value)).toEqual(["1", "2", "3", "4", "5", "6"]);
+    expect([...cascades.options].map((option) => option.value)).toEqual(["1", "2", "3", "4"]);
     expect(cascades.value).toBe("4");
     change(cascades, "2");
     expect(shadows.maxTerrainCascades).toBe(2);
 
     const near = field(container, "Near cascades");
-    expect([...near.options].map((option) => option.value)).toEqual(["0", "1", "2", "3", "4"]);
+    expect([...near.options].map((option) => option.value)).toEqual(["0", "1", "2", "3"]);
     expect(near.value).toBe("3");
-    change(near, "4");
-    expect(shadows.nearCascadeCount).toBe(4);
+    change(near, "2");
+    expect(shadows.nearCascadeCount).toBe(2);
 
     const nearDistance = field(container, "Near distance, m");
     expect(nearDistance.value).toBe("100");
@@ -94,8 +94,8 @@ test("edits the settings of the shadow control of the renderer", () => {
 
     const depthTiles = field(container, "Depth tiles");
     expect(depthTiles.value).toBe("24");
-    change(depthTiles, "48");
-    expect(renderer.depthRange.tileCount).toBe(48);
+    change(depthTiles, "32");
+    expect(renderer.depthRange.tileCount).toBe(32);
 });
 
 test("turns the shadow control on and off, and follows it", () => {

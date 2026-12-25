@@ -110,8 +110,8 @@ test("the shadow maps over the default are made once they are asked for", () => 
 
     control.maxTerrainCascades = 2;
     control.maxTerrainCascades = 9;
-    expect(control.maxTerrainCascades).toBe(8);
-    expect(added.length).toBe(8);
+    expect(control.maxTerrainCascades).toBe(7);
+    expect(added.length).toBe(7);
 
     control.deactivate();
     control.maxTerrainCascades = 5;
@@ -121,7 +121,7 @@ test("the shadow maps over the default are made once they are asked for", () => 
     expect(added.length).toBe(5);
 });
 
-test("the near shadow maps are added to the terrain ones, 8 in all", () => {
+test("the near shadow maps are added to the terrain ones, 7 in all", () => {
     const { planet, added } = createPlanet();
     const control = addControl(planet, { size: 16 });
 
@@ -129,11 +129,8 @@ test("the near shadow maps are added to the terrain ones, 8 in all", () => {
     expect(control.nearDistance).toBe(100);
     expect(added.length).toBe(7);
 
-    control.nearCascadeCount = 4;
-    expect(added.length).toBe(8);
-
     control.maxTerrainCascades = 6;
-    expect(added.length).toBe(8);
+    expect(added.length).toBe(7);
 
     control.nearDistance = 10;
     expect(control.fit.nearDistance).toBe(10);
