@@ -2229,7 +2229,7 @@ class Renderer {
         let d = invPV.mulVec4(ndc).affinity().toVec3().subA(camera.eye);
         let zView = d.dot(camera.getForward());
 
-        if (zView <= 0) {
+        if (zView <= 0 && !camera.isOrthographic) {
             return;
         }
 
@@ -2294,7 +2294,20 @@ class Renderer {
 
         if (isOrtho === this.activeCamera.isOrthographic) return;
 
-        const dist = isOrtho ? await this.getDepthMinDistanceAsync() : 0;
+        const { depthRange, activeCamera } = this;
+        const range = [0.0, 0.0];
+        let dist = 0.0;
+
+        if (isOrtho) {
+            const isActual =
+                depthRange.eye.equal(activeCamera.eye) && depthRange.forward.equal(activeCamera.getForward());
+
+            if (!isActual || !depthRange.getRange(range)) {
+                dist = await this.getDepthMinDistanceAsync();
+            } else if (!depthRange.isOrthographic) {
+                dist = range[0];
+            }
+        }
 
         if (request !== this._projectionRequest) return;
 
