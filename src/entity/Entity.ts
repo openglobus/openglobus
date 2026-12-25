@@ -607,6 +607,9 @@ class Entity {
         // geometry
         this.geometry && this.geometry.setVisibility(visibility);
 
+        // pointCloud
+        this.pointCloud && this.pointCloud.setVisibility(visibility);
+
         for (let i = 0; i < this.childEntities.length; i++) {
             this.childEntities[i].setVisibility(visibility);
         }
