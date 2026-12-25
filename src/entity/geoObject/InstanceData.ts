@@ -727,52 +727,70 @@ export class InstanceData {
         }
     }
 
+    /**
+     * Protects from creating a texture for removed objects or a destroyed globe when its image loads late.
+     * @private
+     * @returns {boolean} - True when the texture is still needed.
+     */
+    private _canCreateTexture(): boolean {
+        const renderer = this._geoObjectHandler._renderer;
+        return this.numInstances > 0 && renderer !== null && renderer.handler.gl !== null;
+    }
+
     private _createColorTexture(image: HTMLCanvasElement | ImageBitmap | ImageData | HTMLImageElement) {
-        if (this._geoObjectHandler && this._geoObjectHandler._renderer) {
-            let r = this._geoObjectHandler._renderer;
+        if (this._canCreateTexture()) {
+            let r = this._geoObjectHandler._renderer!;
             let h = r.handler;
             const gl = h.gl!;
+            const prevTexture = this._colorTexture;
             this._colorTexture = r.acquireTexture({
                 image,
                 internalFormat: h.gl!.SRGB8_ALPHA8,
                 texParami: gl.REPEAT
             });
+            r.releaseTexture(prevTexture);
         }
     }
 
     private _createNormalTexture(image: HTMLCanvasElement | ImageBitmap | ImageData | HTMLImageElement) {
-        if (this._geoObjectHandler && this._geoObjectHandler._renderer) {
-            let r = this._geoObjectHandler._renderer;
+        if (this._canCreateTexture()) {
+            let r = this._geoObjectHandler._renderer!;
             let h = r.handler;
+            const prevTexture = this._normalTexture;
             this._normalTexture = r.acquireTexture({
                 image,
                 internalFormat: null,
                 texParami: h.gl!.REPEAT
             });
+            r.releaseTexture(prevTexture);
         }
     }
 
     private _createMetallicRoughnessTexture(image: HTMLCanvasElement | ImageBitmap | ImageData | HTMLImageElement) {
-        if (this._geoObjectHandler && this._geoObjectHandler._renderer) {
-            let r = this._geoObjectHandler._renderer;
+        if (this._canCreateTexture()) {
+            let r = this._geoObjectHandler._renderer!;
             let h = r.handler;
+            const prevTexture = this._metallicRoughnessTexture;
             this._metallicRoughnessTexture = r.acquireTexture({
                 image,
                 internalFormat: null,
                 texParami: h.gl!.REPEAT
             });
+            r.releaseTexture(prevTexture);
         }
     }
 
     private _createAmbientOcclusionTexture(image: HTMLCanvasElement | ImageBitmap | ImageData | HTMLImageElement) {
-        if (this._geoObjectHandler && this._geoObjectHandler._renderer) {
-            let r = this._geoObjectHandler._renderer;
+        if (this._canCreateTexture()) {
+            let r = this._geoObjectHandler._renderer!;
             let h = r.handler;
+            const prevTexture = this._ambientOcclusionTexture;
             this._ambientOcclusionTexture = r.acquireTexture({
                 image,
                 internalFormat: null,
                 texParami: h.gl!.REPEAT
             });
+            r.releaseTexture(prevTexture);
         }
     }
 }
