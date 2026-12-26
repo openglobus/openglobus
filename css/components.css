@@ -938,11 +938,11 @@ TIMELINE
 .og-timeline-datetime-cell {
     min-width: 0;
     overflow: hidden;
-    padding-left: 4px;
 }
 
 .og-timeline-datetime {
     display: inline-flex;
+    padding-left: 11px;
     flex-direction: row;
     align-items: center;
     gap: 3px;

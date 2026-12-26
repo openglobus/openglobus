@@ -4,8 +4,6 @@ import type { IViewParams, ViewEventsList } from "../../ui/View";
 
 interface ITimelineDateInputParams extends IViewParams {
     date?: Date;
-    minDate?: Date | null;
-    maxDate?: Date | null;
 }
 
 type TimelineDateInputEventsList = ["change"];
@@ -103,24 +101,13 @@ export function toPickerValue(date: Date): string {
     );
 }
 
-/** Reads the value of a datetime-local input as UTC, see {@link toPickerValue}. */
-export function fromPickerValue(value: string): Date | null {
-    const match = /^(\d{4,})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(value);
-
-    if (!match) return null;
-
-    return utcDate(
-        Number(match[1]),
-        Number(match[2]) - 1,
-        Number(match[3]),
-        Number(match[4]),
-        Number(match[5]),
-        match[6] !== undefined ? Number(match[6]) : 0
-    );
+/** Reads a datetime-local input as UTC, see {@link toPickerValue}. Null while it is empty. */
+export function fromPickerValue(input: HTMLInputElement): Date | null {
+    const time = input.valueAsNumber;
+    return isNaN(time) ? null : new Date(time);
 }
 
 function daysInMonth(year: number, month: number): number {
-    // Day 0 of the next month is the last day of this one
     return utcDate(year, month + 1, 0, 0, 0, 0).getUTCDate();
 }
 
@@ -175,8 +162,6 @@ export function stepDate(date: Date, field: DateField, part: number, delta: numb
  *
  * @param {ITimelineDateInputParams} [options] - Options:
  * @param {Date} [options.date=new Date()] - Date the fields show.
- * @param {Date | null} [options.minDate=null] - Earliest date the picker offers, null for no limit.
- * @param {Date | null} [options.maxDate=null] - Latest date the picker offers, null for no limit.
  *
  * @fires change - Triggered when a date is typed in, stepped with the arrows or taken in the picker, with the new date.
  */
@@ -202,8 +187,8 @@ class TimelineDateInput extends View<null> {
         this.events = this.events.registerNames(TIMELINEDATEINPUT_EVENTS);
 
         this._date = options.date || new Date();
-        this._minDate = options.minDate || null;
-        this._maxDate = options.maxDate || null;
+        this._minDate = null;
+        this._maxDate = null;
         this._dateEl = null;
         this._timeEl = null;
         this._pickerEl = null;
@@ -239,11 +224,6 @@ class TimelineDateInput extends View<null> {
         this._sync(true);
 
         return this;
-    }
-
-    /** Date the fields show. */
-    public get date(): Date {
-        return this._date;
     }
 
     /**
@@ -285,7 +265,7 @@ class TimelineDateInput extends View<null> {
         this._pickerEl!.title = `Pick date and time, ${zone}`;
     }
 
-    /** Earliest and latest date the picker offers. */
+    /** Earliest and latest date the picker offers, null for no limit. */
     public setLimits(minDate: Date | null, maxDate: Date | null) {
         this._minDate = minDate;
         this._maxDate = maxDate;
@@ -367,7 +347,9 @@ class TimelineDateInput extends View<null> {
 
         if (e.key === "Enter") {
             e.preventDefault();
-            this._applyFields();
+            if (this._applyFields()) {
+                el.blur();
+            }
         } else if (e.key === "Escape") {
             e.preventDefault();
             this._sync(true);
@@ -385,6 +367,15 @@ class TimelineDateInput extends View<null> {
 
         this._sync(true);
     };
+
+    /** Takes the focus from the fields, applying what was typed. */
+    public blur() {
+        for (const el of [this._dateEl, this._timeEl]) {
+            if (el && el === document.activeElement) {
+                el.blur();
+            }
+        }
+    }
 
     protected _applyFields(): boolean {
         if (!this._dirty.date && !this._dirty.time) return true;
@@ -423,7 +414,7 @@ class TimelineDateInput extends View<null> {
     };
 
     protected _onPickerChange = () => {
-        const date = fromPickerValue(this._pickerInputEl!.value);
+        const date = fromPickerValue(this._pickerInputEl!);
 
         if (date) {
             this._dirty.date = this._dirty.time = false;

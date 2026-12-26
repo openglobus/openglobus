@@ -152,8 +152,8 @@ interface ITimelineTouchPointer {
  * @param {string} [options.dateTemplate=""] - Marker label date format, e.g. "MM/dd/yyyy" or "hh:mm:ss.ms".
  * Empty keeps the adaptive scale format.
  * @param {boolean} [options.dateInput=true] - Shows the dd.mm.yyyy and hh:mm:ss fields with the
- * date and time picker button, both in UTC as the scale. While the local time is on, they edit
- * the Sun marker instead of the current one.
+ * date and time picker button, both in UTC as the scale. A typed date out of sight centers the
+ * scale on it. While the local time is on, they edit the Sun marker instead of the current one.
  *
  * @fires setcurrent - Triggered when the current date changes, with the new date.
  * @fires startdrag - Triggered when the scale starts being dragged, with the pointer event.
@@ -354,14 +354,7 @@ class TimelineView extends View<TimelineModel> {
             name: "stepforward"
         });
 
-        this._dateInput =
-            options.dateInput !== false
-                ? new TimelineDateInput({
-                      date: this.model.current,
-                      minDate: options.minDate,
-                      maxDate: options.maxDate
-                  })
-                : null;
+        this._dateInput = options.dateInput !== false ? new TimelineDateInput() : null;
         this._dateInputCellEl = null;
         this._dateInputWidth = 0;
 
@@ -473,6 +466,8 @@ class TimelineView extends View<TimelineModel> {
         });
 
         this.model.events.on("spanschange", this._drawSpans);
+        this.model.events.on("limitschange", this._onLimitsChange);
+        this.model.events.on("limitreached", this._onLimitReached);
 
         this._canvasEl.addEventListener("mouseenter", this._onMouseEnter);
         this._canvasEl.addEventListener("mouseout", this._onMouseOut);
@@ -503,19 +498,33 @@ class TimelineView extends View<TimelineModel> {
         this._pauseBtn.appendTo(this.$controls!);
         this._stepForwardBtn.appendTo(this.$controls!);
 
-        this._stepBackBtn.events.on("click", () => this.step(-1));
-        this._stepForwardBtn.events.on("click", () => this.step(1));
+        this._stepBackBtn.events.on("click", () => {
+            this._blurDateInput();
+            this.step(-1);
+        });
+        this._stepForwardBtn.events.on("click", () => {
+            this._blurDateInput();
+            this.step(1);
+        });
 
         this._dateInputCellEl = this.select(".og-timeline-datetime-cell");
 
         if (this._dateInput) {
             this._dateInput.appendTo(this._dateInputCellEl!);
+
+            // The limits may have changed before the render
+            this._dateInput.setLimits(this.model.minDate, this.model.maxDate);
+
             this._syncDateInput();
+            
+            // A typed date moves the scale only when it is out of sight
             this._dateInput.events.on("change", (d: Date) => {
                 if (this._useLocalDateTime) {
-                    this.setLocalDateTime(d);
+                    this._keepInSight(d.getTime());
+                    this._moveSun(d);
                 } else {
-                    this.setCurrent(d);
+                    this.model.current = d;
+                    this._keepInSight(this.model.currentTime);
                 }
             });
         }
@@ -529,6 +538,7 @@ class TimelineView extends View<TimelineModel> {
         this.model.events.on("stop", this._syncPlayButtons);
 
         this._buttons.events.on("change", (btn: ToggleButton) => {
+            this._blurDateInput();
             switch (btn.name) {
                 case "play":
                     this.play();
@@ -552,12 +562,14 @@ class TimelineView extends View<TimelineModel> {
 
         this._playBtn.events.on("change", (isActive: boolean) => {
             if (!isActive && !this._pauseBtn.isActive && !this._playBackBtn.isActive) {
+                this._blurDateInput();
                 this.pause();
             }
         });
 
         this._playBackBtn.events.on("change", (isActive: boolean) => {
             if (!isActive && !this._pauseBtn.isActive && !this._playBtn.isActive) {
+                this._blurDateInput();
                 this.pause();
             }
         });
@@ -644,14 +656,18 @@ class TimelineView extends View<TimelineModel> {
 
     /**
      * Moves the Sun marker to the date and the scale under it, so the marker stands in
-     * the middle with the zoom kept, as when the local time is typed in.
+     * the middle with the zoom kept.
      * @public
      * @param {Date} date - New local date and time.
      * @fires changelocaldatetime
      */
     public setLocalDateTime(date: Date) {
-        this._localDateTime = date;
         this._centerOn(date.getTime());
+        this._moveSun(date);
+    }
+
+    protected _moveSun(date: Date) {
+        this._localDateTime = date;
         this._updateSun();
         this.events.dispatch(this.events.changelocaldatetime, date);
     }
@@ -675,8 +691,28 @@ class TimelineView extends View<TimelineModel> {
         this._dateInput.setDate(this._useLocalDateTime ? this._localDateTime : this.model.current, switched);
 
         if (switched) {
+            this._dateInput.blur();
             this._fitDateInput();
         }
+    }
+
+    protected _onLimitsChange = (minDate: Date | null, maxDate: Date | null) => {
+        this._dateInput && this._dateInput.setLimits(minDate, maxDate);
+
+        // Follows the marker only when the limits moved it: then it stands on one of them
+        const current = this.model.current;
+        if (current === minDate || current === maxDate) {
+            this._keepInSight(this.model.currentTime);
+        }
+    };
+
+    protected _onLimitReached = () => {
+        this.pause();
+    };
+
+    /** The buttons keep the focus where it is: a typed date is applied before they act. */
+    protected _blurDateInput() {
+        this._dateInput && this._dateInput.blur();
     }
 
     public setVisibility(visibility: boolean) {
@@ -740,7 +776,7 @@ class TimelineView extends View<TimelineModel> {
 
     /**
      * Moves the current marker to the date and the scale under it, so the marker stands
-     * in the middle with the zoom kept, as when the date is typed in.
+     * in the middle with the zoom kept.
      * @public
      * @param {Date} date - New current date. A date out of the min and max dates is clamped.
      */
@@ -752,6 +788,13 @@ class TimelineView extends View<TimelineModel> {
     protected _centerOn(time: number) {
         const half = this.model.range * 0.5;
         this.model.set(new Date(time - half), new Date(time + half));
+    }
+
+    /** Centers the scale on the time only when the time is out of sight. */
+    protected _keepInSight(time: number) {
+        if (time < this.model.rangeStartTime || time > this.model.rangeEndTime) {
+            this._centerOn(time);
+        }
     }
 
     /**
@@ -772,13 +815,8 @@ class TimelineView extends View<TimelineModel> {
     public step(count: number) {
         if (!this._divisionMs) return;
 
-        const date = new Date(this.model.currentTime + count * this._divisionMs);
-
-        if (date < this.model.rangeStart || date > this.model.rangeEnd) {
-            this.setCurrent(date);
-        } else {
-            this.model.current = date;
-        }
+        this.model.current = new Date(this.model.currentTime + count * this._divisionMs);
+        this._keepInSight(this.model.currentTime);
     }
 
     public reset() {
@@ -993,9 +1031,8 @@ class TimelineView extends View<TimelineModel> {
     protected _setCurrentByClientX(clientX: number): Date {
         let rect = this._canvasEl.getBoundingClientRect();
         let posX = Math.max(0, Math.min(clientX - rect.left, this.clientWidth));
-        let current = new Date(this.model.rangeStartTime + posX * this._millisecondsInPixel);
-        this.model.current = current;
-        return current;
+        this.model.current = new Date(this.model.rangeStartTime + posX * this._millisecondsInPixel);
+        return this.model.current;
     }
 
     protected _captureTouchPointer(e: PointerEvent) {
@@ -1390,6 +1427,8 @@ class TimelineView extends View<TimelineModel> {
         this.model.events.off("play", this._syncPlayButtons);
         this.model.events.off("stop", this._syncPlayButtons);
         this.model.events.off("spanschange", this._drawSpans);
+        this.model.events.off("limitschange", this._onLimitsChange);
+        this.model.events.off("limitreached", this._onLimitReached);
         this._resizeObserver.disconnect();
         this._dateInput && this._dateInput.remove();
         this._themeObserver && this._themeObserver.disconnect();

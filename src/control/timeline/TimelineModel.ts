@@ -1,9 +1,17 @@
 import { type EventsHandler, createEvents } from "../../Events";
 import { addSeconds } from "./timelineUtils";
 
-type TimelineEventsList = ["change", "current", "play", "stop", "spanschange"];
+type TimelineEventsList = ["change", "current", "play", "stop", "spanschange", "limitschange", "limitreached"];
 
-const TIMELINE_EVENTS: TimelineEventsList = ["change", "current", "play", "stop", "spanschange" /*, "tick"*/];
+const TIMELINE_EVENTS: TimelineEventsList = [
+    "change",
+    "current",
+    "play",
+    "stop",
+    "spanschange",
+    "limitschange",
+    "limitreached" /*, "tick"*/
+];
 
 const DEFAULT_SPAN_COLOR = "rgb(0, 180, 255)";
 
@@ -33,6 +41,24 @@ interface ITimelineParams {
     minDate?: Date | null;
     maxDate?: Date | null;
     multiplier?: number;
+}
+
+export function clampDate(date: Date, minDate: Date | null, maxDate: Date | null): Date {
+    if (maxDate && date > maxDate) {
+        return maxDate;
+    }
+
+    if (minDate && date < minDate) {
+        return minDate;
+    }
+
+    return date;
+}
+
+function checkLimits(minDate: Date | null, maxDate: Date | null) {
+    if (minDate && maxDate && minDate > maxDate) {
+        throw new RangeError("Timeline minDate is later than maxDate");
+    }
 }
 
 class TimelineModel {
@@ -68,12 +94,15 @@ class TimelineModel {
     constructor(options: ITimelineParams = {}) {
         this.events = createEvents(TIMELINE_EVENTS);
 
-        this._current = options.current || new Date();
+        this._minDate = options.minDate || null;
+        this._maxDate = options.maxDate || null;
+
+        checkLimits(this._minDate, this._maxDate);
+
+        this._current = clampDate(options.current || new Date(), this._minDate, this._maxDate);
         this._rangeStart = options.rangeStart || new Date();
         this._rangeEnd = options.rangeEnd || addSeconds(this._rangeStart, 3600);
         this._range = this._rangeEnd.getTime() - this._rangeStart.getTime();
-        this._minDate = options.minDate || null;
-        this._maxDate = options.maxDate || null;
 
         this.multiplier = options.multiplier != undefined ? options.multiplier : 1.0;
 
@@ -202,7 +231,10 @@ class TimelineModel {
     protected _animationFrameCallback() {
         this._requestAnimationFrameId = window.requestAnimationFrame(() => {
             this._frame();
-            this._animationFrameCallback();
+            // A frame may stop the playing, at a limit
+            if (this._requestAnimationFrameId) {
+                this._animationFrameCallback();
+            }
         });
     }
 
@@ -219,15 +251,72 @@ class TimelineModel {
             const time = this.clock();
 
             if (time !== this.currentTime) {
-                this.current = new Date(time);
+                this._advance(new Date(time));
             }
 
             return;
         }
 
-        this.current = new Date(this.currentTime + this.dt * this.multiplier);
+        this._advance(new Date(this.currentTime + this.dt * this.multiplier));
 
         // this._events.dispatch(this._events.tick, this._current);
+    }
+
+    /** Sets the date the playing came to, and reports when a limit held it back. */
+    protected _advance(date: Date) {
+        this.current = date;
+
+        if (this._current !== date) {
+            this.events.dispatch(this.events.limitreached, this._current);
+        }
+    }
+
+    /** Earliest date the current date can take, null for no limit. */
+    public get minDate(): Date | null {
+        return this._minDate;
+    }
+
+    public set minDate(minDate: Date | null) {
+        this.setLimits(minDate, this._maxDate);
+    }
+
+    /** Latest date the current date can take, null for no limit. */
+    public get maxDate(): Date | null {
+        return this._maxDate;
+    }
+
+    public set maxDate(maxDate: Date | null) {
+        this.setLimits(this._minDate, maxDate);
+    }
+
+    /**
+     * Sets both limits at once, e.g. to move the whole interval, and brings the current
+     * date inside them.
+     * @param {Date | null} minDate - Earliest date, null for no limit.
+     * @param {Date | null} maxDate - Latest date, null for no limit.
+     * @throws {RangeError} When minDate is later than maxDate.
+     */
+    public setLimits(minDate: Date | null, maxDate: Date | null) {
+        minDate = minDate || null;
+        maxDate = maxDate || null;
+
+        checkLimits(minDate, maxDate);
+
+        if (minDate === this._minDate && maxDate === this._maxDate) {
+            return;
+        }
+
+        this._minDate = minDate;
+        this._maxDate = maxDate;
+
+        const current = clampDate(this._current, minDate, maxDate);
+
+        if (current !== this._current) {
+            this._current = current;
+            this.events.dispatch(this.events.current, current);
+        }
+
+        this.events.dispatch(this.events.limitschange, minDate, maxDate);
     }
 
     public get range(): number {
@@ -269,13 +358,7 @@ class TimelineModel {
 
     public set current(current: Date) {
         if (current !== this._current) {
-            if (this._maxDate && current > this._maxDate) {
-                this._current = this._maxDate;
-            } else if (this._minDate && current < this._minDate) {
-                this._current = this._minDate;
-            } else {
-                this._current = current;
-            }
+            this._current = clampDate(current, this._minDate, this._maxDate);
             this.events.dispatch(this.events.current, this._current);
         }
     }
