@@ -8,6 +8,8 @@ import type { TypedArray } from "../utils/shared";
 import { RENDERING } from "../quadTree/quadTree";
 import { NetworkMonitor } from "../utils/NetworkMonitor";
 import {
+    BAND_FUNCTIONS,
+    type BandFunction,
     createImageData,
     getFastNoDataChecker,
     GeoTIFFReader,
@@ -596,21 +598,8 @@ export class GeoTIFFLayer extends BaseTileMaterialLayer {
         } else if (this._renderOptions.convertToRGB) {
             this._readSamples = (this.metadata?.samplesPerPixel ?? 3) >= 4 ? [0, 1, 2, 3] : [0, 1, 2];
         } else if (this._renderOptions.single) {
-            const expr = this._renderOptions.single.expression;
-            if (expr) {
-                const matches = expr.matchAll(/b(\d+)/g);
-                const sampleSet = new Set<number>();
-                for (const m of matches) {
-                    const bandNum = parseInt(m[1], 10);
-                    if (bandNum > 0) sampleSet.add(bandNum - 1);
-                }
-                this._readSamples =
-                    sampleSet.size > 0
-                        ? Array.from(sampleSet).sort((a, b) => a - b)
-                        : [(this._renderOptions.single.band ?? 1) - 1];
-            } else {
-                this._readSamples = [(this._renderOptions.single.band ?? 1) - 1];
-            }
+            const { bandFunction, bands, band } = this._renderOptions.single;
+            this._readSamples = ((bandFunction && bands) || [band ?? 1]).map((b) => b - 1);
         } else {
             this._readSamples = [0];
         }
@@ -874,22 +863,17 @@ export class GeoTIFFLayer extends BaseTileMaterialLayer {
         }
 
         if (this._renderOptions.single && rasters.length > 0) {
-            const expr = this._renderOptions.single.expression;
+            const single = this._renderOptions.single;
             let targetRaster = rasters[0];
-            if (expr && rasters.length > 0) {
-                const evaluated = this._evaluateBandExpression(rasters, width, height, expr, nodata);
+            let targetNodata = nodata;
+            if (single.bandFunction) {
+                const evaluated = this._evaluateBandFunction(rasters, width, height, single.bandFunction, nodata);
                 if (evaluated) {
                     targetRaster = evaluated;
+                    targetNodata = null;
                 }
             }
-            return renderSingleBandToImageData(
-                targetRaster,
-                width,
-                height,
-                this._renderOptions.single,
-                nodata,
-                outImageData
-            );
+            return renderSingleBandToImageData(targetRaster, width, height, single, targetNodata, outImageData);
         }
 
         if (rasters.length >= 3) {
@@ -901,83 +885,24 @@ export class GeoTIFFLayer extends BaseTileMaterialLayer {
         return null;
     }
 
-    private _evaluateBandExpression(
+    private _evaluateBandFunction(
         rasters: TypedArray[],
         width: number,
         height: number,
-        expression: string,
+        bandFunction: string | BandFunction,
         nodata: number | null
     ): Float32Array | null {
         try {
-            const cleanExpr = expression.trim();
-            const pixelCount = width * height;
-            const result = new Float32Array(pixelCount);
-            const hasNoData = nodata !== null && nodata !== undefined && !Number.isNaN(nodata);
-            const checkNoData = hasNoData ? getFastNoDataChecker(nodata) : null;
-
-            // Fast path for NDVI: (bX - bY) / (bX + bY)
-            const ndviMatch = cleanExpr.replace(/\s+/g, "").match(/^\(b(\d+)-b(\d+)\)\/\(b\1\+b\2\)$/);
-            if (ndviMatch) {
-                const nirBand = parseInt(ndviMatch[1], 10);
-                const redBand = parseInt(ndviMatch[2], 10);
-                const nirSampleIdx = this._readSamples.indexOf(nirBand - 1);
-                const redSampleIdx = this._readSamples.indexOf(redBand - 1);
-
-                if (nirSampleIdx !== -1 && redSampleIdx !== -1 && rasters[nirSampleIdx] && rasters[redSampleIdx]) {
-                    const nir = rasters[nirSampleIdx];
-                    const red = rasters[redSampleIdx];
-
-                    for (let i = 0; i < pixelCount; i++) {
-                        const n = nir[i];
-                        const r = red[i];
-                        if (checkNoData ? checkNoData(n) || checkNoData(r) : Number.isNaN(n) || Number.isNaN(r)) {
-                            result[i] = NaN;
-                            continue;
-                        }
-                        const sum = n + r;
-                        result[i] = sum !== 0 ? (n - r) / sum : 0;
-                    }
-                    return result;
-                }
+            const fn = typeof bandFunction === "string" ? BAND_FUNCTIONS[bandFunction] : bandFunction;
+            if (!fn) {
+                throw new Error("Unknown band function, see BAND_FUNCTIONS");
             }
 
-            // General expression evaluation across bands
-            const bandNumbers = Array.from(
-                new Set(Array.from(cleanExpr.matchAll(/b(\d+)/g), (m) => parseInt(m[1], 10)))
-            );
-            const argNames = bandNumbers.map((b) => `b${b}`);
-            const bandRasters: TypedArray[] = [];
-
-            for (let i = 0; i < bandNumbers.length; i++) {
-                const idx = this._readSamples.indexOf(bandNumbers[i] - 1);
-                const raster = idx !== -1 ? rasters[idx] : undefined;
-                if (!raster) return null;
-                bandRasters.push(raster);
-            }
-
-            const fn = new Function(...argNames, `"use strict"; return (${cleanExpr});`);
-            const args = new Array(bandNumbers.length);
-
-            for (let i = 0; i < pixelCount; i++) {
-                let isNoData = false;
-                for (let k = 0; k < bandNumbers.length; k++) {
-                    const val = bandRasters[k][i];
-                    if (checkNoData ? checkNoData(val) : Number.isNaN(val)) {
-                        isNoData = true;
-                        break;
-                    }
-                    args[k] = val;
-                }
-                if (isNoData) {
-                    result[i] = NaN;
-                    continue;
-                }
-                const v = fn(...args);
-                result[i] = Number.isFinite(v) ? v : 0;
-            }
+            const result = new Float32Array(width * height);
+            fn(rasters, result, getFastNoDataChecker(nodata));
             return result;
         } catch (err) {
-            console.error("[GeoTIFFLayer] Error evaluating expression:", expression, err);
+            console.error("[GeoTIFFLayer] Error evaluating bands:", bandFunction, err);
             return null;
         }
     }

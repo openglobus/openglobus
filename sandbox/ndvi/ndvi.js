@@ -38,7 +38,8 @@ function applyNdvi(fullUpdate = false) {
 
     currentLayer.setRenderOptions({
         single: {
-            expression: "(b4 - b3) / (b4 + b3)",
+            bandFunction: "normalizedDifference",
+            bands: [4, 3],
             colorScale,
             domain: [min, max]
         }
@@ -82,7 +83,8 @@ async function loadCOG() {
             opacity: 1.0,
             renderOptions: {
                 single: {
-                    expression: "(b4 - b3) / (b4 + b3)",
+                    bandFunction: "normalizedDifference",
+                    bands: [4, 3],
                     colorScale: "earth",
                     domain: [-0.2, 0.8]
                 }
