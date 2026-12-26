@@ -462,7 +462,7 @@ class TimelineControl extends Control {
         });
 
         this._timelineView.events.on("stopdrag", (d: Date) => {
-            if (this._defaultClockWasRunningBeforeDrag) {
+            if (this._defaultClockWasRunningBeforeDrag && !this._timelineView.model.stopped()) {
                 defaultClock.start();
             }
             this.renderer && this.renderer.controls.navigation.activate();
@@ -478,7 +478,7 @@ class TimelineControl extends Control {
         });
 
         this._timelineView.events.on("stopdragcurrent", (d: Date) => {
-            if (this._defaultClockWasRunningBeforeDrag) {
+            if (this._defaultClockWasRunningBeforeDrag && !this._timelineView.model.stopped()) {
                 defaultClock.start();
             }
             this.renderer && this.renderer.controls.navigation.activate();

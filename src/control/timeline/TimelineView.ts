@@ -361,6 +361,8 @@ class TimelineView extends View<TimelineModel> {
         this._divisionMs = 0;
 
         this._visibility = false;
+
+        this.model.events.on("limitschange", this._onLimitsChange);
     }
 
     protected _onResizeObserver() {
@@ -466,7 +468,6 @@ class TimelineView extends View<TimelineModel> {
         });
 
         this.model.events.on("spanschange", this._drawSpans);
-        this.model.events.on("limitschange", this._onLimitsChange);
         this.model.events.on("limitreached", this._onLimitReached);
 
         this._canvasEl.addEventListener("mouseenter", this._onMouseEnter);
@@ -516,7 +517,7 @@ class TimelineView extends View<TimelineModel> {
             this._dateInput.setLimits(this.model.minDate, this.model.maxDate);
 
             this._syncDateInput();
-            
+
             // A typed date moves the scale only when it is out of sight
             this._dateInput.events.on("change", (d: Date) => {
                 if (this._useLocalDateTime) {

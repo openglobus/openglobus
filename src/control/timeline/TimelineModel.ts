@@ -230,9 +230,9 @@ class TimelineModel {
 
     protected _animationFrameCallback() {
         this._requestAnimationFrameId = window.requestAnimationFrame(() => {
+            const id = this._requestAnimationFrameId;
             this._frame();
-            // A frame may stop the playing, at a limit
-            if (this._requestAnimationFrameId) {
+            if (this._requestAnimationFrameId === id) {
                 this._animationFrameCallback();
             }
         });
@@ -264,10 +264,12 @@ class TimelineModel {
 
     /** Sets the date the playing came to, and reports when a limit held it back. */
     protected _advance(date: Date) {
-        this.current = date;
+        const clamped = clampDate(date, this._minDate, this._maxDate);
 
-        if (this._current !== date) {
-            this.events.dispatch(this.events.limitreached, this._current);
+        this.current = clamped;
+
+        if (clamped !== date && this._current === clamped) {
+            this.events.dispatch(this.events.limitreached, clamped);
         }
     }
 

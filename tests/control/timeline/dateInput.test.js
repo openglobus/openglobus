@@ -486,9 +486,10 @@ describe("Timeline control with limits", () => {
 function manualFrames() {
     let callbacks = [];
     let now = 0;
+    let lastId = 0;
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
         callbacks.push(cb);
-        return callbacks.length;
+        return ++lastId;
     });
     vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
     vi.spyOn(window.performance, "now").mockImplementation(() => now);
@@ -674,6 +675,148 @@ describe("Timeline limits", () => {
         view.model.maxDate = utc(2026, 11, 26, 18);
 
         expect(view.model.rangeStartTime).toBe(utc(2026, 11, 28, 0).getTime());
+    });
+
+    it("goes on playing when a listener moves the time, with no limits", () => {
+        const frames = manualFrames();
+        const start = utc(2026, 11, 26, 12);
+        const view = renderView(utc(2026, 11, 26, 0), utc(2026, 11, 27, 0), start);
+        const onLimit = vi.fn();
+        view.model.events.on("limitreached", onLimit);
+        view.events.on("setcurrent", (d) => {
+            if (d.getTime() >= start.getTime() + 1000) {
+                view.model.current = start;
+            }
+        });
+
+        view.play();
+        for (let i = 0; i < 6; i++) {
+            frames.run(600);
+        }
+
+        expect(view.model.stopped()).toBe(false);
+        expect(onLimit).not.toHaveBeenCalled();
+        view.pause();
+    });
+
+    it("keeps one animation loop when playing restarts from limitreached", () => {
+        const frames = manualFrames();
+        const start = utc(2026, 11, 26, 12);
+        const model = new TimelineModel({ current: start, maxDate: utc(2026, 11, 26, 12, 0, 1) });
+        const onLimit = vi.fn(() => {
+            model.stop();
+            model.current = start;
+            model.play();
+        });
+        model.events.on("limitreached", onLimit);
+
+        model.play();
+        for (let i = 0; i < 10; i++) {
+            frames.run(600);
+            expect(frames.pending).toBe(1);
+        }
+
+        expect(onLimit.mock.calls.length).toBeGreaterThanOrEqual(3);
+        model.stop();
+    });
+});
+
+describe("Timeline control drags and limits", () => {
+    beforeAll(() => {
+        global.ResizeObserver = class {
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        };
+    });
+
+    afterEach(() => {
+        vi.restoreAllMocks();
+    });
+
+    /**
+     * Adds the control to the little of the renderer it touches, with a 600 pixel scale.
+     */
+    function addControl(control) {
+        const div = document.createElement("div");
+        document.body.appendChild(div);
+        const defaultClock = new Clock();
+
+        control.renderer = {
+            div,
+            events: { on: () => {}, off: () => {} },
+            handler: { defaultClock },
+            controls: { navigation: { activate: () => {}, deactivate: () => {} } },
+            getUIContainer: () => div,
+            topLeftContainer: () => div,
+            requestRedraw: () => {}
+        };
+        control.oninit();
+
+        const view = control["_timelineView"];
+        view["_ctx"].fillText ??= () => {};
+        view["_canvasEl"].width = 600 * view.canvasScale;
+        view["_canvasEl"].height = 40 * view.canvasScale;
+        view.draw();
+
+        return { view, defaultClock, div };
+    }
+
+    /** Drags the current marker by the given pixels, with a frame played meanwhile. */
+    function dragCurrent(view, frames, dx) {
+        view["_startCurrentDrag"](300, new Event("pointerdown"));
+        view["_moveCurrentDrag"](300 + dx);
+        frames.run(600);
+        view["_stopCurrentDrag"]();
+    }
+
+    it("leaves the clock stopped when a limit paused the timeline during the drag", () => {
+        const frames = manualFrames();
+        const control = new TimelineControl({
+            current: utc(2026, 11, 26, 12),
+            maxDate: utc(2026, 11, 26, 13)
+        });
+        const { view, defaultClock } = addControl(control);
+
+        view.play();
+        expect(defaultClock["_running"]).toBe(1);
+
+        // Two hours to the right, past the maxDate
+        dragCurrent(view, frames, 50);
+
+        expect(control.model.currentTime).toBe(utc(2026, 11, 26, 13).getTime());
+        expect(control.model.stopped()).toBe(true);
+        expect(defaultClock["_running"]).toBe(0);
+    });
+
+    it("runs the clock again after a drag inside the limits while playing", () => {
+        const frames = manualFrames();
+        const control = new TimelineControl({
+            current: utc(2026, 11, 26, 12),
+            maxDate: utc(2026, 11, 26, 18)
+        });
+        const { view, defaultClock } = addControl(control);
+
+        view.play();
+        dragCurrent(view, frames, 25);
+
+        expect(control.model.stopped()).toBe(false);
+        expect(defaultClock["_running"]).toBe(1);
+        view.pause();
+    });
+
+    it("shows the marker on the nearest limit set before the control was added", () => {
+        const control = new TimelineControl({ current: utc(2026, 11, 26, 12) });
+        control.setLimits(utc(2026, 11, 28, 6), utc(2026, 11, 28, 18));
+
+        const { view, div } = addControl(control);
+        const model = control.model;
+
+        expect(model.currentTime).toBe(utc(2026, 11, 28, 6).getTime());
+        expect(model.rangeStartTime).toBeLessThanOrEqual(model.currentTime);
+        expect(model.rangeEndTime).toBeGreaterThanOrEqual(model.currentTime);
+        expect(view["_currentEl"].style.display).not.toBe("none");
+        expect(div.querySelector(".og-timeline-datetime-date").value).toBe("28.12.2026");
     });
 });
 
