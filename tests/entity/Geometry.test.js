@@ -1,4 +1,6 @@
+import { Entity } from "../../src/entity/Entity";
 import { Geometry } from "../../src/entity/geometry/Geometry";
+import { GeometryHandler } from "../../src/entity/geometry/GeometryHandler";
 
 const makeGeometry = (style) =>
     new Geometry({
@@ -67,4 +69,49 @@ test("Geometry color getters reflect the setters", () => {
     expect(geometry.getFillColor4v().toArray()).toEqual([0.1, 0.2, 0.3, 0.4]);
     expect(geometry.getLineColor4v().toArray()).toEqual([0.5, 0.6, 0.7, 0.8]);
     expect(geometry.getStrokeColor4v().toArray()).toEqual([0.9, 1.0, 0.0, 0.25]);
+});
+
+describe("Geometry.setGeometry", () => {
+    const square = (x, size = 1) => [
+        [x, 0],
+        [x + size, 0],
+        [x + size, size],
+        [x, size]
+    ];
+    const line = (x, length) => [...Array(length).keys()].map((i) => [x + i, i]);
+
+    const ARRAYS = ["_polyVerticesHighMerc", "_polyIndexes", "_lineVerticesHighMerc", "_lineIndexes", "_lineOrders"];
+
+    const build = (...shapes) => {
+        const handler = new GeometryHandler({});
+        const [first, ...rest] = shapes;
+        const { geometry } = new Entity({ geometry: structuredClone(first) });
+        handler.add(geometry);
+        for (const shape of rest) geometry.setGeometry(shape);
+        return { geometry, arrays: ARRAYS.map((name) => handler[name]) };
+    };
+
+    test.each([
+        ["a shorter line", "LINESTRING", line(10, 4), "LINESTRING", line(20, 2)],
+        ["fewer lines", "MULTILINESTRING", [line(10, 4), line(20, 4)], "MULTILINESTRING", [line(30, 2)]],
+        ["a polygon without the hole", "POLYGON", [square(0, 10), square(4)], "POLYGON", [square(0, 10)]],
+        ["fewer polygons", "MULTIPOLYGON", [[square(0)], [square(5)]], "MULTIPOLYGON", [[square(8)]]],
+        ["another type", "LINESTRING", line(10, 4), "POLYGON", [square(0)]]
+    ])("draws %s without the old points", (_name, oldType, oldCoordinates, type, coordinates) => {
+        const { geometry, arrays } = build({ type: oldType, coordinates: oldCoordinates }, { type, coordinates });
+
+        expect(geometry._coordinates).toEqual(coordinates);
+        expect(arrays).toEqual(build({ type, coordinates }).arrays);
+    });
+
+    test("accepts the array it was created with", () => {
+        const coordinates = line(10, 4);
+        const { geometry } = new Entity({ geometry: { type: "LINESTRING", coordinates } });
+        new GeometryHandler({}).add(geometry);
+
+        coordinates.length = 2;
+        geometry.setGeometry({ type: "LINESTRING", coordinates });
+
+        expect(geometry._coordinates).toEqual(line(10, 2));
+    });
 });
