@@ -14,6 +14,17 @@ const _sortByPriority = function (a: ICallbackHandler, b: ICallbackHandler): num
     return Number(a.priority < b.priority);
 };
 
+const NOT_TEXT_INPUTS = ["button", "checkbox", "color", "file", "image", "radio", "range", "reset", "submit"];
+
+const _isTextField = function (event: KeyboardEvent): boolean {
+    // The first item of the path is the real target, also inside a shadow root
+    const el = event.composedPath()[0];
+    if (el instanceof HTMLInputElement) {
+        return !NOT_TEXT_INPUTS.includes(el.type);
+    }
+    return el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable);
+};
+
 class KeyboardHandler {
     protected _currentlyPressedKeys: Record<number, boolean>;
     protected _pressedKeysCallbacks: Record<number, ICallbackHandler[]>;
@@ -43,7 +54,8 @@ class KeyboardHandler {
     protected _onDocumentKeyDown = (event: KeyboardEvent) => {
         this._event = event;
         this.onKeyEvent && this.onKeyEvent(event);
-        this._active && this.handleKeyDown();
+        // Keys typed into a text field are not globe shortcuts
+        this._active && !_isTextField(event) && this.handleKeyDown();
     };
 
     protected _onDocumentKeyUp = (event: KeyboardEvent) => {
