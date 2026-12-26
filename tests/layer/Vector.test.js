@@ -1,5 +1,6 @@
 import { Vector } from "../../src/layer/Vector";
 import { Entity } from "../../src/entity/Entity";
+import { Planet } from "../../src/scene/Planet";
 
 test("Testing Vector", () => {
     const vector = new Vector("name", {});
@@ -124,4 +125,25 @@ test("Vector.clear removes every geometry from the shared buffers in one pass", 
     for (const e of entities) expect(e.geometry._handler).toBe(null);
     expect(single.mock.calls.length).toBe(entities.length);
     expect(vector._geometryHandler._geometries).toEqual([]);
+});
+
+test.each([
+    ["label", { label: { text: "text" } }],
+    ["billboard", { billboard: { src: "icon.png" } }]
+])("Vector.clear keeps the layer ready for a new %s", (_name, params) => {
+    const planet = new Planet();
+    planet._clearLayerMaterial = () => {};
+    planet.addEntityCollection = () => {};
+
+    const vector = new Vector("name", { async: false });
+    vector._planet = planet;
+    vector.setEntities([]);
+    vector.clear();
+
+    const entity = new Entity({ lonlat: [10, 50], ...params });
+    vector.add(entity);
+
+    // Labels and billboards are drawn from the collections of the tree nodes
+    expect(entity._nodePtr).toBeTruthy();
+    expect(entity._nodePtr.entityCollection.getEntities()).toEqual([entity]);
 });
