@@ -515,7 +515,11 @@ class Vector extends BaseTileMaterialLayer {
             }
 
             if (entity.billboard || entity.label) {
-                this._entityCollectionsTreeStrategy?.insertEntity(entity);
+                if (!this._entityCollectionsTreeStrategy) {
+                    // clear() removes the tree
+                    this._createEntityCollectionsTree([]);
+                }
+                this._entityCollectionsTreeStrategy!.insertEntity(entity);
             }
         }
 
