@@ -928,10 +928,119 @@ TIMELINE
 
 .og-timeline-bottom {
     width: 100%;
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
     position: relative;
-    justify-content: center;
     margin-top: 3px;
+}
+
+.og-timeline-datetime-cell {
+    min-width: 0;
+    overflow: hidden;
+    padding-left: 4px;
+}
+
+.og-timeline-datetime {
+    display: inline-flex;
+    flex-direction: row;
+    align-items: center;
+    gap: 3px;
+    white-space: nowrap;
+}
+
+.og-timeline-datetime-date,
+.og-timeline-datetime-time {
+    box-sizing: border-box;
+    height: 20px;
+    padding: 0 4px;
+    border: 1px solid var(--og-border);
+    border-radius: 4px;
+    background: var(--og-surface-raised);
+    color: var(--og-text);
+    color-scheme: var(--og-color-scheme);
+    font-family: monospace;
+    font-size: 12px;
+    text-align: center;
+}
+
+.og-timeline-datetime-date {
+    width: 11.5ch;
+}
+
+.og-timeline-datetime-time {
+    width: 9.5ch;
+}
+
+.og-timeline-datetime-date:focus,
+.og-timeline-datetime-time:focus {
+    outline: none;
+    border-color: var(--og-text-muted);
+}
+
+.og-timeline-datetime .og-timeline-datetime-date.og-timeline-datetime__invalid,
+.og-timeline-datetime .og-timeline-datetime-time.og-timeline-datetime__invalid {
+    border-color: var(--og-error);
+}
+
+.og-timeline-datetime-picker {
+    position: relative;
+    width: 20px;
+    height: 20px;
+    cursor: pointer;
+}
+
+.og-timeline-datetime-picker svg {
+    width: 20px;
+    height: 20px;
+}
+
+.og-timeline-datetime-picker svg path {
+    fill: var(--og-text-muted);
+}
+
+.og-timeline-datetime-picker:hover svg path {
+    fill: var(--og-text);
+}
+
+/* Kept rendered, so that showPicker() opens the picker next to the button */
+.og-timeline-datetime-picker-input {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    opacity: 0;
+    pointer-events: none;
+    color-scheme: var(--og-color-scheme);
+}
+
+.og-timeline-datetime-zone {
+    color: var(--og-text-muted);
+    font-size: 10px;
+}
+
+/* While the local time is on, the fields edit the yellow Sun marker */
+.og-timeline-datetime__local .og-timeline-datetime-date,
+.og-timeline-datetime__local .og-timeline-datetime-time {
+    border-color: var(--og-timeline-sun);
+}
+
+.og-timeline-datetime__local .og-timeline-datetime-zone {
+    color: var(--og-timeline-sun);
+}
+
+.og-timeline-datetime__local .og-timeline-datetime-picker svg path {
+    fill: var(--og-timeline-sun);
+}
+
+.og-timeline-datetime__compact .og-timeline-datetime-date,
+.og-timeline-datetime__compact .og-timeline-datetime-time,
+.og-timeline-datetime__compact .og-timeline-datetime-zone {
+    display: none;
 }
 
 .og-timeline-controls {
@@ -945,12 +1054,10 @@ TIMELINE
 }
 
 .og-timeline-localtime {
-    position: absolute;
-    right: 10px;
-    top: 0;
-    bottom: 0;
+    justify-self: end;
     display: flex;
     align-items: center;
+    padding-right: 4px;
 }
 
 .og-timeline-unselectable {
