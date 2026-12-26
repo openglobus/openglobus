@@ -49,6 +49,11 @@ export interface IBandStats {
     max: number;
 }
 
+/**
+ * Calculates the pixels of a tile from its bands. NaN in the result is a transparent pixel.
+ */
+export type BandFunction = (bands: TypedArray[], result: Float32Array, isNoData: (value: number) => boolean) => void;
+
 export interface ISingleBandRenderOptions {
     /** Band index (1-indexed), defaults to 1 */
     band?: number;
@@ -74,8 +79,11 @@ export interface ISingleBandRenderOptions {
     /** If true, custom colors use true data domain values instead of normalized 0..1 */
     useRealValue?: boolean;
 
-    /** Math expression evaluated across bands, e.g. '(b4 - b3) / (b4 + b3)'. Runs as JavaScript, do not pass user input. */
-    expression?: string;
+    /** Name from BAND_FUNCTIONS, e.g. "normalizedDifference", or a function. Gets the rasters of `bands`. */
+    bandFunction?: string | BandFunction;
+
+    /** Band indexes (1-indexed) in the order of the bandFunction arguments, e.g. [4, 3] for NDVI as (b4 - b3) / (b4 + b3) */
+    bands?: number[];
 }
 
 export interface IBandChannelOptions {
