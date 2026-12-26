@@ -99,6 +99,8 @@ class GeoImage extends BaseGeoImage {
     }
 
     protected _onLoad(ev: Event) {
+        // The image could be replaced while it was loading
+        if (ev.target !== this._image) return;
         this._applyImage(this._image);
         if (this._image instanceof HTMLImageElement) {
             this._image.removeEventListener("load", this._onLoad_!);
