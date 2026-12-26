@@ -46,6 +46,9 @@ interface ITimelineControlParams extends IControlParams {
     rangeEnd?: Date;
     use24HourClock?: boolean;
     template?: string;
+    minDate?: Date | null;
+    maxDate?: Date | null;
+    dateInput?: boolean;
 }
 
 function addHours(date: Date, hours: number): Date {
@@ -62,6 +65,48 @@ const ICON_BUTTON_SVG = `<?xml version="1.0" encoding="utf-8"?>
     <g><path d="M500,10C229.4,10,10,229.4,10,500s219.4,490,490,490s490-219.4,490-490S770.6,10,500,10z M800.3,800.3c-39,39-84.5,69.7-135,91C613,913.5,557.4,924.7,500,924.7s-112.9-11.2-165.3-33.3c-50.5-21.3-95.9-52-135-91c-39-39-69.7-84.5-91-135C86.5,612.9,75.3,557.4,75.3,500s11.2-112.9,33.3-165.3c21.3-50.5,52-95.9,91-135c39-39,84.5-69.7,135-91C387.1,86.5,442.6,75.3,500,75.3s112.9,11.2,165.3,33.3c50.5,21.3,95.9,52,135,91c39,39,69.7,84.5,91,135c22.1,52.3,33.3,107.9,33.3,165.3s-11.2,112.9-33.3,165.3C869.9,715.8,839.3,761.2,800.3,800.3z"/><path d="M761.3,532.7H532.7V304c0-18.1-14.6-32.7-32.7-32.7s-32.7,14.6-32.7,32.7v261.3l0,0c0,18.1,14.6,32.7,32.7,32.7h261.3c18.1,0,32.7-14.6,32.7-32.7l0,0C794,547.3,779.4,532.7,761.3,532.7z"/></g>
 </svg>`;
 
+/**
+ * Timeline at the bottom of the screen: a time scale with the current date marker, the
+ * play controls, the date and time fields, and the local time marker that lights the
+ * scene by the Sun.
+ * @class
+ *
+ * @example <caption>A day around noon, with the dates kept inside the year</caption>
+ * new TimelineControl({
+ *     current: new Date(Date.UTC(2026, 11, 26, 12)),
+ *     minDate: new Date(Date.UTC(2026, 0, 1)),
+ *     maxDate: new Date(Date.UTC(2027, 0, 1))
+ * })
+ *
+ * @param {ITimelineControlParams} [options] - Options:
+ * @param {string} [options.name="timeline"] - Control name.
+ * @param {Date} [options.current=new Date()] - Current date the marker stands on.
+ * @param {Date} [options.rangeStart] - Start of the visible scale, 12 hours before the current date by default.
+ * @param {Date} [options.rangeEnd] - End of the visible scale, 12 hours after the current date by default.
+ * @param {boolean} [options.use24HourClock=false] - Scale time notation: 24-hour, or 12-hour with am/pm.
+ * @param {string} [options.template] - Marker label date format, e.g. "MM/dd/yyyy" or "hh:mm:ss.ms".
+ * Empty keeps the adaptive scale format, see {@link TimelineControl.template}.
+ * @param {Date | null} [options.minDate=null] - Earliest date the current marker can be set to, null for no limit.
+ * @param {Date | null} [options.maxDate=null] - Latest date the current marker can be set to, null for no limit.
+ * @param {boolean} [options.dateInput=true] - Shows the dd.mm.yyyy and hh:mm:ss fields with the
+ * date and time picker button, both in UTC as the scale. A typed date centers the scale on the marker.
+ * While the local time is on, they edit the Sun marker instead of the current one.
+ *
+ * @fires setcurrent - Triggered when the current date changes, with the new date, after the scene clock took it.
+ * @fires current - Triggered when the model current date changes, with the new date.
+ * @fires change - Triggered when the visible scale range changes.
+ * @fires startdrag - Triggered when the scale starts being dragged, with the pointer event.
+ * @fires stopdrag - Triggered when the scale drag ends, with the current date.
+ * @fires startdragcurrent - Triggered when the current marker starts being dragged, with the pointer event.
+ * @fires stopdragcurrent - Triggered when the current marker drag ends, with the current date.
+ * @fires play - Triggered when playing forward starts.
+ * @fires playback - Triggered when playing backward starts.
+ * @fires pause - Triggered when playing stops.
+ * @fires reset - Triggered when the timeline is reset.
+ * @fires visibility - Triggered when the timeline dialog is shown or hidden, with the visibility.
+ * @fires changelocaltime - Triggered when the local time mode is switched, with its state.
+ * @fires changelocaldatetime - Triggered when the Sun marker is moved, with its new date.
+ */
 class TimelineControl extends Control {
     protected _timelineView: TimelineView;
     protected _toggleBtn: ToggleButton;
@@ -88,7 +133,10 @@ class TimelineControl extends Control {
             rangeEnd: endDate,
             currentDate: currentDate,
             use24HourClock: options.use24HourClock,
-            dateTemplate: options.template
+            dateTemplate: options.template,
+            minDate: options.minDate,
+            maxDate: options.maxDate,
+            dateInput: options.dateInput
         });
 
         this._toggleBtn = new ToggleButton({
@@ -105,7 +153,7 @@ class TimelineControl extends Control {
             useHide: true,
             top: 10,
             left: 60,
-            width: 600,
+            width: 700,
             height: 128,
             minHeight: 128,
             maxHeight: 128
@@ -154,6 +202,24 @@ class TimelineControl extends Control {
 
     public set use24HourClock(use24HourClock: boolean) {
         this._timelineView.use24HourClock = use24HourClock;
+    }
+
+    /**
+     * Sets the current date and centers the scale on it, keeping the zoom.
+     * @public
+     * @param {Date} date - New current date.
+     */
+    public setCurrent(date: Date) {
+        this._timelineView.setCurrent(date);
+    }
+
+    /**
+     * Moves the current date by whole scale divisions at the current zoom.
+     * @public
+     * @param {number} [count=1] - Divisions to move, negative to move back.
+     */
+    public step(count: number = 1) {
+        this._timelineView.step(count);
     }
 
     /** Lights the scene by the Sun marker, the civil clock time under the camera. */
