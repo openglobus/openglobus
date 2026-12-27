@@ -803,7 +803,7 @@ class GeometryHandler {
 
             const isCube = this._isCube;
 
-            if ((geometry._coordinates as IPolygonCoordinates)[0].length) {
+            if ((geometry._coordinates as IPolygonCoordinates)[0]?.length) {
                 if (geometry.type === GeometryTypeEnum.POLYGON) {
                     let coordinates = (geometry._coordinates as IPolygonCoordinates).map((ring) =>
                         removeRepeatedPoints(ring, true)
