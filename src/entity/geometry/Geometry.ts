@@ -383,6 +383,7 @@ class Geometry {
         if (h) {
             this.remove();
             this._type = Geometry.getType(geoJson.type || "Point");
+            this._coordinates = [];
             this._extent = Geometry.getExtent(geoJson, this._coordinates);
             h.add(this);
         }
