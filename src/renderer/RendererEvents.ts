@@ -645,18 +645,7 @@ class RendererEvents extends Events<RendererEventsType> implements RendererEvent
         this.renderer.requestRedraw();
         ts.sys = event;
 
-        ts.clientX = event.pointers[0].clientX - event.offsetLeft;
-        ts.clientY = event.pointers[0].clientY - event.offsetTop;
-
-        let h = this.renderer.handler;
-
-        ts.pos.x = ts.x = ts.clientX * h.pixelRatio;
-        ts.pos.y = ts.y = ts.clientY * h.pixelRatio;
-
-        ts.nx = ts.x / h.canvas!.width;
-        ts.ny = ts.y / h.canvas!.height;
-        ts.prev_x = ts.x;
-        ts.prev_y = ts.y;
+        this._setTouchPosition(event);
         ts.touchStart = true;
         ts.touching = true;
 
@@ -693,7 +682,27 @@ class RendererEvents extends Events<RendererEventsType> implements RendererEvent
                 this._dblTchBegins = window.performance.now();
                 this._oneTouchStart = false;
             }
+        } else {
+            // The lifted finger could be the first one
+            this._setTouchPosition(event);
         }
+    }
+
+    protected _setTouchPosition(event: PointerEventExt) {
+        let ts = this.touchState;
+
+        ts.clientX = event.pointers[0].clientX - event.offsetLeft;
+        ts.clientY = event.pointers[0].clientY - event.offsetTop;
+
+        let h = this.renderer.handler;
+
+        ts.pos.x = ts.x = ts.clientX * h.pixelRatio;
+        ts.pos.y = ts.y = ts.clientY * h.pixelRatio;
+
+        ts.nx = ts.x / h.canvas!.width;
+        ts.ny = ts.y / h.canvas!.height;
+        ts.prev_x = ts.x;
+        ts.prev_y = ts.y;
     }
 
     protected onPointerCancel(event: PointerEventExt) {
