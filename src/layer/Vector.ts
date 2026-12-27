@@ -414,7 +414,10 @@ class Vector extends BaseTileMaterialLayer {
     }
 
     public override remove(): this {
+        const entities = this._entities.slice();
         super.remove();
+        this._entities = entities;
+
         this._polylineEntityCollection.remove();
         this._stripEntityCollection.remove();
         this._geoObjectEntityCollection.remove();
@@ -653,16 +656,11 @@ class Vector extends BaseTileMaterialLayer {
     }
 
     /**
-     * Clear the layer.
+     * Removes all entities from the layer.
      * @public
      */
     public override clear() {
         super.clear();
-        let temp: Entity[] = new Array(this._entities.length);
-
-        for (let i = 0; i < temp.length; i++) {
-            temp[i] = this._entities[i];
-        }
 
         // Every geometry leaves the shared buffers in one pass; the removals below then skip them.
         if (this._planet) {
@@ -679,11 +677,7 @@ class Vector extends BaseTileMaterialLayer {
             this._entities[i].remove();
         }
 
-        this._entities.length = 0;
         this._entities = [];
-        for (let i = 0; i < temp.length; i++) {
-            this._entities[i] = temp[i];
-        }
 
         this._entityCollectionsTreeStrategy?.dispose();
         this._entityCollectionsTreeStrategy = null;
