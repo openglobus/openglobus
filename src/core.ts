@@ -3,7 +3,6 @@ export { ShadowMap } from "./renderer/shadows/ShadowMap";
 export { Scene } from "./scene/Scene";
 export { Axes } from "./scene/Axes";
 export { SkyBox } from "./scene/SkyBox";
-export { Gltf } from "./utils/gltf/gltfParser";
 export { Control } from "./control/Control";
 export * from "./entity/index";
 export * as webgl from "./webgl/index";

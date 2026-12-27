@@ -19,6 +19,7 @@ const MARKERS = {
     OpenStreetMap: "tile.openstreetmap.org",
     MapterhornTerrain: "mapterhorn",
     geotiff: "Invalid byte order",
+    gltf: "KHR_draco_mesh_compression",
     Globe: "globus_planet_",
     TimelineControl: "og-timeline",
     EntityGizmo: "transformcancel"
@@ -27,11 +28,11 @@ const MARKERS = {
 // Initial load gzip budgets in KB, with some room above the current sizes.
 const APPS = [
     // XYZ is a planet layer, it takes the planet chunk.
-    { app: "xyz", maxKB: 310, absent: ["Bing", "OpenStreetMap", "MapterhornTerrain", "geotiff"] },
-    { app: "entities", maxKB: 200, absent: ["Bing", "OpenStreetMap", "MapterhornTerrain", "geotiff", "Globe"] },
-    { app: "globe", maxKB: 330, absent: ["Bing", "OpenStreetMap", "MapterhornTerrain", "geotiff"] },
+    { app: "xyz", maxKB: 310, absent: ["Bing", "OpenStreetMap", "MapterhornTerrain", "geotiff", "gltf"] },
+    { app: "entities", maxKB: 200, absent: ["Bing", "OpenStreetMap", "MapterhornTerrain", "geotiff", "gltf", "Globe"] },
+    { app: "globe", maxKB: 330, absent: ["Bing", "OpenStreetMap", "MapterhornTerrain", "geotiff", "gltf"] },
     // A control imported by name brings no other optional control.
-    { app: "control", maxKB: 330, absent: ["MapterhornTerrain", "geotiff", "TimelineControl", "EntityGizmo"] }
+    { app: "control", maxKB: 330, absent: ["MapterhornTerrain", "geotiff", "gltf", "TimelineControl", "EntityGizmo"] }
 ];
 
 const STATIC_IMPORT_RE = /(?:from|import)\s*["'](\.\.?\/[^"']+)["']/g;

@@ -16,7 +16,7 @@ const escapeGlslTemplatePlaceholders = (shader: string) => shader.replace(/\$\{/
  * Production chunks, each is a module in src/ with everything it imports.
  * A module imported by several groups goes to the first of them.
  */
-const CHUNK_GROUPS = ["core", "planet", "strategy", "layer", "terrain", "proj4", "geotiff", "control", "ui"];
+const CHUNK_GROUPS = ["core", "planet", "gltf", "strategy", "layer", "terrain", "proj4", "geotiff", "control", "ui"];
 
 /**
  * Modes: production is the chunked minified library, development is one unminified file,
