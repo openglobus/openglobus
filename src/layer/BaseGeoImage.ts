@@ -444,6 +444,8 @@ class BaseGeoImage extends Layer {
             this._materialTexture = h.createEmptyTexture_l(this._frameWidth, this._frameHeight);
             this._materialMipmapUpdateCounter = 0;
 
+            gl.deleteBuffer(this._gridBufferHigh as WebGLBuffer);
+            gl.deleteBuffer(this._gridBufferLow as WebGLBuffer);
             let gridBufferArr = this._planet._geoImageCreator.createGridBuffer(
                 this._cornersWgs84,
                 this._projType === 1
