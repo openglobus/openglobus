@@ -673,6 +673,10 @@ input {
     fill: var(--og-compass-south);
 }
 
+.og-mylocation-button__pending .og-button-icon {
+    opacity: 0.4;
+}
+
 .og-orthoswitcher_button .og-button-icon svg {
     width: 45px !important;
     height: 45px !important;

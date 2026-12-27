@@ -18,6 +18,7 @@ globus.planet.addControls([
     new control.LayerSwitcher(),
     new control.TimelineControl(),
     new control.ShowFps(),
+    new control.MyLocation(),
     new control.Theme(),
     new control.OrthoSwitcher(),
     new control.DebugInfo()

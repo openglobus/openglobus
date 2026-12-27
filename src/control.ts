@@ -6,6 +6,7 @@ export * from "./control/FreeNavigation";
 export * from "./control/KeyboardNavigation";
 export * from "./control/LayerAnimation";
 export * from "./control/LayerSwitcher";
+export * from "./control/MyLocation";
 export * from "./control/Navigation";
 export * from "./control/OrthoSwitcher";
 export * from "./control/PoweredBy";
