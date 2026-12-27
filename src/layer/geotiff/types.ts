@@ -52,7 +52,12 @@ export interface IBandStats {
 /**
  * Calculates the pixels of a tile from its bands. NaN in the result is a transparent pixel.
  */
-export type BandFunction = (bands: TypedArray[], result: Float32Array, isNoData: (value: number) => boolean) => void;
+export type BandFunction = (
+    bands: TypedArray[],
+    result: Float32Array,
+    isNoData: (value: number) => boolean,
+    params: Record<string, number>
+) => void;
 
 export interface ISingleBandRenderOptions {
     /** Band index (1-indexed), defaults to 1 */
@@ -84,6 +89,9 @@ export interface ISingleBandRenderOptions {
 
     /** Band indexes (1-indexed) in the order of the bandFunction arguments, e.g. [4, 3] for NDVI as (b4 - b3) / (b4 + b3) */
     bands?: number[];
+
+    /** Constants for the bandFunction, e.g. { L: 0.5 } for SAVI */
+    params?: Record<string, number>;
 }
 
 export interface IBandChannelOptions {

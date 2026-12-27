@@ -81,6 +81,27 @@ describe("GeoTIFFLayer band functions", () => {
         expect(evaluate({ bandFunction, bands: [1, 2] }, rasters, -9999)).toEqual([2, 4]);
     });
 
+    it("passes params to the function", () => {
+        BAND_FUNCTIONS.custom = ([a], result, isNoData, params) => result.fill(a[0] * (params.k ?? 2));
+        const draw = (params) => {
+            const single = { bandFunction: "custom", bands: [1], domain: [0, 255], colors: ["#000", "#fff"], params };
+            const layer = createLayer(single);
+            layer.reader.metadata = { noData: null };
+            return layer._renderToImageData({
+                rasters: [new Float32Array([10])],
+                width: 1,
+                height: 1,
+                dstX: 0,
+                dstY: 0,
+                tileSize: 1,
+                window: [0, 0, 1, 1],
+                isRGB: false
+            }).data[0];
+        };
+        expect(draw({ k: 5 })).toBe(50);
+        expect(draw(undefined)).toBe(20);
+    });
+
     it("draws a result equal to the nodata value of the raster", () => {
         const single = { bandFunction: "difference", bands: [1, 2], domain: [-1, 1] };
         const layer = createLayer(single);

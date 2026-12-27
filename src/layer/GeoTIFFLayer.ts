@@ -867,7 +867,14 @@ export class GeoTIFFLayer extends BaseTileMaterialLayer {
             let targetRaster = rasters[0];
             let targetNodata = nodata;
             if (single.bandFunction) {
-                const evaluated = this._evaluateBandFunction(rasters, width, height, single.bandFunction, nodata);
+                const evaluated = this._evaluateBandFunction(
+                    rasters,
+                    width,
+                    height,
+                    single.bandFunction,
+                    nodata,
+                    single.params
+                );
                 if (evaluated) {
                     targetRaster = evaluated;
                     targetNodata = null;
@@ -890,7 +897,8 @@ export class GeoTIFFLayer extends BaseTileMaterialLayer {
         width: number,
         height: number,
         bandFunction: string | BandFunction,
-        nodata: number | null
+        nodata: number | null,
+        params: Record<string, number> = {}
     ): Float32Array | null {
         try {
             const fn = typeof bandFunction === "string" ? BAND_FUNCTIONS[bandFunction] : bandFunction;
@@ -899,7 +907,7 @@ export class GeoTIFFLayer extends BaseTileMaterialLayer {
             }
 
             const result = new Float32Array(width * height);
-            fn(rasters, result, getFastNoDataChecker(nodata));
+            fn(rasters, result, getFastNoDataChecker(nodata), params);
             return result;
         } catch (err) {
             console.error("[GeoTIFFLayer] Error evaluating bands:", bandFunction, err);
