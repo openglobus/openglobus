@@ -1324,12 +1324,13 @@ describe("MultiGeoTIFFReader & Multi-Source GeoTIFFLayer", () => {
         expect(imgData.data[3]).toBe(255);
     });
 
-    it("should evaluate band expressions (NDVI) across multiple sources", async () => {
+    it("should evaluate a band function (NDVI) across multiple sources", async () => {
         const layer = new GeoTIFFLayer("ndvi-cog", {
             sources: [{ src: "https://example.com/b4_red.tif" }, { src: "https://example.com/b8_nir.tif" }],
             renderOptions: {
                 single: {
-                    expression: "(b2 - b1) / (b2 + b1)",
+                    bandFunction: "normalizedDifference",
+                    bands: [2, 1],
                     domain: [-1, 1],
                     colorScale: "greens"
                 }
@@ -1337,14 +1338,14 @@ describe("MultiGeoTIFFReader & Multi-Source GeoTIFFLayer", () => {
         });
 
         expect(layer.reader).toBeInstanceOf(MultiGeoTIFFReader);
-        expect(layer._readSamples).toEqual([0, 1]);
+        expect(layer._readSamples).toEqual([1, 0]);
 
         // b1 (Red) = 1000, b2 (NIR) = 3000 => NDVI = (3000 - 1000) / (3000 + 1000) = 2000 / 4000 = 0.5
         const redRaster = new Float32Array([1000]);
         const nirRaster = new Float32Array([3000]);
 
         const imgData = layer._renderToImageData({
-            rasters: [redRaster, nirRaster],
+            rasters: [nirRaster, redRaster],
             width: 1,
             height: 1,
             dstX: 0,
