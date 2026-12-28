@@ -60,6 +60,31 @@ test("the texel grid stays put while the sun turns", () => {
     }
 });
 
+test("the texel grid stays put while the camera moves", () => {
+    const fit = new ShadowCameraFit();
+    const start = new Vec3(4.2e6, 4.5e6, 1.3e6);
+    const forward = new Vec3(0.4, -0.7, 0.55).normalize();
+    const right = forward.cross(Vec3.UNIT_Y).normalize();
+    const up = right.cross(forward).normalize();
+    const direction = new Vec3(0.6, 0.3, -0.7).normalize();
+    const bounds = { left: -60, right: 60, bottom: -60, top: 60 };
+    let first = null;
+
+    // About 20 map sizes of way
+    for (let i = 0; i <= 2000; i++) {
+        const way = direction.scaleTo(i * 1.237);
+        const box = fit._snapOrthographicBounds(bounds, right, up, start.add(way), 1024, 1024);
+        const texelSize = (box.right - box.left) / 1024;
+        const x = (box.left + way.dot(right)) / texelSize;
+        const y = (box.bottom + way.dot(up)) / texelSize;
+
+        first = first || { x, y };
+
+        expect(Math.abs(x - first.x - Math.round(x - first.x))).toBeLessThan(0.01);
+        expect(Math.abs(y - first.y - Math.round(y - first.y))).toBeLessThan(0.01);
+    }
+});
+
 test("the light camera stays in place while the view moves and still covers it", () => {
     const fit = new ShadowCameraFit();
     const forward = new Vec3(0.6, 0, -0.8);

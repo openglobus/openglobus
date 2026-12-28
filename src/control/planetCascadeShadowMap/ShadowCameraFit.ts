@@ -149,6 +149,13 @@ export class ShadowCameraFit {
     protected _orthoTexelSizeX: number;
     protected _orthoTexelSizeY: number;
 
+    //
+    // Eye position of the last fit, and where it lies in its texel of the grid.
+    //
+    protected _lastEye: Vec3;
+    protected _gridPhaseX: number;
+    protected _gridPhaseY: number;
+
     constructor(params: IShadowCameraFitParams = {}) {
         this.orthoMarginFactor = params.orthoMarginFactor ?? 0.01;
         this.casterHeight = params.casterHeight ?? 20000;
@@ -164,6 +171,10 @@ export class ShadowCameraFit {
 
         this._orthoTexelSizeX = 0.0;
         this._orthoTexelSizeY = 0.0;
+
+        this._lastEye = new Vec3();
+        this._gridPhaseX = 0.0;
+        this._gridPhaseY = 0.0;
     }
 
     /**
@@ -318,7 +329,7 @@ export class ShadowCameraFit {
         bounds: IOrthoBounds,
         right: Vec3,
         up: Vec3,
-        anchor: Vec3,
+        eye: Vec3,
         resolutionX: number,
         resolutionY: number
     ): IOrthoBounds {
@@ -339,11 +350,13 @@ export class ShadowCameraFit {
         let width = texelSizeX * resolutionX;
         let height = texelSizeY * resolutionY;
 
-        // The grid is counted from a point near the camera, from the planet center it slides when the sun moves
-        let offset = getGridOffset(anchor, Math.max(width, height));
+        let offset = eye.sub(this._lastEye);
+        let anchorX = offset.dot(right) + this._gridPhaseX;
+        let anchorY = offset.dot(up) + this._gridPhaseY;
 
-        let anchorX = offset.dot(right);
-        let anchorY = offset.dot(up);
+        this._lastEye.copy(eye);
+        this._gridPhaseX = anchorX - Math.round(anchorX / texelSizeX) * texelSizeX;
+        this._gridPhaseY = anchorY - Math.round(anchorY / texelSizeY) * texelSizeY;
 
         let centerX = (bounds.left + bounds.right) * 0.5;
         let centerY = (bounds.bottom + bounds.top) * 0.5;
