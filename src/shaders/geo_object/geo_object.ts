@@ -296,6 +296,7 @@ export const geo_object_depth_camera = (): ShaderProgram =>
             uFocusDistance: "float",
             rtcEyePositionHigh: "vec3",
             rtcEyePositionLow: "vec3",
+            mainEyeOffset: "vec3",
             casterDepthShare: "float"
         },
         attributes: {

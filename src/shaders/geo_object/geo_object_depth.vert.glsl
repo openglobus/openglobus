@@ -15,6 +15,10 @@ in vec3 aLocalPosition;
 
 uniform vec3 rtcEyePositionHigh;
 uniform vec3 rtcEyePositionLow;
+
+// Fixed scaleByDistance for shadows
+uniform vec3 mainEyeOffset;
+
 uniform vec4 uScaleByDistance;
 uniform float uFocusDistance;
 uniform mat4 projectionMatrix;
@@ -38,9 +42,7 @@ void main(void) {
 
     highDiff = highDiff * step(1.0, length(highDiff));
 
-    vec4 positionInViewSpace = viewMatrixRTE * vec4(highDiff + lowDiff, 1.0);
-
-    float lookLength = length(positionInViewSpace.xyz);
+    float lookLength = length(highDiff + lowDiff + mainEyeOffset);
 
     float distMetric = uFocusDistance > 0.0 ? uFocusDistance : lookLength;
     float scd = clamp(distMetric, uScaleByDistance[0], uScaleByDistance[1]) / uScaleByDistance[0];

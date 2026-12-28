@@ -710,6 +710,8 @@ export class GeoObjectHandler {
             gl = r.handler.gl!,
             ec = this._entityCollection;
 
+        const mainCamera = r.activeCamera;
+        const mainEyeOffset = camera.eye.sub(mainCamera.eye);
         const rtcEyePosition = camera.eye.sub(this._relativeCenter);
         Vec3.doubleToTwoFloat32Array(rtcEyePosition, this._rtcEyePositionHigh, this._rtcEyePositionLow);
 
@@ -724,7 +726,8 @@ export class GeoObjectHandler {
             ec.scaleByDistance[2],
             ec.scaleByDistance[3]
         );
-        gl.uniform1f(u.uFocusDistance, camera.isOrthographic ? camera.focusDistance : 0.0);
+        gl.uniform1f(u.uFocusDistance, mainCamera.isOrthographic ? mainCamera.focusDistance : 0.0);
+        gl.uniform3f(u.mainEyeOffset, mainEyeOffset.x, mainEyeOffset.y, mainEyeOffset.z);
         gl.uniform1f(u.casterDepthShare, casterDepthShare);
 
         gl.uniform3fv(u.rtcEyePositionHigh, this._rtcEyePositionHigh);
