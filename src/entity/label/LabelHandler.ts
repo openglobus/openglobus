@@ -644,6 +644,7 @@ class LabelHandler extends BaseBillboardHandler {
 
         let offset = 0.0;
         let kern = fa.kernings;
+        let k: number[] | null = null;
         const spaceGlyph = fa.get(32);
 
         for (c = 0; c < len; c++) {
@@ -655,6 +656,9 @@ class LabelHandler extends BaseBillboardHandler {
             let tc = n.texCoords;
 
             let m = n.metrics;
+
+            offset += (k && k[m.index]) || 0;
+            k = kern[m.index];
 
             a[j] = tc[0];
             a[j + 1] = tc[1];
@@ -719,18 +723,7 @@ class LabelHandler extends BaseBillboardHandler {
             g[j + 22] = m.nXOffset;
             g[j + 23] = m.nYOffset;
 
-            let k = kern[unicode];
-            if (k && text[c + 1]) {
-                let nextUnicode = text[c + 1].codePointAt(0) ?? 32;
-                let kk = k[nextUnicode];
-                if (kk) {
-                    offset += m.nAdvance + kk + letterSpacing;
-                } else {
-                    offset += m.nAdvance + letterSpacing;
-                }
-            } else {
-                offset += m.nAdvance + letterSpacing;
-            }
+            offset += m.nAdvance + letterSpacing;
         }
 
         // 49/512 - font atlas left border letter offset
