@@ -66,6 +66,12 @@ interface IMSDFKerning {
     advance: number;
 }
 
+interface IMSDFCharKerning {
+    unicode1: number;
+    unicode2: number;
+    advance: number;
+}
+
 export interface IMSDFAtlasParams {
     atlas: {
         type: string;
@@ -95,8 +101,8 @@ class FontTextureAtlas {
     public distanceRange: number;
     public isMtsdf: boolean;
     public sourceImage: HTMLImageElementExt | null;
-    public nodes: Map<number, FontTextureAtlasNode>;
-    public kernings: Record<number, Record<number, number>>;
+    public nodes: (FontTextureAtlasNode | null)[];
+    public kernings: (number[] | null)[];
 
     constructor() {
         this.width = 0;
@@ -105,12 +111,12 @@ class FontTextureAtlas {
         this.distanceRange = 0;
         this.isMtsdf = false;
         this.sourceImage = null;
-        this.nodes = new Map<number, FontTextureAtlasNode>();
-        this.kernings = {};
+        this.nodes = [];
+        this.kernings = [];
     }
 
     public get(key: number): FontTextureAtlasNode | undefined {
-        return this.nodes.get(key);
+        return this.nodes[key] || undefined;
     }
 
     public createTexture(img?: HTMLImageElementExt | null) {
@@ -212,6 +218,28 @@ class FontAtlas {
 
     public getFullIndex(face: string): string {
         return face.trim().toLowerCase();
+    }
+
+    /**
+     * Lets labels take the kerning by the same glyph index as the texture coordinates.
+     * @protected
+     * @param {IMSDFAtlasParams} data - Font data.
+     * @returns {IMSDFAtlasParams} -
+     */
+    protected _kerningToIndexes(data: IMSDFAtlasParams): IMSDFAtlasParams {
+        const kerning: (IMSDFKerning | IMSDFCharKerning)[] = data.kerning || [];
+        return {
+            ...data,
+            kerning: kerning.map((k) =>
+                "unicode1" in k
+                    ? {
+                          index1: k.unicode1,
+                          index2: k.unicode2,
+                          advance: k.advance
+                      }
+                    : k
+            )
+        };
     }
 
     protected _normalizeMsdfAtlasParams(data: IMSDFAtlasParams, atlasUrl?: string): IFontBmParams {
@@ -330,7 +358,8 @@ class FontAtlas {
         this.sdfParamsArr[index * 4 + 2] = atlas.isMtsdf ? 1.0 : 0.0;
         this.sdfParamsArr[index * 4 + 3] = atlas.distanceRange;
 
-        atlas.nodes.clear();
+        const nodes: FontTextureAtlasNode[] = [];
+        let nodesLength = 0;
 
         for (let i = 0; i < glyphs.length; i++) {
             let ci = glyphs[i];
@@ -388,22 +417,32 @@ class FontAtlas {
 
             taNode.emptySize = 1;
 
-            atlas.nodes.set(ciCode, taNode);
+            nodes.push(taNode);
+            nodesLength = Math.max(nodesLength, ciCode + 1);
         }
 
-        atlas.kernings = {};
+        // Full length at once, an array with gaps works as slow as an object
+        atlas.nodes = new Array(nodesLength).fill(null);
+
+        for (let i = 0; i < nodes.length; i++) {
+            atlas.nodes[nodes[i].metrics.nCode] = nodes[i];
+        }
+
+        const rowLengths: Record<number, number> = {};
+        let kerningsLength = 0;
 
         for (let i = 0; i < data.kernings.length; i++) {
-            let ki = data.kernings[i];
+            const { first, second } = data.kernings[i];
+            rowLengths[first] = Math.max(rowLengths[first] || 0, second + 1);
+            kerningsLength = Math.max(kerningsLength, first + 1);
+        }
 
-            let first = ki.first,
-                second = ki.second;
+        atlas.kernings = new Array(kerningsLength).fill(null);
 
-            if (!atlas.kernings[first]) {
-                atlas.kernings[first] = {};
-            }
-
-            atlas.kernings[first][second] = ki.amount / s;
+        for (let i = 0; i < data.kernings.length; i++) {
+            const { first, second, amount } = data.kernings[i];
+            const row = atlas.kernings[first] || (atlas.kernings[first] = new Array(rowLengths[first]).fill(0));
+            row[second] = amount / s;
         }
     }
 
@@ -428,11 +467,11 @@ class FontAtlas {
         atlas.gliphSize = 0;
         atlas.distanceRange = 0;
         atlas.isMtsdf = false;
-        atlas.kernings = {};
+        atlas.kernings = [];
 
         this.atlasesArr[index] = atlas;
 
-        this._applyFontDataToAtlas(atlas, this._normalizeMsdfAtlasParams(dataJson), index);
+        this._applyFontDataToAtlas(atlas, this._normalizeMsdfAtlasParams(this._kerningToIndexes(dataJson)), index);
 
         let img = new Image();
         img.onload = () => {
@@ -534,7 +573,7 @@ class FontAtlas {
         atlas.gliphSize = 0;
         atlas.distanceRange = 0;
         atlas.isMtsdf = false;
-        atlas.kernings = {};
+        atlas.kernings = [];
 
         this.atlasesArr[index] = atlas;
 
@@ -546,7 +585,7 @@ class FontAtlas {
                 return response.json();
             })
             .then((rawData: IMSDFAtlasParams) => {
-                const data = this._normalizeMsdfAtlasParams(rawData, atlasUrl);
+                const data = this._normalizeMsdfAtlasParams(this._kerningToIndexes(rawData), atlasUrl);
                 this._applyFontDataToAtlas(atlas, data, index);
 
                 let img = new Image();

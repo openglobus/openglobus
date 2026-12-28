@@ -196,7 +196,7 @@ globe.renderer.events.on("lclick", function (e) {
                 lonlat: ll,
                 label: {
                     align: "center",
-                    text: "Hello C-c world!",
+                    text: "AVAVAV ToToTO",
                     size: 16,
                     offset: [0, 50, 0],
                     color: "rgba(0,0,0,1)",
@@ -337,6 +337,8 @@ var strips = new Vector("Strips", {
 globe.planet.addLayer(strips);
 
 globe.planet.addControl(new control.DebugInfo());
+globe.planet.addControl(new control.PlanetCascadeShadowMap());
+globe.planet.addControl(new control.PlanetCascadeShadowMapConfig());
 
 globe.extensions.load(["https://cdn.jsdelivr.net/npm/@openglobus/ext-entity-editor/dist/index.js"]);
 
