@@ -181,7 +181,6 @@ export class TouchNavigation extends Control {
             this.renderer.events.off("predraw", this.onDraw);
         }
         if (this.scaleRot) {
-            // Do not leave the tiles locked when removed during the inertia
             this.scaleRot = 0;
             this.stopRotation();
         }
