@@ -4,6 +4,7 @@ import {
     transmittance,
     scattering,
     aerialPerspective,
+    skyView,
     AERIAL_PERSPECTIVE_LUT_SIZE
 } from "../../shaders/atmos/atmos";
 import { Framebuffer } from "../../webgl/Framebuffer";
@@ -336,12 +337,23 @@ export class Atmosphere extends Control {
 
     public initBackgroundShader() {
         if (this.renderer) {
-            this.renderer.handler.addProgram(atmosphereBackgroundShader(this.effectiveParameters));
+            let h = this.renderer.handler,
+                p = this.effectiveParameters;
+            h.addProgram(skyView(p));
+            h.addProgram(atmosphereBackgroundShader(p));
+
+            //
+            // Using variants here, so that a flight through the edge
+            // of the atmosphere has no long frame.
+            //
+            h.programs.atmosphereBackground.variant({ USE_SKY_VIEW: false });
+            h.programs.atmosphereBackground.variant({ USE_SKY_VIEW: true });
         }
     }
 
     public removeBackgroundShader() {
         if (this.renderer) {
+            this.renderer.handler.removeProgram("skyView");
             this.renderer.handler.removeProgram("atmosphereBackground");
         }
     }
@@ -724,7 +736,7 @@ export class Atmosphere extends Control {
         let rn = this.renderer!,
             h = rn.handler,
             gl = h.gl!,
-            sh = h.programs.atmosphereBackground.variant({ DRAW_SKY_VIEW: true }),
+            sh = h.programs.skyView,
             shu = sh.uniforms,
             fb = this._skyViewBuffer!;
 
@@ -808,7 +820,6 @@ export class Atmosphere extends Control {
 function atmosphereBackgroundShader(atmosParams?: AtmosphereParameters): ShaderProgram {
     return new ShaderProgram("atmosphereBackground", {
         defines: {
-            DRAW_SKY_VIEW: false,
             USE_SKY_VIEW: false
         },
         uniforms: {
@@ -818,7 +829,6 @@ function atmosphereBackgroundShader(atmosParams?: AtmosphereParameters): ShaderP
             viewMatrix: "mat4",
             atmosLutTexture: "sampler2D",
             skyViewTexture: "sampler2D",
-            cameraParams: "vec2",
             sunPos: "vec3",
             opacity: "float",
             isOrthographic: "float",

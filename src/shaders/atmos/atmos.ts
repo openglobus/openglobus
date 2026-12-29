@@ -6,6 +6,8 @@ import transmittance_frag from "./transmittance.frag.glsl";
 import scattering_vert from "./scattering.vert.glsl";
 import scattering_frag from "./scattering.frag.glsl";
 
+import sky_view_frag from "./skyView.frag.glsl";
+
 import aerial_perspective_vert from "./aerialPerspective.vert.glsl";
 import aerial_perspective_frag from "./aerialPerspective.frag.glsl";
 
@@ -129,6 +131,21 @@ export function scattering(atmosParams?: AtmosphereParameters): ShaderProgram {
         },
         vertexShader: scattering_vert,
         fragmentShader: stringTemplate2(scattering_frag, atmosParams || DEFAULT_PARAMS)
+    });
+}
+
+export function skyView(atmosParams?: AtmosphereParameters): ShaderProgram {
+    return new ShaderProgram("skyView", {
+        uniforms: {
+            atmosLutTexture: "sampler2D",
+            iResolution: "vec2",
+            cameraParams: "vec2"
+        },
+        attributes: {
+            corners: "vec2"
+        },
+        vertexShader: aerial_perspective_vert,
+        fragmentShader: stringTemplate2(sky_view_frag, { ...atmosParams })
     });
 }
 
