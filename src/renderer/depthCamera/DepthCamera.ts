@@ -888,6 +888,12 @@ export class DepthCamera {
         gl.enable(gl.CULL_FACE);
     }
 
+    protected _geoObjectsPass(camera: Camera, ec: EntityCollection): void {
+        // Transparent objects let the sun through
+        const opaqueOnly = this.shadowMap !== null;
+        ec.geoObjectHandler.drawDepthCameraPass(camera, this._getCasterDepthShare(), opaqueOnly);
+    }
+
     protected _vectorLayersPass(camera: Camera, planet: Planet): void {
         const layers = planet.layers;
 
@@ -901,7 +907,7 @@ export class DepthCamera {
                 continue;
             }
 
-            layer._geoObjectEntityCollection.geoObjectHandler.drawDepthCameraPass(camera, this._getCasterDepthShare());
+            this._geoObjectsPass(camera, layer._geoObjectEntityCollection);
         }
     }
 
@@ -911,7 +917,7 @@ export class DepthCamera {
         for (let i = 0; i < ecs.length; i++) {
             const ec = ecs[i];
             if (ec.getVisibility() && !this.excludeEntityCollections.includes(ec)) {
-                ec.geoObjectHandler.drawDepthCameraPass(camera, this._getCasterDepthShare());
+                this._geoObjectsPass(camera, ec);
             }
         }
     }

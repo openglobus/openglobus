@@ -653,6 +653,10 @@ export class GeoObjectHandler {
 
         for (let i = 0; i < this._instanceDataMapValues.length; i++) {
             let tagData = this._instanceDataMapValues[i];
+            // What is seen through a transparent object needs shadows too
+            const instanceCount = tagData._opaqueInstanceCount;
+
+            if (instanceCount === 0) continue;
 
             //
             // Instance individual data
@@ -685,13 +689,7 @@ export class GeoObjectHandler {
             gl.vertexAttribPointer(a.aVertexPosition, tagData._vertexBuffer!.itemSize, gl.FLOAT, false, 0, 0);
 
             gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tagData._indicesBuffer!);
-            p.drawElementsInstanced!(
-                gl.TRIANGLES,
-                tagData._indicesBuffer!.numItems,
-                gl.UNSIGNED_INT,
-                0,
-                tagData.numInstances
-            );
+            p.drawElementsInstanced!(gl.TRIANGLES, tagData._indicesBuffer!.numItems, gl.UNSIGNED_INT, 0, instanceCount);
         }
     }
 
@@ -701,7 +699,7 @@ export class GeoObjectHandler {
         }
     }
 
-    protected _depthCameraPASS(camera: Camera, casterDepthShare: number) {
+    protected _depthCameraPASS(camera: Camera, casterDepthShare: number, opaqueOnly: boolean) {
         let r = this._renderer!,
             sh = r.handler.programs.geo_object_depth_camera,
             p = sh,
@@ -738,6 +736,9 @@ export class GeoObjectHandler {
 
         for (let i = 0; i < this._instanceDataMapValues.length; i++) {
             let tagData = this._instanceDataMapValues[i];
+            const instanceCount = opaqueOnly ? tagData._opaqueInstanceCount : tagData.numInstances;
+
+            if (instanceCount === 0) continue;
 
             gl.bindBuffer(gl.ARRAY_BUFFER, tagData._qRotBuffer!);
             gl.vertexAttribPointer(a.qRot, tagData._qRotBuffer!.itemSize, gl.FLOAT, false, 0, 0);
@@ -764,22 +765,16 @@ export class GeoObjectHandler {
             gl.vertexAttribPointer(a.aVertexPosition, tagData._vertexBuffer!.itemSize, gl.FLOAT, false, 0, 0);
 
             gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, tagData._indicesBuffer!);
-            p.drawElementsInstanced!(
-                gl.TRIANGLES,
-                tagData._indicesBuffer!.numItems,
-                gl.UNSIGNED_INT,
-                0,
-                tagData.numInstances
-            );
+            p.drawElementsInstanced!(gl.TRIANGLES, tagData._indicesBuffer!.numItems, gl.UNSIGNED_INT, 0, instanceCount);
         }
     }
 
-    public drawDepthCameraPass(camera: Camera, casterDepthShare: number) {
+    public drawDepthCameraPass(camera: Camera, casterDepthShare: number, opaqueOnly: boolean) {
         if (
             this._geoObjects.length &&
             (this._entityCollection.receiveProjectors || this._entityCollection.receiveShadows)
         ) {
-            this._depthCameraPASS(camera, casterDepthShare);
+            this._depthCameraPASS(camera, casterDepthShare, opaqueOnly);
         }
     }
 
