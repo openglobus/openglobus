@@ -172,6 +172,18 @@ export class TouchNavigation extends Control {
         if (this.planet?.camera) {
             this.planet.camera.events.off("flystart", this._onCameraFly);
         }
+        if (this.renderer) {
+            this.renderer.events.off("touchstart", this.onTouchStart);
+            this.renderer.events.off("touchend", this.onTouchEnd);
+            this.renderer.events.off("doubletouch", this.onDoubleTouch);
+            this.renderer.events.off("touchcancel", this.onTouchCancel);
+            this.renderer.events.off("touchmove", this.onTouchMove);
+            this.renderer.events.off("predraw", this.onDraw);
+        }
+        if (this.scaleRot) {
+            this.scaleRot = 0;
+            this.stopRotation();
+        }
     }
 
     private _onCameraFly = () => {
