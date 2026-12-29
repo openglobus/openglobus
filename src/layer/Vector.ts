@@ -516,7 +516,6 @@ class Vector extends BaseTileMaterialLayer {
 
             if (entity.billboard || entity.label) {
                 if (!this._entityCollectionsTreeStrategy) {
-                    // clear() removes the tree
                     this._createEntityCollectionsTree([]);
                 }
                 this._entityCollectionsTreeStrategy!.insertEntity(entity);
