@@ -5,7 +5,6 @@ import { RADIANS } from "../math";
 import { Vec2 } from "../math/Vec2";
 import { Vec3 } from "../math/Vec3";
 import type { IMouseState } from "../renderer/RendererEvents";
-import type { EmptyTerrain } from "../terrain/EmptyTerrain";
 
 interface IScaleControlParams extends IControlParams {
     isCenter?: boolean;
@@ -28,13 +27,11 @@ export class ScaleControl extends Control {
     public el: HTMLElement | null;
     protected _template: string;
     protected _minWidth: number;
-    protected _maxWidth: number;
     protected _isCenter: boolean;
     protected _scaleLabelEl: HTMLElement | null;
     protected _mPx: number;
     protected currWidth: number;
     protected _metersInMinSize: number;
-    protected _terrain: EmptyTerrain | null = null;
 
     constructor(options: IScaleControlParams = {}) {
         if (!options.name || options.name === "") {
@@ -45,7 +42,6 @@ export class ScaleControl extends Control {
         this._template = TEMPLATE;
 
         this._minWidth = 100;
-        this._maxWidth = 150;
 
         this._isCenter = options.isCenter != undefined ? options.isCenter : true;
 
@@ -71,8 +67,7 @@ export class ScaleControl extends Control {
 
         if (this._isCenter) {
             this.planet!.camera.events.on("moveend", this._onCenterChange);
-            this._terrain = this.planet!.terrain;
-            this._terrain?.events.on("loadend", this._onCenterChange);
+            this.planet!.quadTreeStrategy.events.on("terraincompleted", this._onCenterChange);
         } else {
             this.renderer!.events.on("mousemove", this._onMouseMove);
             this.planet!.camera.events.on("moveend", this._onMouseMoveend);
@@ -82,8 +77,7 @@ export class ScaleControl extends Control {
     public override onremove() {
         this.planet?.camera.events.off("moveend", this._onCenterChange);
         this.planet?.camera.events.off("moveend", this._onMouseMoveend);
-        this._terrain?.events.off("loadend", this._onCenterChange);
-        this._terrain = null;
+        this.planet?.quadTreeStrategy.events.off("terraincompleted", this._onCenterChange);
         this.renderer?.events.off("mousemove", this._onMouseMove);
 
         this.el?.remove();
@@ -108,21 +102,31 @@ export class ScaleControl extends Control {
         }
     };
 
+    /**
+     * Returns the distance to the ground along the pixel ray, zero when the ray misses the planet.
+     */
+    protected _getGroundDistance(px: Vec2): number {
+        const dist = this.planet!.getRayDistanceTerrain(this.planet!.camera.getRay2v(px));
+        return dist !== Infinity ? dist : this.planet!.getDistanceFromPixelEllipsoid(px) || 0;
+    }
+
     protected _drawScreen(px: Vec2) {
         let cam = this.planet!.camera;
         let s0 = px;
-        let dist = this.planet!.getDistanceFromPixel(s0) || 0;
+        let dist = this._getGroundDistance(s0);
         if (dist === 0) {
             s0 = cam.project3v(Vec3.ZERO);
-            dist = this.planet!.getDistanceFromPixel(s0) || 0;
+            dist = this._getGroundDistance(s0);
         }
 
         dist = Math.abs(dist);
-        let p0 = cam.getForward().scaleTo(dist).addA(cam.eye);
+        let ray = cam.getRay2v(s0);
+        let p0 = ray.direction.scaleTo(dist).addA(ray.origin);
         let tempSize = dist * Math.tan(cam.viewAngle * RADIANS);
         let p1 = p0.add(cam.getRight().scaleTo(tempSize));
-        let s1 = cam.project3v(p1);
-        this._mPx = tempSize / s1.distance(s0);
+
+        // Meters in one CSS pixel
+        this._mPx = (tempSize / cam.project3v(p1).distance(cam.project3v(p0))) * this.renderer!.handler.pixelRatio;
 
         let metersInMinSize = this._mPx * this._minWidth;
 
@@ -130,11 +134,9 @@ export class ScaleControl extends Control {
         if (index < 0) {
             index = ~index;
         }
-        let minMeters = scale[index],
-            maxMeters = scale[index + 1];
 
-        let t = (minMeters - metersInMinSize) / (maxMeters - minMeters);
-        this.currWidth = this._minWidth + t * (this._maxWidth - this._minWidth);
+        let minMeters = scale[index];
+        this.currWidth = minMeters / this._mPx;
 
         if (minMeters >= 1000) {
             this._scaleLabelEl!.innerText = `${minMeters / 1000} km`;
