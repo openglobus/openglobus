@@ -61,4 +61,18 @@ describe("Gltf", () => {
         expect(Array.from(primitive.texCoords)).toEqual(Array.from(texCoords));
         expect(Array.from(primitive.vertices)).toEqual([0, 0, 0, 1, 0, 0, 0, 1, 0]);
     });
+
+    test.each([
+        ["full transmission", undefined, { transmissionFactor: 1 }, 0.05],
+        ["partial transmission", [1, 1, 1, 1], { transmissionFactor: 0.5 }, 0.525],
+        ["an authored opacity that is lower", [1, 1, 1, 0.02], { transmissionFactor: 1 }, 0.02],
+        ["the default transmission", [1, 1, 1, 1], {}, 1],
+        ["a transmission texture", [1, 1, 1, 1], { transmissionFactor: 1, transmissionTexture: { index: 0 } }, 1]
+    ])("opacity of glass with %s", (name, factor, transmission, opacity) => {
+        const data = triangle(factor);
+        data.gltf.materials[0].extensions = { KHR_materials_transmission: transmission };
+        const [object3d] = new Gltf(data).getObjects3d();
+
+        expect(new GeoObject({ object3d }).getOpacity()).toBeCloseTo(opacity, 5);
+    });
 });

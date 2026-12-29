@@ -26,6 +26,13 @@ export interface GltfMetadata {
             };
         };
         extensions?: {
+            KHR_materials_transmission?: {
+                transmissionFactor?: number;
+                transmissionTexture?: {
+                    index: number;
+                    texCoord?: number;
+                };
+            };
             KHR_materials_pbrSpecularGlossiness?: {
                 diffuseFactor?: number[];
                 diffuseTexture?: {

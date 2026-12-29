@@ -26,6 +26,9 @@ import {
 } from "./types";
 import type { TypedArray } from "../shared";
 
+// Keeps fully transmissive glass visible
+const GLASS_OPACITY = 0.05;
+
 export class Gltf {
     private static _dracoDecoderModule: DecoderModule | null = null;
 
@@ -369,6 +372,14 @@ export class Gltf {
                     }
                 }
             }
+
+            const transmission = material.extensions?.KHR_materials_transmission;
+            if (transmission?.transmissionFactor && !transmission.transmissionTexture) {
+                const [r, g, b, a = 1] = mat.baseColorFactor || [1, 1, 1];
+                const opacity = 1 - transmission.transmissionFactor * (1 - GLASS_OPACITY);
+                mat.baseColorFactor = [r, g, b, Math.min(a, opacity)];
+            }
+
             if (material.normalTexture) {
                 const image = this._getTextureImage(material.normalTexture.index);
                 if (image) {
