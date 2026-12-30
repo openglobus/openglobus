@@ -57,7 +57,6 @@ class GeoImage extends BaseGeoImage {
         this._planet && this._planet._geoImageCreator.remove(this);
         this._src = src;
         this._sourceReady = false;
-        this._sourceCreated = false;
         this._image = new Image();
         this._image.crossOrigin = "Anonymous";
         this._onLoad_ = this._onLoad.bind(this);
@@ -72,7 +71,6 @@ class GeoImage extends BaseGeoImage {
      */
     public setImage(image: HTMLImageElement) {
         this._planet && this._planet._geoImageCreator.remove(this);
-        this._sourceCreated = false;
         this._sourceReady = false;
         this._image = image;
         this._image.crossOrigin = "Anonymous";
@@ -93,6 +91,7 @@ class GeoImage extends BaseGeoImage {
     protected override _createSourceTexture() {
         if (!this._sourceCreated && this._image) {
             const gl = this._planet!.renderer!.handler.gl!;
+            gl.deleteTexture(this._sourceTexture as WebGLTexture);
             this._sourceTexture = this._planet!.renderer!.handler.createTexture_l(this._image, gl.RGBA8);
             this._sourceCreated = true;
         }
@@ -109,8 +108,16 @@ class GeoImage extends BaseGeoImage {
 
     protected _applyImage(img: HTMLImageElement | HTMLCanvasElement | ImageBitmap | null) {
         if (img) {
-            this._frameWidth = nextHighestPowerOfTwo(img.width * 2, 4096);
-            this._frameHeight = nextHighestPowerOfTwo(img.height * 3, 4096);
+            const width = nextHighestPowerOfTwo(img.width * 2, 4096),
+                height = nextHighestPowerOfTwo(img.height * 3, 4096);
+
+            if (width !== this._frameWidth || height !== this._frameHeight) {
+                this._frameWidth = width;
+                this._frameHeight = height;
+                this._refreshFrame = true;
+            }
+
+            this._sourceCreated = false;
             this._sourceReady = true;
             if (this._planet) {
                 this._planet._geoImageCreator.add(this);
