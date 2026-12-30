@@ -1,0 +1,72 @@
+<html>
+    <head>
+        <title>GeoImage: replacing the image</title>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+        <link rel="stylesheet" href="../../lib/og.css" type="text/css" />
+        <script src="./geoImageReplace.js" type="module"></script>
+        <style>
+            html,
+            body {
+                margin: 0;
+                padding: 0;
+                height: 100%;
+            }
+            #globus {
+                width: 100%;
+                height: 100%;
+            }
+            #panel {
+                position: absolute;
+                top: 8px;
+                left: 8px;
+                z-index: 10;
+                width: 360px;
+                padding: 8px 10px;
+                background: rgba(255, 255, 255, 0.92);
+                font: 12px/1.5 monospace;
+            }
+            #panel .row {
+                margin: 4px 0;
+            }
+            #panel button {
+                font: 12px monospace;
+            }
+            #out {
+                white-space: pre-wrap;
+            }
+            #check.ok {
+                color: #087f23;
+            }
+            #check.bad {
+                color: #c62828;
+            }
+        </style>
+    </head>
+
+    <body>
+        <div id="globus"></div>
+        <div id="panel">
+            <div class="row">
+                <button id="race">replace while loading</button>
+                the image must change to the next one and never disappear
+            </div>
+            <div class="row">
+                <button id="move">replace and move</button>
+                the next image must be seen at the other place
+            </div>
+            <div class="row">
+                <button id="small">64 x 64</button>
+                <button id="big">1024 x 1024</button>
+                <button id="wide">1500 x 300</button>
+                all four corner marks must be seen
+            </div>
+            <div class="row">
+                <button id="many">replace 30 times</button>
+                there must be one source texture
+            </div>
+            <div id="out"></div>
+            <div id="check"></div>
+        </div>
+    </body>
+</html>
