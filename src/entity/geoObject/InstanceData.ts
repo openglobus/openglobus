@@ -1,3 +1,6 @@
+import { Sphere } from "../../bv/Sphere";
+import { Quat } from "../../math/Quat";
+import { Vec3 } from "../../math/Vec3";
 import { GeoObject } from "./GeoObject";
 import type { WebGLBufferExt, WebGLTextureExt } from "../../webgl/Handler";
 import { loadImage, makeArrayTyped, prepareTextureImage } from "../../utils/shared";
@@ -22,6 +25,9 @@ import {
 const AMBIENT_OCCLUSION = 0;
 const ROUGHNESS = 1;
 const METALLIC = 2;
+
+const __tempVec3__ = new Vec3();
+const __tempQuat__ = new Quat();
 
 export class InstanceData {
     public isFree: boolean;
@@ -86,6 +92,28 @@ export class InstanceData {
 
     public _materialProperties: Float32Array;
 
+    /**
+     * Bounding sphere of the mesh.
+     * @public
+     * @type {Sphere}
+     */
+    public _meshSphere: Sphere;
+
+    /**
+     * Holds root positions of the visible instances, relative to the center of the handler.
+     * Infinite until the first update, the radius is negative when all instances are hidden.
+     * @public
+     * @type {Sphere}
+     */
+    public _rootSphere: Sphere;
+
+    /**
+     * Holds meshes of the visible instances, relative to their root positions and without the scale by distance.
+     * @public
+     * @type {Sphere}
+     */
+    public _bodySphere: Sphere;
+
     constructor(geoObjectHandler: GeoObjectHandler) {
         this.isFree = true;
 
@@ -141,6 +169,10 @@ export class InstanceData {
         this._localPositionBuffer = null;
 
         this._materialProperties = new Float32Array(3);
+
+        this._meshSphere = new Sphere();
+        this._rootSphere = new Sphere(Infinity);
+        this._bodySphere = new Sphere();
 
         this._buffersUpdateCallbacks = [];
         this._buffersUpdateCallbacks[PICKINGCOLOR_BUFFER] = this.createPickingColorBuffer;
@@ -714,15 +746,70 @@ export class InstanceData {
         this._geoObjectHandler._renderer && this._geoObjectHandler._renderer.requestRedraw();
     }
 
+    /**
+     * Finds the spheres of the visible instances.
+     * @protected
+     */
+    protected _updateSpheres() {
+        const center = this._meshSphere.center,
+            radius = this._meshSphere.radius;
+
+        this._rootSphere.radius = -Infinity;
+        this._bodySphere.radius = -Infinity;
+
+        for (let i = 0; i < this.numInstances; i++) {
+            if (!this._visibleArr[i]) continue;
+
+            const j = i * 3,
+                k = i * 4,
+                sx = this._sizeArr[j],
+                sy = this._sizeArr[j + 1],
+                sz = this._sizeArr[j + 2];
+
+            __tempVec3__.set(
+                this._rtcPositionHighArr[j] + this._rtcPositionLowArr[j],
+                this._rtcPositionHighArr[j + 1] + this._rtcPositionLowArr[j + 1],
+                this._rtcPositionHighArr[j + 2] + this._rtcPositionLowArr[j + 2]
+            );
+
+            this._rootSphere.extend(__tempVec3__, 0);
+
+            // the same in geo_object.vert.glsl
+            __tempVec3__.set(
+                center.x * sx + this._translateArr[j],
+                center.y * sy + this._translateArr[j + 1],
+                center.z * sz + this._translateArr[j + 2]
+            );
+
+            __tempQuat__
+                .set(this._qRotArr[k], this._qRotArr[k + 1], this._qRotArr[k + 2], this._qRotArr[k + 3])
+                .mulVec3Res(__tempVec3__, __tempVec3__);
+
+            __tempVec3__.x += this._localPositionArr[j];
+            __tempVec3__.y += this._localPositionArr[j + 1];
+            __tempVec3__.z += this._localPositionArr[j + 2];
+
+            this._bodySphere.extend(__tempVec3__, radius * Math.max(Math.abs(sx), Math.abs(sy), Math.abs(sz)));
+        }
+    }
+
     public update() {
         if (this._geoObjectHandler._renderer) {
-            let i = this._changedBuffers.length;
+            let i = this._changedBuffers.length,
+                isColorOnly = true;
+
             while (i--) {
                 if (this._changedBuffers[i]) {
                     this._buffersUpdateCallbacks[i].call(this);
                     this._changedBuffers[i] = false;
+                    isColorOnly = isColorOnly && i === RGBA_BUFFER;
                 }
             }
+
+            if (!isColorOnly) {
+                this._updateSpheres();
+            }
+
             this.isFree = true;
         }
     }

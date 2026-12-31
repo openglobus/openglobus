@@ -10,7 +10,7 @@ import { Vec3 } from "../math/Vec3";
 import type { NumberArray3 } from "../math/Vec3";
 import { Vec4 } from "../math/Vec4";
 import type { NumberArray4 } from "../math/Vec4";
-import { MAX32 } from "../math";
+import { MAX32, clamp, smoothstep } from "../math";
 import { colorTable } from "./colorTable";
 import { Ellipsoid } from "../ellipsoid/Ellipsoid";
 import { wgs84 } from "../ellipsoid/wgs84";
@@ -320,6 +320,18 @@ export function createScaleByDistance(v: NumberArray3 | NumberArray4 | undefined
     }
 
     return [near, far, src[2], src.length > 3 ? (src as NumberArray4)[3] : 1.0];
+}
+
+/**
+ * Returns the size factor of a geo object, the same as in the geo object shaders.
+ * @param {NumberArray4} s - Normalized `[near, far, vanish, scale]`.
+ * @param {number} distance - Distance to the camera.
+ * @param {number} [fadeDistance=distance] - Distance for the fading only, to get the limits of a range of distances.
+ * @returns {number} Size factor.
+ */
+export function getScaleByDistance(s: NumberArray4, distance: number, fadeDistance: number = distance): number {
+    const scale = (clamp(distance, s[0], s[1]) / s[0]) * s[3];
+    return s[2] > s[1] ? scale * (1 - smoothstep(s[1], s[2], fadeDistance)) : scale;
 }
 
 export function createVec3(v?: number | Vec3 | Vec2 | NumberArray3 | NumberArray2 | null, def?: Vec3): Vec3 {

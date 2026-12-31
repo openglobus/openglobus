@@ -1,5 +1,5 @@
 import * as shaders from "../../shaders/geo_object/geo_object";
-import { concatArrays, spliceArray } from "../../utils/shared";
+import { concatArrays, getScaleByDistance, spliceArray } from "../../utils/shared";
 import type { TypedArray } from "../../utils/shared";
 import type { EntityCollection } from "../EntityCollection";
 import { GeoObject } from "./GeoObject";
@@ -30,6 +30,8 @@ export const TRANSLATE_BUFFER = 10;
 export const LOCALPOSITION_BUFFER = 11;
 
 const OPAQUE_ALPHA_THRESHOLD = 0.999999;
+
+const __tempVec3__ = new Vec3();
 
 function setParametersToArray(
     arr: number[] | TypedArray,
@@ -306,6 +308,10 @@ export class GeoObjectHandler {
         if (tagData) {
             if (object.vertices.length !== tagData._vertexArr.length) {
                 tagData._vertexArr = object.vertices;
+                tagData._meshSphere = object.bsphere;
+                for (let i = 0; i < tagData.geoObjects.length; i++) {
+                    tagData.geoObjects[i].setObject(object);
+                }
                 tagData.setChangedBuffer(VERTEX_BUFFER);
             }
             if (object.normals.length !== tagData._normalsArr.length) {
@@ -355,6 +361,7 @@ export class GeoObjectHandler {
             //
             // Setting instanced data
             tagData._vertexArr = geoObject.vertices;
+            tagData._meshSphere = geoObject.object3d.bsphere;
             tagData._normalsArr = geoObject.normals;
             tagData._indicesArr = geoObject.indices;
             tagData._texCoordArr = geoObject.texCoords;
@@ -378,6 +385,8 @@ export class GeoObjectHandler {
             tagData.loadNormalTexture();
             tagData.loadAmbientOcclusionTexture();
             tagData.loadMetallicRoughnessTexture();
+        } else if (geoObject.vertices.length === 0) {
+            geoObject.setObject(tagData.geoObjects[0].object3d);
         }
 
         geoObject._tagDataIndex = tagData.numInstances++;
@@ -461,6 +470,56 @@ export class GeoObjectHandler {
         );
 
         this._insertInstanceByOpacity(tagData, geoObject._tagDataIndex, this._isOpaqueAlpha(geoObject._color.w));
+    }
+
+    /**
+     * Checks that the camera can see the geo objects of a tag, to skip drawing the others.
+     * @protected
+     * @param {InstanceData} tagData - Geo objects that are drawn together.
+     * @param {Camera} camera - The camera that draws, the main one or a depth camera.
+     * @returns {boolean} - False when nothing of the tag gets into the picture.
+     */
+    protected _isTagVisible(tagData: InstanceData, camera: Camera): boolean {
+        const rootSphere = tagData._rootSphere,
+            bodySphere = tagData._bodySphere;
+
+        if (rootSphere.radius < 0) {
+            return false;
+        }
+
+        const mainCamera = this._renderer!.activeCamera,
+            scaleByDistance = this._entityCollection.scaleByDistance,
+            center = rootSphere.center.addRes(this._relativeCenter, __tempVec3__);
+
+        let maxScale = scaleByDistance[3],
+            radius = rootSphere.radius;
+
+        // Only when the layer scales its objects by the distance
+        if (scaleByDistance[0] !== scaleByDistance[1] || scaleByDistance[2] > scaleByDistance[1]) {
+            let near = mainCamera.focusDistance,
+                far = near;
+
+            if (!mainCamera.isOrthographic) {
+                const distance = mainCamera.eye.distance(center);
+                near = distance - rootSphere.radius;
+                far = distance + rootSphere.radius;
+            }
+
+            // Instances have different sizes when their distances are different
+            const minScale = getScaleByDistance(scaleByDistance, near, far);
+            maxScale = getScaleByDistance(scaleByDistance, far, near);
+            radius += (maxScale - minScale) * bodySphere.center.length();
+        }
+
+        radius += maxScale * bodySphere.radius;
+        center.x += maxScale * bodySphere.center.x;
+        center.y += maxScale * bodySphere.center.y;
+        center.z += maxScale * bodySphere.center.z;
+
+        // The near plane of the main camera is placed by the depth of objects that are cut off by it
+        return camera === mainCamera
+            ? camera.frustum.containsSphereSidesOnly(center, radius)
+            : camera.frustum.containsSphere2(center, radius);
     }
 
     //
@@ -551,7 +610,10 @@ export class GeoObjectHandler {
         if (disableCull) gl.disable(gl.CULL_FACE);
 
         for (let i = 0; i < this._instanceDataMapValues.length; i++) {
-            this._instanceDataMapValues[i].drawOpaque(p);
+            const tagData = this._instanceDataMapValues[i];
+            if (this._isTagVisible(tagData, r.activeCamera)) {
+                tagData.drawOpaque(p);
+            }
         }
 
         if (disableCull) gl.enable(gl.CULL_FACE);
@@ -583,7 +645,10 @@ export class GeoObjectHandler {
         r.bindLightingFeatures(p);
 
         for (let i = 0; i < this._instanceDataMapValues.length; i++) {
-            this._instanceDataMapValues[i].drawTransparent(p);
+            const tagData = this._instanceDataMapValues[i];
+            if (this._isTagVisible(tagData, r.activeCamera)) {
+                tagData.drawTransparent(p);
+            }
         }
 
         if (disableCull) gl.enable(gl.CULL_FACE);
@@ -601,7 +666,10 @@ export class GeoObjectHandler {
         r.bindLightingFeatures(p);
 
         for (let i = 0; i < this._instanceDataMapValues.length; i++) {
-            this._instanceDataMapValues[i].drawTransparent(p);
+            const tagData = this._instanceDataMapValues[i];
+            if (this._isTagVisible(tagData, r.activeCamera)) {
+                tagData.drawTransparent(p);
+            }
         }
     }
 
@@ -617,7 +685,10 @@ export class GeoObjectHandler {
         r.bindLightingFeatures(p);
 
         for (let i = 0; i < this._instanceDataMapValues.length; i++) {
-            this._instanceDataMapValues[i].drawForwardAll(p);
+            const tagData = this._instanceDataMapValues[i];
+            if (this._isTagVisible(tagData, r.activeCamera)) {
+                tagData.drawForwardAll(p);
+            }
         }
     }
 
@@ -656,7 +727,7 @@ export class GeoObjectHandler {
             // What is seen through a transparent object needs shadows too
             const instanceCount = tagData._opaqueInstanceCount;
 
-            if (instanceCount === 0) continue;
+            if (instanceCount === 0 || !this._isTagVisible(tagData, cam)) continue;
 
             //
             // Instance individual data
@@ -738,7 +809,7 @@ export class GeoObjectHandler {
             let tagData = this._instanceDataMapValues[i];
             const instanceCount = opaqueOnly ? tagData._opaqueInstanceCount : tagData.numInstances;
 
-            if (instanceCount === 0) continue;
+            if (instanceCount === 0 || !this._isTagVisible(tagData, camera)) continue;
 
             gl.bindBuffer(gl.ARRAY_BUFFER, tagData._qRotBuffer!);
             gl.vertexAttribPointer(a.qRot, tagData._qRotBuffer!.itemSize, gl.FLOAT, false, 0, 0);
@@ -813,8 +884,14 @@ export class GeoObjectHandler {
         gl.uniformMatrix4fv(u.projectionMatrix, false, r.activeCamera.getProjectionMatrix());
         gl.uniformMatrix4fv(u.viewMatrix, false, r.activeCamera.getViewMatrix());
 
+        // The spheres know nothing about the picking scale
+        const s = ec.pickingScale,
+            isScaled = s[0] !== 1 || s[1] !== 1 || s[2] !== 1;
+
         for (let i = 0; i < this._instanceDataMapValues.length; i++) {
             let tagData = this._instanceDataMapValues[i];
+
+            if (!isScaled && !this._isTagVisible(tagData, r.activeCamera)) continue;
 
             //
             // Instance individual data
