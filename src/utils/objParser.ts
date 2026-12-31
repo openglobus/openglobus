@@ -88,7 +88,8 @@ export class Obj {
 
         this.keywords = {
             v: (parts: string[]) => {
-                this.objPositions.push(parts.map(parseFloat));
+                // skip w or the vertex color, which may follow the position
+                this.objPositions.push(parts.slice(0, 3).map(parseFloat));
             },
             vn: (parts: string[]) => {
                 this.objNormals.push(parts.map(parseFloat));
