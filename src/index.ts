@@ -1,6 +1,7 @@
 import "../css/og.css";
 
 import * as jd from "./astro/jd";
+import { getSunPosition } from "./astro/earth";
 import * as math from "./math";
 import * as mercator from "./mercator";
 import * as utils from "./utils/shared";
@@ -137,6 +138,7 @@ import type { EasingFunction } from "./utils/easing";
 export {
     bv,
     jd,
+    getSunPosition,
     math,
     mercator,
     utils,
