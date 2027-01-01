@@ -11,6 +11,7 @@ import { ShaderProgram } from "../../webgl/ShaderProgram";
 import { Control, type IControlParams } from "../Control";
 import type { PlanetCamera } from "../../camera/PlanetCamera";
 import { clamp } from "../../math";
+import { Vec3 } from "../../math/Vec3";
 
 import atmosphere_vert from "./atmosphere.vert.glsl";
 import atmosphere_frag from "./atmosphere.frag.glsl";
@@ -19,6 +20,9 @@ import { stringTemplate2 } from "../../utils/shared";
 
 // Must match ATMOS_LUT_SIZE in lut_helpers.glsl
 const ATMOS_LUT_SIZE = 1024;
+
+// width - view azimuth from the sun, height - view zenith angle
+const SKY_VIEW_LUT_SIZE = { width: 128, height: 256 };
 
 // Terrain above this height is still covered by the aerial perspective volume beyond the horizon.
 const AERIAL_PERSPECTIVE_MAX_OBJECT_HEIGHT = 20000.0;
@@ -80,6 +84,10 @@ export class Atmosphere extends Control {
     protected _aerialPerspectiveStartDistance: number;
     protected _aerialPerspectiveIntensity: number;
 
+    protected _skyViewBuffer: Framebuffer | null;
+    protected _skyViewBuiltRadius: number;
+    protected _skyViewBuiltSunCosZenith: number;
+
     constructor(options: IAtmosphereParams = {}) {
         super({
             name: "Atmosphere",
@@ -115,6 +123,10 @@ export class Atmosphere extends Control {
         this._aerialPerspectiveBuiltSunCosZenith = 0.0;
         this._aerialPerspectiveStartDistance = 0.0;
         this._aerialPerspectiveIntensity = 1.0;
+
+        this._skyViewBuffer = null;
+        this._skyViewBuiltRadius = 0.0;
+        this._skyViewBuiltSunCosZenith = 0.0;
     }
 
     /**
@@ -377,6 +389,19 @@ export class Atmosphere extends Control {
 
         this._lutBuffer.init();
 
+        this._skyViewBuffer = new Framebuffer(this.renderer!.handler, {
+            ...SKY_VIEW_LUT_SIZE,
+            useDepth: false,
+            targets: [
+                {
+                    filter: "LINEAR",
+                    internalFormat: "RGBA16F"
+                }
+            ]
+        });
+
+        this._skyViewBuffer.init();
+
         this._initAerialPerspective();
     }
 
@@ -484,6 +509,7 @@ export class Atmosphere extends Control {
         transmittanceBuffer.destroy();
 
         this._aerialPerspectiveDirty = true;
+        this._skyViewBuiltRadius = 0.0;
         this._isReady = true;
     }
 
@@ -666,19 +692,80 @@ export class Atmosphere extends Control {
         this._renderLookupTextures();
     }
 
+    /**
+     * Updates the sky colour without the sun disk along view directions given relative to the local up
+     * and the sun. Like the aerial perspective volume, it is rebuilt only when the camera altitude
+     * or the sun angle changes noticeably.
+     * @returns {boolean} - False when the texture is not used: outside the atmosphere or with an orthographic camera.
+     */
+    protected _drawSkyView(cam: PlanetCamera): boolean {
+        let p = this._parameters,
+            s = p.BOTTOM_RADIUS / p.EQUATORIAL_RADIUS,
+            scale = new Vec3(s, s, 1.0),
+            eye = cam.eye.mul(scale),
+            // The lowest camera position in atmosphere.frag.glsl
+            r = Math.max(eye.length(), p.BOTTOM_RADIUS + 100.0),
+            altitude = r - p.BOTTOM_RADIUS;
+
+        if (cam.isOrthographic || altitude >= p.ATMOS_HEIGHT) return false;
+
+        let sunCosZenith = eye.normalize().dot(this.planet!.sunPos.mul(scale).normalize());
+
+        if (
+            Math.abs(r - this._skyViewBuiltRadius) <= Math.max(1.0, altitude * 0.01) &&
+            Math.abs(sunCosZenith - this._skyViewBuiltSunCosZenith) <= 1e-3
+        ) {
+            return true;
+        }
+
+        this._skyViewBuiltRadius = r;
+        this._skyViewBuiltSunCosZenith = sunCosZenith;
+
+        let rn = this.renderer!,
+            h = rn.handler,
+            gl = h.gl!,
+            sh = h.programs.atmosphereBackground.variant({ DRAW_SKY_VIEW: true }),
+            shu = sh.uniforms,
+            fb = this._skyViewBuffer!;
+
+        fb.activate();
+
+        gl.disable(gl.BLEND);
+        gl.disable(gl.DEPTH_TEST);
+
+        sh.activate();
+
+        gl.bindBuffer(gl.ARRAY_BUFFER, rn.screenFramePositionBuffer!);
+        gl.vertexAttribPointer(sh.attributes.corners, 2, gl.FLOAT, false, 0, 0);
+
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, this._lutBuffer!.textures[0]);
+        gl.uniform1i(shu.atmosLutTexture, 0);
+
+        gl.uniform2f(shu.iResolution, fb.width, fb.height);
+        gl.uniform2f(shu.cameraParams, r, sunCosZenith);
+
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+        fb.deactivate();
+
+        return true;
+    }
+
     protected _drawBackground() {
         if (!this._isReady) return;
 
         let h = this.renderer!.handler;
-        let sh = h.programs.atmosphereBackground,
-            p = sh,
-            shu = p.uniforms,
-            gl = h.gl!;
         let r = this.renderer!;
         let cam = this.planet!.camera;
 
         // Surface passes of this frame sample the volume, they run after the planet draw event.
         this._drawAerialPerspective(cam);
+
+        let sh = h.programs.atmosphereBackground.variant({ USE_SKY_VIEW: this._drawSkyView(cam) }),
+            p = sh,
+            shu = p.uniforms,
+            gl = h.gl!;
 
         gl.disable(gl.DEPTH_TEST);
 
@@ -692,6 +779,10 @@ export class Atmosphere extends Control {
         gl.activeTexture(gl.TEXTURE0);
         gl.bindTexture(gl.TEXTURE_2D, this._lutBuffer!.textures[0]);
         gl.uniform1i(shu.atmosLutTexture, 0);
+
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, this._skyViewBuffer!.textures[0]);
+        gl.uniform1i(shu.skyViewTexture, 1);
 
         gl.uniformMatrix4fv(shu.viewMatrix, false, cam.getViewMatrix());
 
@@ -716,12 +807,18 @@ export class Atmosphere extends Control {
 
 function atmosphereBackgroundShader(atmosParams?: AtmosphereParameters): ShaderProgram {
     return new ShaderProgram("atmosphereBackground", {
+        defines: {
+            DRAW_SKY_VIEW: false,
+            USE_SKY_VIEW: false
+        },
         uniforms: {
             iResolution: "vec2",
             fov: "float",
             camPos: "vec3",
             viewMatrix: "mat4",
             atmosLutTexture: "sampler2D",
+            skyViewTexture: "sampler2D",
+            cameraParams: "vec2",
             sunPos: "vec3",
             opacity: "float",
             isOrthographic: "float",
