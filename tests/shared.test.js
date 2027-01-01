@@ -232,6 +232,31 @@ test('Test htmlColorToRgba known color name', () => {
     expect(res.w).toBe(1);
 });
 
+test.each([
+    ['indianred', [205, 92, 92]],
+    ['mediumpurple', [147, 112, 219]],
+    ['palevioletred', [219, 112, 147]],
+    ['lightgray', [211, 211, 211]],
+    ['darkgrey', [169, 169, 169]],
+    ['darkslategrey', [47, 79, 79]],
+    ['dimgrey', [105, 105, 105]],
+    ['grey', [128, 128, 128]],
+    ['lightslategrey', [119, 136, 153]],
+    ['slategrey', [112, 128, 144]]
+])('Test CSS color name %s', (name, [r, g, b]) => {
+
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const rgba = shared.htmlColorToRgba(name);
+    const rgb = shared.htmlColorToRgb(name);
+
+    expect([rgba.x, rgba.y, rgba.z, rgba.w]).toEqual([r / 255, g / 255, b / 255, 1]);
+    expect([rgb.x, rgb.y, rgb.z]).toEqual([r / 255, g / 255, b / 255]);
+    expect(warn).not.toHaveBeenCalled();
+
+    warn.mockRestore();
+});
+
 test('Test htmlColorToRgba unknown color name fallback', () => {
 
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
