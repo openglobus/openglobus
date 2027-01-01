@@ -11,6 +11,7 @@ import { ShaderProgram } from "../../webgl/ShaderProgram";
 import { Control, type IControlParams } from "../Control";
 import type { PlanetCamera } from "../../camera/PlanetCamera";
 import { clamp } from "../../math";
+import { Vec3 } from "../../math/Vec3";
 
 import atmosphere_vert from "./atmosphere.vert.glsl";
 import atmosphere_frag from "./atmosphere.frag.glsl";
@@ -666,6 +667,35 @@ export class Atmosphere extends Control {
         this._renderLookupTextures();
     }
 
+    /**
+     * True when the ground fills the screen, so the background shader discards every pixel.
+     * The discarded rays form a cone, so it is enough to check the screen corners.
+     */
+    protected _isBackgroundHidden(cam: PlanetCamera): boolean {
+        if (cam.isOrthographic) return false;
+
+        let p = this._parameters,
+            s = p.BOTTOM_RADIUS / p.EQUATORIAL_RADIUS,
+            scale = new Vec3(s, s, 1.0),
+            eye = cam.eye.mul(scale),
+            // The lowest camera position in atmosphere.frag.glsl
+            r = Math.max(eye.length(), p.BOTTOM_RADIUS + 100.0),
+            // The discard depth in atmosphere.frag.glsl plus 1 km of margin
+            radius = Math.max(p.BOTTOM_RADIUS - 251000.0, 0.0);
+
+        eye.normalize();
+
+        for (let i = 0; i < 4; i++) {
+            let x = (i & 1) * cam.width,
+                y = (i >> 1) * cam.height,
+                c = eye.dot(cam.unproject(x, y).mul(scale).normalize());
+
+            if (c >= 0.0 || r * r * (1.0 - c * c) >= radius * radius) return false;
+        }
+
+        return true;
+    }
+
     protected _drawBackground() {
         if (!this._isReady) return;
 
@@ -679,6 +709,13 @@ export class Atmosphere extends Control {
 
         // Surface passes of this frame sample the volume, they run after the planet draw event.
         this._drawAerialPerspective(cam);
+
+        if (this._isBackgroundHidden(cam)) {
+            // The volume update turns them off
+            gl.enable(gl.DEPTH_TEST);
+            r.enableBlendDefault();
+            return;
+        }
 
         gl.disable(gl.DEPTH_TEST);
 
