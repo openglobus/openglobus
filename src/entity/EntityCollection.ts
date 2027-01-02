@@ -737,6 +737,10 @@ class EntityCollection {
             }
             entity.parent = null;
             entity.updateParentBounds(parent);
+
+            if (entity._pickingColor === parent._pickingColor) {
+                entity._pickingColor = new Vec3();
+            }
         } else {
             this._entities.splice(entity._entityCollectionIndex, 1);
             this.reindexEntitiesArray(entity._entityCollectionIndex);

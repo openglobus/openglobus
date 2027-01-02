@@ -296,8 +296,6 @@ describe("GeoObject batch", () => {
             size = (k) => (random() * 2 - 1) * k,
             vec = (k) => new Vec3(size(k), size(k), size(k)),
             { collection, handler, drawAll } = createScene(),
-            // A removed part clears the picking color that it shares with the model
-            isRemovable = seed % 2 === 0,
             pictures = [];
 
         // Both ways skip what is out of view, but not by the same groups of objects
@@ -315,7 +313,7 @@ describe("GeoObject batch", () => {
                     cartesian: vec(5),
                     localPosition: vec(1),
                     scale: vec(2),
-                    independentPicking: isRemovable || random() > 0.5,
+                    independentPicking: random() > 0.5,
                     visibility: random() > 0.2,
                     relativePosition: random() > 0.1
                 },
@@ -353,7 +351,7 @@ describe("GeoObject batch", () => {
             opacity: (e) => e.setOpacity(random() > 0.5 ? 1 : 0.4),
             color: (e) => e.geoObject && e.geoObject.setColor(random(), random(), random()),
             add: append,
-            remove: (e) => isRemovable && e !== root && e.remove(),
+            remove: (e) => e !== root && e.remove(),
             relative: (e) => e !== root && (e.relativePosition = !e.relativePosition),
             global: (e) => (e.forceGlobalRotation = !e.forceGlobalRotation),
             batch: (e) => (e.batch = isBatch && !e.batch),
@@ -361,7 +359,7 @@ describe("GeoObject batch", () => {
             otherParent: (e) => {
                 const parent = pick(getLive(root)),
                     live = getLive(e);
-                if (isRemovable && e !== root && !live.includes(parent)) {
+                if (e !== root && !live.includes(parent)) {
                     e.remove();
                     parent.appendChild(e);
                 }
