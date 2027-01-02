@@ -722,6 +722,13 @@ class ShaderProgram {
                 return;
             }
 
+            //
+            // With a switch, the attributes of its other side are inactive
+            //
+            if (this._p[a] === -1 && this._switchMask) {
+                continue;
+            }
+
             let type: string | number = this._attributes[a].type;
             if (typeof type === "string") {
                 type = typeStr[type.trim().toLowerCase()];

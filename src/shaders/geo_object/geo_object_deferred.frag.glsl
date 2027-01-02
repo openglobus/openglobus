@@ -4,6 +4,7 @@ precision highp float;
 #include "../common/shadeMode.glsl"
 #include "../common/normals.glsl"
 #include "../common/materialFlags.glsl"
+#include "./geo_object_material.glsl"
 
 uniform sampler2D uColorTexture;
 uniform sampler2D uNormalTexture;
@@ -13,7 +14,6 @@ uniform float uUseColorTexture;
 uniform float uUseNormalTexture;
 uniform float uUseMetallicRoughnessTexture;
 uniform float uUseAOTexture;
-uniform vec3 materialProperties;
 uniform float shadeMode;
 uniform float uProjectorMask;
 uniform float uFrameTransparencyMask;

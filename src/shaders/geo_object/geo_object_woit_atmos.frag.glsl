@@ -8,12 +8,12 @@ precision highp float;
 #include "../common/normals.glsl"
 #include "../common/lightingFeatures.glsl"
 #include "../common/materialFlags.glsl"
+#include "./geo_object_material.glsl"
 
 uniform vec3 lightPosition;
 uniform vec3 lightAmbient;
 uniform vec3 lightDiffuse;
 uniform vec4 lightSpecular;
-uniform vec3 materialProperties;
 uniform sampler2D uColorTexture;
 uniform sampler2D uNormalTexture;
 uniform sampler2D uMetallicRoughnessTexture;

@@ -4,11 +4,11 @@ import { cons } from "../../src/cons";
 
 /**
  * jsdom has no WebGL: the handler gets a fake context that records compiled sources, created,
- * used and deleted programs. Uniforms listed in `inactiveUniforms` have no location, as if the
- * driver optimized them out.
+ * used and deleted programs. Uniforms and attributes listed in `inactiveUniforms` and
+ * `inactiveAttributes` have no location, as if the driver optimized them out.
  */
-function createGl({ inactiveUniforms = [] } = {}) {
-    const log = { sources: [], programs: [], used: [], deleted: [] };
+function createGl({ inactiveUniforms = [], inactiveAttributes = [] } = {}) {
+    const log = { sources: [], programs: [], used: [], deleted: [], enabledArrays: [] };
     let nextLocation = 0;
     const gl = Object.assign(Object.create(globalThis.WebGL2RenderingContext.prototype), {
         VERTEX_SHADER: 1,
@@ -34,9 +34,9 @@ function createGl({ inactiveUniforms = [] } = {}) {
         getProgramInfoLog: () => "",
         useProgram: (program) => log.used.push(program),
         deleteProgram: (program) => log.deleted.push(program),
-        getAttribLocation: () => nextLocation++,
+        getAttribLocation: (program, name) => (inactiveAttributes.includes(name) ? -1 : nextLocation++),
         getUniformLocation: (program, name) => (inactiveUniforms.includes(name) ? null : { program, name }),
-        enableVertexAttribArray: () => {},
+        enableVertexAttribArray: (location) => log.enabledArrays.push(location),
         disableVertexAttribArray: () => {},
         vertexAttribDivisor: () => {},
         drawElementsInstanced: () => {}
@@ -342,6 +342,21 @@ describe("ShaderProgram inactive uniforms", () => {
         } finally {
             warn.mockRestore();
         }
+    });
+});
+
+describe("ShaderProgram inactive attributes", () => {
+    test("are not enabled in a program with switches", () => {
+        const { handler, log } = createHandler({ inactiveAttributes: ["aOther"] });
+        const program = createProgram("switched", switches(), { attributes: { aOther: "vec3" } });
+
+        log.enabledArrays.length = 0;
+        const variant = handler.addProgram(program).variant(A);
+        variant.activate();
+
+        expect(Object.keys(variant.attributes)).toEqual(["aPosition"]);
+        expect(log.enabledArrays).toContain(variant.attributes.aPosition);
+        expect(log.enabledArrays).not.toContain(-1);
     });
 });
 

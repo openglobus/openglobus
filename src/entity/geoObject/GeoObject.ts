@@ -327,6 +327,7 @@ class GeoObject {
     public setObject(object: Object3d) {
         this._object3d = object;
         this._entity && this._entity.updateBounds();
+        this._tagData && this._handler && this._handler.updateBatchMesh(this._tagData);
     }
 
     /**
@@ -364,7 +365,10 @@ class GeoObject {
      */
     public setObjectSrc(src: string) {
         this._objectSrc = src;
-        this._handler && this._handler.setObjectSrc(src, this.tag);
+        if (this._handler) {
+            this._handler.add(this);
+            this._handler.setObjectSrc(src, this.tag);
+        }
     }
 
     /**

@@ -79,6 +79,7 @@ for (let i = 0; i < cubeSizes.length; i++) {
 Gltf.loadGlb("./House.glb").then((gltf) => {
     const house = gltf.toEntities().find((entity) => entity.name === "House");
     house.setLonLat(new LonLat(9.0404, 46.4286, 1077.5));
+    house.batch = true;
     myObjects.add(house);
 });
 

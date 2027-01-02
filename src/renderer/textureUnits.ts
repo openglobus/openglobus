@@ -9,6 +9,9 @@ export const MAX_FORWARD_PROJECTOR_SOURCES = 3;
 export const DEFAULT_PROJECTOR_TEXTURE_UNIT_START = 6;
 export const DEFAULT_SHADOW_TEXTURE_UNIT_START = 10;
 
+// Table of parts of a geo object batch, only the vertex shader reads it.
+export const PARTS_TABLE_TEXTURE_UNIT = 11;
+
 // Terrain forward shaders use 15 of the 16 fragment texture units (the WebGL2 minimum): SLICE_SIZE layers
 // and 6 others, projector depth array and MAX_FORWARD_PROJECTOR_SOURCES sources, shadow.
 // MAX_FORWARD_PROJECTOR_SOURCES can grow by one without freeing a unit here.

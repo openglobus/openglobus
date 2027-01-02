@@ -65,6 +65,7 @@ const POINT_BOUNDS: NumberArray6 = [0, 0, 0, 0, 0, 0];
  * @property {boolean} [forceGlobalRotation] - Forces the entity to use the same world rotation as its parent.
  * @property {boolean} [forceGlobalScale] - Forces the entity to use the same world scale as its parent.
  * @property {Vec3 | NumberArray3} [localPosition] - Local position offset.
+ * @property {boolean} [batch] - Draws geo objects of the entity and its children with relative position as one mesh.
  */
 export interface IEntityParams {
     name?: string;
@@ -91,6 +92,7 @@ export interface IEntityParams {
     forceGlobalRotation?: boolean;
     forceGlobalScale?: boolean;
     localPosition?: Vec3 | NumberArray3;
+    batch?: boolean;
 }
 
 /**
@@ -123,6 +125,7 @@ export interface IEntityParams {
  * @param {boolean} [options.forceGlobalRotation] - Forces the entity to use the same world rotation as its parent.
  * @param {boolean} [options.forceGlobalScale] - Forces the entity to use the same world scale as its parent.
  * @param {Vec3 | NumberArray3} [options.localPosition] - Local position offset.
+ * @param {boolean} [options.batch] - Draws geo objects of the entity and its children with relative position as one mesh.
  */
 class Entity {
     static __counter__: number = 0;
@@ -312,6 +315,7 @@ class Entity {
 
     public _nodePtr?: EntityCollectionNode;
 
+    protected _batch: boolean;
     protected _relativePosition: boolean;
     protected _pitchRad: number;
     protected _yawRad: number;
@@ -391,6 +395,8 @@ class Entity {
         this._pickingColor = new Vec3(0, 0, 0);
 
         this._independentPicking = options.independentPicking || false;
+
+        this._batch = options.batch || false;
 
         this._relativePosition = options.relativePosition || false;
 
@@ -527,6 +533,7 @@ class Entity {
                 roll = this.getAbsoluteRoll();
 
             this._relativePosition = isRelative;
+            this._updateBatch();
 
             // TODO: probably should use this.rootEntity here.
             if (this.parent) {
@@ -554,6 +561,56 @@ class Entity {
      */
     public get relativePosition(): boolean {
         return this._relativePosition;
+    }
+
+    /**
+     * Sets whether geo objects of the entity and its children with relative position are drawn as one mesh.
+     * It is for models with many parts, the parts still can be picked, moved and changed one by one.
+     * @param {boolean} batch - Batch flag.
+     */
+    public set batch(batch: boolean) {
+        if (batch !== this._batch) {
+            this._batch = batch;
+            this._updateBatch();
+        }
+    }
+
+    /**
+     * Returns whether geo objects of the entity and its children are drawn as one mesh.
+     * @public
+     * @returns {boolean}
+     */
+    public get batch(): boolean {
+        return this._batch;
+    }
+
+    /**
+     * Returns the root entity of the batch that this entity belongs to, null when there is no batch.
+     * @public
+     * @returns {Entity | null} -
+     */
+    public getBatchRoot(): Entity | null {
+        let entity: Entity | null = this;
+        while (entity && !entity._batch) {
+            entity = entity._relativePosition ? entity.parent : null;
+        }
+        return entity;
+    }
+
+    /**
+     * Moves geo objects of the entity and its children to the batch they belong to now.
+     * @protected
+     */
+    protected _updateBatch() {
+        if (this.geoObject && this._entityCollection) {
+            this._entityCollection.geoObjectHandler.add(this.geoObject);
+        }
+
+        for (let i = 0; i < this.childEntities.length; i++) {
+            if (!this.childEntities[i]._batch) {
+                this.childEntities[i]._updateBatch();
+            }
+        }
     }
 
     /**

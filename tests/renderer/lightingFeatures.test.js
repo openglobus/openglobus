@@ -34,7 +34,7 @@ describe("lighting feature switches", () => {
 
     test.each(Object.entries(withProjectors))("%s switches projectors and shadows, all off", (_, create) => {
         const program = create();
-        expect(program._switchMask).toBe(ALL);
+        expect(program._switchMask & ALL).toBe(ALL);
         expect(program._variantMask).toBe(0);
         expect(program._uniforms).toMatchObject(
             Object.fromEntries(Object.entries(lightingFeatureUniforms).map(([n, type]) => [n, { type }]))
@@ -43,7 +43,7 @@ describe("lighting feature switches", () => {
 
     test.each(Object.entries(shadowsOnly))("%s switches shadows only, all off", (_, create) => {
         const program = create();
-        expect(program._switchMask).toBe(LIGHTING_FEATURE_SHADOW_MAPS);
+        expect(program._switchMask & ALL).toBe(LIGHTING_FEATURE_SHADOW_MAPS);
         expect(program._variantMask).toBe(0);
         expect(Object.keys(program._uniforms)).toEqual(expect.arrayContaining(Object.keys(shadowFeatureUniforms)));
         expect(program._uniforms).not.toHaveProperty("u_projectorCount");
