@@ -3,15 +3,9 @@ precision highp float;
 
 #include "../common/qrot.glsl"
 #include "../common/getDepthNearScale.glsl"
+#include "./geo_object_instance.glsl"
 
 in vec3 aVertexPosition;
-in vec3 aRTCPositionHigh;
-in vec3 aRTCPositionLow;
-in vec3 aScale;
-in vec3 aTranslate;
-in float aDispose;
-in vec4 qRot;
-in vec3 aLocalPosition;
 
 uniform vec3 rtcEyePositionHigh;
 uniform vec3 rtcEyePositionLow;
@@ -30,7 +24,10 @@ out float casterDepthOffset;
 
 void main(void) {
 
+    readInstance();
+
     if (aDispose == 0.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
 

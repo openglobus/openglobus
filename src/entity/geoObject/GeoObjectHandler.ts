@@ -1,5 +1,5 @@
 import * as shaders from "../../shaders/geo_object/geo_object";
-import { concatArrays, spliceArray } from "../../utils/shared";
+import { concatArrays, getScaleByDistance, spliceArray } from "../../utils/shared";
 import type { TypedArray } from "../../utils/shared";
 import type { EntityCollection } from "../EntityCollection";
 import { GeoObject } from "./GeoObject";
@@ -14,6 +14,7 @@ import type { Planet } from "../../scene/Planet";
 import type { Scene } from "../../scene/Scene";
 import type { Camera } from "../../camera/Camera";
 import type { ShaderProgram } from "../../webgl/ShaderProgram";
+import type { Entity } from "../Entity";
 import { srgbToLinear } from "../../utils/colorSpace";
 
 export const VERTEX_BUFFER = 0;
@@ -30,6 +31,8 @@ export const TRANSLATE_BUFFER = 10;
 export const LOCALPOSITION_BUFFER = 11;
 
 const OPAQUE_ALPHA_THRESHOLD = 0.999999;
+
+const __tempVec3__ = new Vec3();
 
 function setParametersToArray(
     arr: number[] | TypedArray,
@@ -68,6 +71,14 @@ export class GeoObjectHandler {
     protected _instanceDataMapValues: InstanceData[];
     protected _dataTagUpdateQueue: InstanceData[];
 
+    /**
+     * Batches by their root entities.
+     * @protected
+     * @type {Map<Entity, InstanceData>}
+     */
+    protected _batchMap: Map<Entity, InstanceData>;
+    protected _batches: InstanceData[];
+
     protected _relativeCenter: Vec3;
 
     protected _rtcEyePositionHigh: Float32Array;
@@ -93,13 +104,16 @@ export class GeoObjectHandler {
 
         this._dataTagUpdateQueue = [];
 
+        this._batchMap = new Map<Entity, InstanceData>();
+        this._batches = [];
+
         this._relativeCenter = new Vec3();
 
         this._rtcEyePositionHigh = new Float32Array([0, 0, 0]);
         this._rtcEyePositionLow = new Float32Array([0, 0, 0]);
     }
 
-    protected _isOpaqueAlpha(alpha: number): boolean {
+    public _isOpaqueAlpha(alpha: number): boolean {
         return alpha >= OPAQUE_ALPHA_THRESHOLD;
     }
 
@@ -306,6 +320,10 @@ export class GeoObjectHandler {
         if (tagData) {
             if (object.vertices.length !== tagData._vertexArr.length) {
                 tagData._vertexArr = object.vertices;
+                tagData._meshSphere = object.bsphere;
+                for (let i = 0; i < tagData.geoObjects.length; i++) {
+                    tagData.geoObjects[i].setObject(object);
+                }
                 tagData.setChangedBuffer(VERTEX_BUFFER);
             }
             if (object.normals.length !== tagData._normalsArr.length) {
@@ -321,31 +339,44 @@ export class GeoObjectHandler {
                 tagData.setChangedBuffer(TEXCOORD_BUFFER);
             }
 
-            tagData._colorTextureSrc = object.colorTextureSrc;
-            tagData._normalTextureSrc = object.normalTextureSrc;
-            tagData._ambientOcclusionTextureSrc = object.ambientOcclusionTextureSrc;
-            tagData._metallicRoughnessTextureSrc = object.metallicRoughnessTextureSrc;
-            tagData._colorTextureImage = object.colorTextureImage;
-            tagData._normalTextureImage = object.normalTextureImage;
-            tagData._ambientOcclusionTextureImage = object.ambientOcclusionTextureImage;
-            tagData._metallicRoughnessTextureImage = object.metallicRoughnessTextureImage;
+            tagData.setTextures(object);
 
             tagData.setMaterialProperties(object.ambientOcclusion, object.roughness, object.metallic);
-
-            tagData.loadColorTexture();
-            tagData.loadNormalTexture();
-            tagData.loadAmbientOcclusionTexture();
-            tagData.loadMetallicRoughnessTexture();
 
             this._updateTag(tagData);
             this._instanceDataMapValues = Array.from(this._instanceDataMap.values());
         }
     }
 
+    /**
+     * Returns the data that draws the geo object: the batch of its model, or the instances of its tag.
+     * @protected
+     * @param {GeoObject} geoObject - Geo object of an entity.
+     * @returns {InstanceData | undefined} - Undefined for the first object of a tag.
+     */
+    protected _getTagData(geoObject: GeoObject): InstanceData | undefined {
+        const root = geoObject._objectSrc ? null : geoObject._entity!.getBatchRoot();
+
+        if (!root) {
+            return this._instanceDataMap.get(geoObject.tag);
+        }
+
+        let batch = this._batchMap.get(root);
+
+        if (!batch) {
+            batch = new InstanceData(this);
+            batch._batchRoot = root;
+            this._batchMap.set(root, batch);
+            this._batches.push(batch);
+        }
+
+        return batch;
+    }
+
     protected _addGeoObjectToArray(geoObject: GeoObject) {
         const tag = geoObject.tag;
 
-        let tagData = this._instanceDataMap.get(tag);
+        let tagData = this._getTagData(geoObject);
 
         if (!tagData) {
             tagData = new InstanceData(this);
@@ -355,29 +386,21 @@ export class GeoObjectHandler {
             //
             // Setting instanced data
             tagData._vertexArr = geoObject.vertices;
+            tagData._meshSphere = geoObject.object3d.bsphere;
             tagData._normalsArr = geoObject.normals;
             tagData._indicesArr = geoObject.indices;
             tagData._texCoordArr = geoObject.texCoords;
 
-            tagData._colorTextureSrc = geoObject.object3d.colorTextureSrc;
-            tagData._normalTextureSrc = geoObject.object3d.normalTextureSrc;
-            tagData._ambientOcclusionTextureSrc = geoObject.object3d.ambientOcclusionTextureSrc;
-            tagData._metallicRoughnessTextureSrc = geoObject.object3d.metallicRoughnessTextureSrc;
-            tagData._colorTextureImage = geoObject.object3d.colorTextureImage;
-            tagData._normalTextureImage = geoObject.object3d.normalTextureImage;
-            tagData._ambientOcclusionTextureImage = geoObject.object3d.ambientOcclusionTextureImage;
-            tagData._metallicRoughnessTextureImage = geoObject.object3d.metallicRoughnessTextureImage;
+            tagData.setTextures(geoObject.object3d);
 
             tagData.setMaterialProperties(
                 geoObject.object3d.ambientOcclusion,
                 geoObject.object3d.roughness,
                 geoObject.object3d.metallic
             );
-
-            tagData.loadColorTexture();
-            tagData.loadNormalTexture();
-            tagData.loadAmbientOcclusionTexture();
-            tagData.loadMetallicRoughnessTexture();
+        } else if (geoObject.vertices.length === 0) {
+            const sameTag = tagData.geoObjects.find((other) => other.tag === tag);
+            sameTag && geoObject.setObject(sameTag.object3d);
         }
 
         geoObject._tagDataIndex = tagData.numInstances++;
@@ -460,7 +483,59 @@ export class GeoObjectHandler {
             setParametersToArray([], 0, itemSize, itemSize, x, y, z)
         );
 
-        this._insertInstanceByOpacity(tagData, geoObject._tagDataIndex, this._isOpaqueAlpha(geoObject._color.w));
+        if (!tagData._batchRoot) {
+            this._insertInstanceByOpacity(tagData, geoObject._tagDataIndex, this._isOpaqueAlpha(geoObject._color.w));
+        }
+    }
+
+    /**
+     * Checks that the camera can see the geo objects of a tag, to skip drawing the others.
+     * @protected
+     * @param {InstanceData} tagData - Geo objects that are drawn together.
+     * @param {Camera} camera - The camera that draws, the main one or a depth camera.
+     * @returns {boolean} - False when nothing of the tag gets into the picture.
+     */
+    protected _isTagVisible(tagData: InstanceData, camera: Camera): boolean {
+        const rootSphere = tagData._rootSphere,
+            bodySphere = tagData._bodySphere;
+
+        if (rootSphere.radius < 0) {
+            return false;
+        }
+
+        const mainCamera = this._renderer!.activeCamera,
+            scaleByDistance = this._entityCollection.scaleByDistance,
+            center = rootSphere.center.addRes(this._relativeCenter, __tempVec3__);
+
+        let maxScale = scaleByDistance[3],
+            radius = rootSphere.radius;
+
+        // Only when the layer scales its objects by the distance
+        if (scaleByDistance[0] !== scaleByDistance[1] || scaleByDistance[2] > scaleByDistance[1]) {
+            let near = mainCamera.focusDistance,
+                far = near;
+
+            if (!mainCamera.isOrthographic) {
+                const distance = mainCamera.eye.distance(center);
+                near = distance - rootSphere.radius;
+                far = distance + rootSphere.radius;
+            }
+
+            // Instances have different sizes when their distances are different
+            const minScale = getScaleByDistance(scaleByDistance, near, far);
+            maxScale = getScaleByDistance(scaleByDistance, far, near);
+            radius += (maxScale - minScale) * bodySphere.center.length();
+        }
+
+        radius += maxScale * bodySphere.radius;
+        center.x += maxScale * bodySphere.center.x;
+        center.y += maxScale * bodySphere.center.y;
+        center.z += maxScale * bodySphere.center.z;
+
+        // The near plane of the main camera is placed by the depth of objects that are cut off by it
+        return camera === mainCamera
+            ? camera.frustum.containsSphereSidesOnly(center, radius)
+            : camera.frustum.containsSphere2(center, radius);
     }
 
     //
@@ -537,39 +612,51 @@ export class GeoObjectHandler {
         gl.activeTexture(gl.TEXTURE0);
     }
 
-    public _displayOpaquePASS() {
+    /**
+     * Draws batches and then instances, they have different variants of the program.
+     * @protected
+     * @param {ShaderProgram} sh - Program of the pass.
+     * @param {Function} pass - Draws the data with the given variant.
+     */
+    protected _drawPASS(sh: ShaderProgram, pass: (p: ShaderProgram, tagDataArr: InstanceData[]) => void) {
+        const features = this._renderer!.activeLightingFeatures;
+
+        if (this._batches.length) {
+            pass.call(this, sh.variant(features | shaders.GEO_OBJECT_BATCH), this._batches);
+        }
+
+        if (this._instanceDataMapValues.length) {
+            pass.call(this, sh.variant(features), this._instanceDataMapValues);
+        }
+    }
+
+    public _displayOpaquePASS(p: ShaderProgram, tagDataArr: InstanceData[]) {
         let r = this._renderer!,
-            sh = r.handler.programs.geo_object_deferred,
-            p = sh,
             gl = r.handler.gl!,
             disableCull = this._entityCollection.disableCullFace;
 
-        sh.activate();
+        p.activate();
 
         this._bindCommon(p);
 
         if (disableCull) gl.disable(gl.CULL_FACE);
 
-        for (let i = 0; i < this._instanceDataMapValues.length; i++) {
-            this._instanceDataMapValues[i].drawOpaque(p);
+        for (let i = 0; i < tagDataArr.length; i++) {
+            const tagData = tagDataArr[i];
+            if (this._isTagVisible(tagData, r.activeCamera)) {
+                tagData.drawOpaque(p);
+            }
         }
 
         if (disableCull) gl.enable(gl.CULL_FACE);
     }
 
-    public _displayTransparentPASS() {
+    public _displayTransparentPASS(p: ShaderProgram, tagDataArr: InstanceData[]) {
         let r = this._renderer!,
-            rn = this._scene,
-            //@ts-ignore
-            useAtmos = rn.atmosphereEnabled,
-            sh = (useAtmos ? r.handler.programs.geo_object_woit_atmos : r.handler.programs.geo_object_woit).variant(
-                r.activeLightingFeatures
-            ),
-            p = sh,
             gl = r.handler.gl!,
             disableCull = this._entityCollection.disableCullFace;
 
-        sh.activate();
+        p.activate();
 
         gl.uniform1f(p.uniforms.useReverseDepth, r.activeCamera.reverseDepthActive ? 1.0 : 0.0);
 
@@ -577,54 +664,57 @@ export class GeoObjectHandler {
 
         this._bindCommon(p);
         this._bindForwardParams(p);
-        if (useAtmos) {
+        if ((this._scene as Planet).atmosphereEnabled) {
             this._bindAtmosphereParams(p);
         }
         r.bindLightingFeatures(p);
 
-        for (let i = 0; i < this._instanceDataMapValues.length; i++) {
-            this._instanceDataMapValues[i].drawTransparent(p);
+        for (let i = 0; i < tagDataArr.length; i++) {
+            const tagData = tagDataArr[i];
+            if (this._isTagVisible(tagData, r.activeCamera)) {
+                tagData.drawTransparent(p);
+            }
         }
 
         if (disableCull) gl.enable(gl.CULL_FACE);
     }
 
-    public _displayTransparentForwardPASS() {
-        let r = this._renderer!,
-            sh = r.handler.programs.geo_object_forward.variant(r.activeLightingFeatures),
-            p = sh;
+    public _displayTransparentForwardPASS(p: ShaderProgram, tagDataArr: InstanceData[]) {
+        let r = this._renderer!;
 
-        sh.activate();
+        p.activate();
 
         this._bindCommon(p);
         this._bindForwardParams(p);
         r.bindLightingFeatures(p);
 
-        for (let i = 0; i < this._instanceDataMapValues.length; i++) {
-            this._instanceDataMapValues[i].drawTransparent(p);
+        for (let i = 0; i < tagDataArr.length; i++) {
+            const tagData = tagDataArr[i];
+            if (this._isTagVisible(tagData, r.activeCamera)) {
+                tagData.drawTransparent(p);
+            }
         }
     }
 
-    public _displayForwardPASS() {
-        let r = this._renderer!,
-            sh = r.handler.programs.geo_object_forward.variant(r.activeLightingFeatures),
-            p = sh;
+    public _displayForwardPASS(p: ShaderProgram, tagDataArr: InstanceData[]) {
+        let r = this._renderer!;
 
-        sh.activate();
+        p.activate();
 
         this._bindCommon(p);
         this._bindForwardParams(p);
         r.bindLightingFeatures(p);
 
-        for (let i = 0; i < this._instanceDataMapValues.length; i++) {
-            this._instanceDataMapValues[i].drawForwardAll(p);
+        for (let i = 0; i < tagDataArr.length; i++) {
+            const tagData = tagDataArr[i];
+            if (this._isTagVisible(tagData, r.activeCamera)) {
+                tagData.drawForwardAll(p);
+            }
         }
     }
 
-    protected _depthPASS() {
+    protected _depthPASS(p: ShaderProgram, tagDataArr: InstanceData[]) {
         let r = this._renderer!,
-            sh = r.handler.programs.geo_object_depth,
-            p = sh,
             u = p.uniforms,
             a = p.attributes,
             gl = r.handler.gl!,
@@ -632,7 +722,7 @@ export class GeoObjectHandler {
 
         let cam = r.activeCamera!;
 
-        sh.activate();
+        p.activate();
 
         gl.uniform4f(
             u.uScaleByDistance,
@@ -651,12 +741,19 @@ export class GeoObjectHandler {
 
         gl.uniform1f(u.frustumPickingColor, cam.frustumColorIndex);
 
-        for (let i = 0; i < this._instanceDataMapValues.length; i++) {
-            let tagData = this._instanceDataMapValues[i];
-            // What is seen through a transparent object needs shadows too
+        for (let i = 0; i < tagDataArr.length; i++) {
+            let tagData = tagDataArr[i];
+
+            // No transparent objects here, or the shadow maps end at the glass
+            // and the room behind it is drawn without shadows
+            if (tagData._batchRoot) {
+                this._isTagVisible(tagData, cam) && tagData.drawBatch(p, true, false);
+                continue;
+            }
+
             const instanceCount = tagData._opaqueInstanceCount;
 
-            if (instanceCount === 0) continue;
+            if (instanceCount === 0 || !this._isTagVisible(tagData, cam)) continue;
 
             //
             // Instance individual data
@@ -695,14 +792,18 @@ export class GeoObjectHandler {
 
     public drawDepth() {
         if (this._geoObjects.length && this.pickingEnabled) {
-            this._depthPASS();
+            this._drawPASS(this._renderer!.handler.programs.geo_object_depth, this._depthPASS);
         }
     }
 
-    protected _depthCameraPASS(camera: Camera, casterDepthShare: number, opaqueOnly: boolean) {
+    protected _depthCameraPASS(
+        p: ShaderProgram,
+        tagDataArr: InstanceData[],
+        camera: Camera,
+        casterDepthShare: number,
+        opaqueOnly: boolean
+    ) {
         let r = this._renderer!,
-            sh = r.handler.programs.geo_object_depth_camera,
-            p = sh,
             u = p.uniforms,
             a = p.attributes,
             gl = r.handler.gl!,
@@ -710,12 +811,8 @@ export class GeoObjectHandler {
 
         const mainCamera = r.activeCamera;
         const mainEyeOffset = camera.eye.sub(mainCamera.eye);
-        const rtcEyePosition = camera.eye.sub(this._relativeCenter);
-        Vec3.doubleToTwoFloat32Array(rtcEyePosition, this._rtcEyePositionHigh, this._rtcEyePositionLow);
 
-        this.update();
-
-        sh.activate();
+        p.activate();
 
         gl.uniform4f(
             u.uScaleByDistance,
@@ -734,11 +831,17 @@ export class GeoObjectHandler {
         gl.uniformMatrix4fv(u.projectionMatrix, false, camera.getProjectionMatrix());
         gl.uniformMatrix4fv(u.viewMatrix, false, camera.getViewMatrix());
 
-        for (let i = 0; i < this._instanceDataMapValues.length; i++) {
-            let tagData = this._instanceDataMapValues[i];
+        for (let i = 0; i < tagDataArr.length; i++) {
+            let tagData = tagDataArr[i];
+
+            if (tagData._batchRoot) {
+                this._isTagVisible(tagData, camera) && tagData.drawBatch(p, true, !opaqueOnly);
+                continue;
+            }
+
             const instanceCount = opaqueOnly ? tagData._opaqueInstanceCount : tagData.numInstances;
 
-            if (instanceCount === 0) continue;
+            if (instanceCount === 0 || !this._isTagVisible(tagData, camera)) continue;
 
             gl.bindBuffer(gl.ARRAY_BUFFER, tagData._qRotBuffer!);
             gl.vertexAttribPointer(a.qRot, tagData._qRotBuffer!.itemSize, gl.FLOAT, false, 0, 0);
@@ -774,26 +877,31 @@ export class GeoObjectHandler {
             this._geoObjects.length &&
             (this._entityCollection.receiveProjectors || this._entityCollection.receiveShadows)
         ) {
-            this._depthCameraPASS(camera, casterDepthShare, opaqueOnly);
+            const rtcEyePosition = camera.eye.sub(this._relativeCenter);
+            Vec3.doubleToTwoFloat32Array(rtcEyePosition, this._rtcEyePositionHigh, this._rtcEyePositionLow);
+
+            this.update();
+
+            this._drawPASS(this._renderer!.handler.programs.geo_object_depth_camera, (p, tagDataArr) =>
+                this._depthCameraPASS(p, tagDataArr, camera, casterDepthShare, opaqueOnly)
+            );
         }
     }
 
     public drawPicking() {
         if (this._geoObjects.length && this.pickingEnabled) {
-            this._pickingPASS();
+            this._drawPASS(this._renderer!.handler.programs.geo_object_picking, this._pickingPASS);
         }
     }
 
-    protected _pickingPASS() {
+    protected _pickingPASS(p: ShaderProgram, tagDataArr: InstanceData[]) {
         let r = this._renderer!,
-            sh = r.handler.programs.geo_object_picking,
-            p = sh,
             u = p.uniforms,
             a = p.attributes,
             gl = r.handler.gl!,
             ec = this._entityCollection;
 
-        sh.activate();
+        p.activate();
 
         gl.uniform4f(
             u.uScaleByDistance,
@@ -813,8 +921,19 @@ export class GeoObjectHandler {
         gl.uniformMatrix4fv(u.projectionMatrix, false, r.activeCamera.getProjectionMatrix());
         gl.uniformMatrix4fv(u.viewMatrix, false, r.activeCamera.getViewMatrix());
 
-        for (let i = 0; i < this._instanceDataMapValues.length; i++) {
-            let tagData = this._instanceDataMapValues[i];
+        // The spheres know nothing about the picking scale
+        const s = ec.pickingScale,
+            isScaled = s[0] !== 1 || s[1] !== 1 || s[2] !== 1;
+
+        for (let i = 0; i < tagDataArr.length; i++) {
+            let tagData = tagDataArr[i];
+
+            if (!isScaled && !this._isTagVisible(tagData, r.activeCamera)) continue;
+
+            if (tagData._batchRoot) {
+                tagData.drawBatch(p, true, true);
+                continue;
+            }
 
             //
             // Instance individual data
@@ -862,13 +981,13 @@ export class GeoObjectHandler {
 
     public setQRotArr(tagData: InstanceData, tagDataIndex: number, qRot: Quat) {
         setParametersToArray(tagData._qRotArr, tagDataIndex, 4, 4, qRot.x, qRot.y, qRot.z, qRot.w);
-        tagData.setChangedBuffer(QROT_BUFFER);
+        tagData.setChangedBuffer(QROT_BUFFER, tagDataIndex);
         this._updateTag(tagData);
     }
 
     public setVisibility(tagData: InstanceData, tagDataIndex: number, visibility: boolean) {
         setParametersToArray(tagData._visibleArr, tagDataIndex, 1, 1, visibility ? 1 : 0);
-        tagData.setChangedBuffer(VISIBLE_BUFFER);
+        tagData.setChangedBuffer(VISIBLE_BUFFER, tagDataIndex);
         this._updateTag(tagData);
     }
 
@@ -891,11 +1010,20 @@ export class GeoObjectHandler {
             rtcPositionLow.y,
             rtcPositionLow.z
         );
-        tagData.setChangedBuffer(RTC_POSITION_BUFFER);
+        tagData.setChangedBuffer(RTC_POSITION_BUFFER, tagDataIndex);
         this._updateTag(tagData);
     }
 
     public setRgbaArr(tagData: InstanceData, tagDataIndex: number, rgba: Vec4) {
+        const isOpaque = this._isOpaqueAlpha(rgba.w);
+
+        //
+        // Opaque parts of a batch go first in the index buffer
+        //
+        if (tagData._batchRoot && isOpaque !== this._isOpaqueAlpha(tagData._rgbaArr[tagDataIndex * 4 + 3])) {
+            tagData.setChangedBuffer(INDEX_BUFFER, tagDataIndex);
+        }
+
         setParametersToArray(
             tagData._rgbaArr,
             tagDataIndex,
@@ -906,18 +1034,19 @@ export class GeoObjectHandler {
             srgbToLinear(rgba.z),
             rgba.w
         );
-        const opacityChanged = this._updateInstanceOpacityState(tagData, tagDataIndex, this._isOpaqueAlpha(rgba.w));
-        if (opacityChanged) {
+
+        if (!tagData._batchRoot && this._updateInstanceOpacityState(tagData, tagDataIndex, isOpaque)) {
             this._markPerInstanceBuffersChanged(tagData);
         } else {
-            tagData.setChangedBuffer(RGBA_BUFFER);
+            tagData.setChangedBuffer(RGBA_BUFFER, tagDataIndex);
         }
+
         this._updateTag(tagData);
     }
 
     public setPickingColorArr(tagData: InstanceData, tagDataIndex: number, color: Vec3) {
         setParametersToArray(tagData._pickingColorArr, tagDataIndex, 3, 3, color.x / 255, color.y / 255, color.z / 255);
-        tagData.setChangedBuffer(PICKINGCOLOR_BUFFER);
+        tagData.setChangedBuffer(PICKINGCOLOR_BUFFER, tagDataIndex);
         this._updateTag(tagData);
     }
 
@@ -929,13 +1058,13 @@ export class GeoObjectHandler {
 
     public setScaleArr(tagData: InstanceData, tagDataIndex: number, scale: Vec3) {
         setParametersToArray(tagData._sizeArr, tagDataIndex, 3, 3, scale.x, scale.y, scale.z);
-        tagData.setChangedBuffer(SIZE_BUFFER);
+        tagData.setChangedBuffer(SIZE_BUFFER, tagDataIndex);
         this._updateTag(tagData);
     }
 
     public setTranslateArr(tagData: InstanceData, tagDataIndex: number, translate: Vec3) {
         setParametersToArray(tagData._translateArr, tagDataIndex, 3, 3, translate.x, translate.y, translate.z);
-        tagData.setChangedBuffer(TRANSLATE_BUFFER);
+        tagData.setChangedBuffer(TRANSLATE_BUFFER, tagDataIndex);
         this._updateTag(tagData);
     }
 
@@ -949,8 +1078,20 @@ export class GeoObjectHandler {
             localPosition.y,
             localPosition.z
         );
-        tagData.setChangedBuffer(LOCALPOSITION_BUFFER);
+        tagData.setChangedBuffer(LOCALPOSITION_BUFFER, tagDataIndex);
         this._updateTag(tagData);
+    }
+
+    /**
+     * Joins the meshes of a batch again when one of its parts has got another mesh.
+     * @public
+     * @param {InstanceData} tagData - Data of the geo object.
+     */
+    public updateBatchMesh(tagData: InstanceData) {
+        if (tagData._batchRoot) {
+            tagData.refresh();
+            this._updateTag(tagData);
+        }
     }
 
     protected _updateTag(dataTag: InstanceData) {
@@ -962,7 +1103,8 @@ export class GeoObjectHandler {
 
     public update() {
         for (let i = 0, len = this._dataTagUpdateQueue.length; i < len; i++) {
-            this._dataTagUpdateQueue[i].update();
+            const tagData = this._dataTagUpdateQueue[i];
+            tagData.numInstances && tagData.update();
         }
         this._dataTagUpdateQueue = [];
     }
@@ -987,6 +1129,13 @@ export class GeoObjectHandler {
 
         this._instanceDataMap.clear();
         this._instanceDataMapValues = [];
+
+        for (let i = 0; i < this._batches.length; i++) {
+            this._batches[i].clear();
+        }
+
+        this._batchMap.clear();
+        this._batches = [];
     }
 
     public clear() {
@@ -1000,12 +1149,8 @@ export class GeoObjectHandler {
 
     public setRelativeCenter(c: Vec3) {
         this._relativeCenter.copy(c);
-        for (let i = 0; i < this._instanceDataMapValues.length; i++) {
-            let instanceData = this._instanceDataMapValues[i];
-            let geoObjects = instanceData.geoObjects;
-            for (let j = 0; j < geoObjects.length; j++) {
-                geoObjects[j].updateRTCPosition();
-            }
+        for (let i = 0; i < this._geoObjects.length; i++) {
+            this._geoObjects[i].updateRTCPosition();
         }
     }
 
@@ -1021,7 +1166,7 @@ export class GeoObjectHandler {
         if (this._geoObjects.length) {
             this._updateRTCEyePosition();
             this.update();
-            this._displayForwardPASS();
+            this._drawPASS(this._renderer!.handler.programs.geo_object_forward, this._displayForwardPASS);
         }
     }
 
@@ -1029,23 +1174,34 @@ export class GeoObjectHandler {
         if (this._geoObjects.length) {
             this._updateRTCEyePosition();
             this.update();
-            this._displayOpaquePASS();
+            this._drawPASS(this._renderer!.handler.programs.geo_object_deferred, this._displayOpaquePASS);
         }
     }
 
     public drawTransparent() {
         if (this._geoObjects.length) {
-            this._displayTransparentPASS();
+            const programs = this._renderer!.handler.programs,
+                useAtmos = (this._scene as Planet).atmosphereEnabled;
+
+            this._drawPASS(
+                useAtmos ? programs.geo_object_woit_atmos : programs.geo_object_woit,
+                this._displayTransparentPASS
+            );
         }
     }
 
     public drawTransparentForward() {
         if (this._geoObjects.length) {
-            this._displayTransparentForwardPASS();
+            this._drawPASS(this._renderer!.handler.programs.geo_object_forward, this._displayTransparentForwardPASS);
         }
     }
 
     public add(geoObject: GeoObject) {
+        // The entity has got into another batch or has left it
+        if (geoObject._handler === this && geoObject._tagData !== this._getTagData(geoObject)) {
+            this._removeGeoObject(geoObject);
+        }
+
         if (geoObject._handlerIndex === -1) {
             geoObject._handler = this;
             geoObject._handlerIndex = this._geoObjects.length;
@@ -1068,19 +1224,15 @@ export class GeoObjectHandler {
         }
     }
 
-    public _clearDataTagQueue() {
-        this._dataTagUpdateQueue = [];
-    }
-
     public _removeGeoObject(geoObject: GeoObject) {
         let tagData = geoObject._tagData!;
         let tag = geoObject.tag;
 
-        this._geoObjects.splice(geoObject._handlerIndex, 1);
-        for (let i = geoObject._handlerIndex, len = this._geoObjects.length; i < len; i++) {
-            let gi = this._geoObjects[i];
-            gi._handlerIndex = gi._handlerIndex - 1;
-        }
+        // The last object takes the free place, the order does not matter
+        const last = this._geoObjects[this._geoObjects.length - 1];
+        this._geoObjects[geoObject._handlerIndex] = last;
+        last._handlerIndex = geoObject._handlerIndex;
+        this._geoObjects.pop();
 
         let removeIndex = geoObject._tagDataIndex;
 
@@ -1115,14 +1267,13 @@ export class GeoObjectHandler {
         // dataTag becomes empty, remove it from the rendering
         if (tagData.numInstances === 0) {
             tagData.clear();
-            this._instanceDataMap.delete(tag);
-            for (let i = 0; this._instanceDataMapValues.length; i++) {
-                if (this._instanceDataMapValues[i].numInstances === 0) {
-                    this._instanceDataMapValues.splice(i, 1);
-                    break;
-                }
+            if (tagData._batchRoot) {
+                this._batchMap.delete(tagData._batchRoot);
+                this._batches.splice(this._batches.indexOf(tagData), 1);
+            } else {
+                this._instanceDataMap.delete(tag);
+                this._instanceDataMapValues.splice(this._instanceDataMapValues.indexOf(tagData), 1);
             }
-            this._clearDataTagQueue();
             isEmpty = true;
         }
 
@@ -1131,66 +1282,4 @@ export class GeoObjectHandler {
             this._updateTag(tagData);
         }
     }
-
-    /*
-    public _removeGeoObject(geoObject: GeoObject) {
-
-        let tagData = geoObject._tagData!;
-        let tag = geoObject.tag;
-        let tdi = geoObject._tagDataIndex;
-
-        this._geoObjects.splice(geoObject._handlerIndex, 1);
-        for (let i = geoObject._handlerIndex, len = this._geoObjects.length; i < len; i++) {
-            let gi = this._geoObjects[i];
-            gi._handlerIndex = gi._handlerIndex - 1;
-        }
-
-        if (tdi < tagData._opaqueInstanceCount) {
-            tagData._opaqueInstanceCount--;
-        }
-
-        tagData.geoObjects.splice(tdi, 1);
-        for (let i = tdi, len = tagData.geoObjects.length; i < len; i++) {
-            let gi = tagData.geoObjects[i];
-            gi._tagDataIndex = gi._tagDataIndex - 1;
-        }
-
-        tagData._rgbaArr = spliceArray(tagData._rgbaArr, tdi * 4, 4);
-        tagData._rtcPositionHighArr = spliceArray(tagData._rtcPositionHighArr, tdi * 3, 3);
-        tagData._rtcPositionLowArr = spliceArray(tagData._rtcPositionLowArr, tdi * 3, 3);
-        tagData._qRotArr = spliceArray(tagData._qRotArr, tdi * 4, 4);
-        tagData._pickingColorArr = spliceArray(tagData._pickingColorArr, tdi * 3, 3);
-        tagData._sizeArr = spliceArray(tagData._sizeArr, tdi * 3, 3);
-        tagData._translateArr = spliceArray(tagData._translateArr, tdi * 3, 3);
-        tagData._localPositionArr = spliceArray(tagData._localPositionArr, tdi * 3, 3);
-        tagData._visibleArr = spliceArray(tagData._visibleArr, tdi, 1);
-        tagData.numInstances--;
-
-        geoObject._handlerIndex = -1;
-        geoObject._handler = null;
-
-        geoObject._tagDataIndex = -1;
-        geoObject._tagData = null;
-
-        let isEmpty = false;
-        // dataTag becomes empty, remove it from the rendering
-        if (tagData.numInstances === 0) {
-            tagData.clear();
-            this._instanceDataMap.delete(tag);
-            for (let i = 0; this._instanceDataMapValues.length; i++) {
-                if (this._instanceDataMapValues[i].numInstances === 0) {
-                    this._instanceDataMapValues.splice(i, 1);
-                    break;
-                }
-            }
-            this._clearDataTagQueue();
-            isEmpty = true;
-        }
-
-        if (!isEmpty) {
-            tagData.refresh();
-            this._updateTag(tagData);
-        }
-    }
-    */
 }

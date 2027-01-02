@@ -1,18 +1,15 @@
+#version 300 es
 precision highp float;
 
 #include "../common/qrot.glsl"
 #include "../common/getDepthOffsetScale.glsl"
+#include "./geo_object_instance.glsl"
 
-attribute vec3 aVertexPosition;
-attribute vec3 aRTCPositionHigh;
-attribute vec3 aRTCPositionLow;
-attribute vec3 aPickingColor;
-attribute vec3 aScale;
-attribute vec3 aTranslate;
-attribute float aDispose;
-attribute vec4 qRot;
+in vec3 aVertexPosition;
 
-attribute vec3 aLocalPosition;
+#ifndef USE_BATCH
+in vec3 aPickingColor;
+#endif
 
 uniform vec3 rtcEyePositionHigh;
 uniform vec3 rtcEyePositionLow;
@@ -25,15 +22,22 @@ uniform mat4 projectionMatrix;
 uniform mat4 viewMatrix;
 uniform vec3 pickingScale;
 
-varying vec3 vColor;
+out vec3 vColor;
 
 void main(void) {
 
+    readInstance();
+
     if (aDispose == 0.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
 
+    #ifdef USE_BATCH
+    vColor = getPartTexel(TEXEL_PICKING_COLOR).xyz;
+    #else
     vColor = aPickingColor;
+    #endif
 
     mat4 viewMatrixRTE = viewMatrix;
     viewMatrixRTE[3] = vec4(0.0, 0.0, 0.0, 1.0);

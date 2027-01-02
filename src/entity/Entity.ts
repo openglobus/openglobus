@@ -27,9 +27,17 @@ import type { IStripParams } from "./strip/Strip";
 import type { Vector, VectorEventsType } from "../layer/Vector";
 import type { EntityCollectionNode } from "../quadTree/EntityCollectionNode";
 import { Quat } from "../math/Quat";
-import { clamp, smoothstep } from "../math";
+import { clamp } from "../math";
+import { Box } from "../bv/Box";
+import { Sphere } from "../bv/Sphere";
+import type { NumberArray6 } from "../bv/Sphere";
+import { EMPTY_BOUNDS, extendBounds, isEqualBounds, isSideLeft, transformBounds } from "../bv/bounds";
 
 const __tempVec3__ = new Vec3();
+const __tempQuat__ = new Quat();
+
+// Bounds of an entity without geo objects are a point
+const POINT_BOUNDS: NumberArray6 = [0, 0, 0, 0, 0, 0];
 
 /**
  * Options for creating an {@link Entity}.
@@ -57,6 +65,7 @@ const __tempVec3__ = new Vec3();
  * @property {boolean} [forceGlobalRotation] - Forces the entity to use the same world rotation as its parent.
  * @property {boolean} [forceGlobalScale] - Forces the entity to use the same world scale as its parent.
  * @property {Vec3 | NumberArray3} [localPosition] - Local position offset.
+ * @property {boolean} [batch] - Draws geo objects of the entity and its children with relative position as one mesh.
  */
 export interface IEntityParams {
     name?: string;
@@ -83,6 +92,7 @@ export interface IEntityParams {
     forceGlobalRotation?: boolean;
     forceGlobalScale?: boolean;
     localPosition?: Vec3 | NumberArray3;
+    batch?: boolean;
 }
 
 /**
@@ -115,6 +125,7 @@ export interface IEntityParams {
  * @param {boolean} [options.forceGlobalRotation] - Forces the entity to use the same world rotation as its parent.
  * @param {boolean} [options.forceGlobalScale] - Forces the entity to use the same world scale as its parent.
  * @param {Vec3 | NumberArray3} [options.localPosition] - Local position offset.
+ * @param {boolean} [options.batch] - Draws geo objects of the entity and its children with relative position as one mesh.
  */
 class Entity {
     static __counter__: number = 0;
@@ -304,6 +315,7 @@ class Entity {
 
     public _nodePtr?: EntityCollectionNode;
 
+    protected _batch: boolean;
     protected _relativePosition: boolean;
     protected _pitchRad: number;
     protected _yawRad: number;
@@ -316,6 +328,24 @@ class Entity {
     public _absoluteQRot: Quat;
     protected _useDirectQuaternion: boolean;
     protected _opacity: number | null;
+
+    /**
+     * Box of the geo objects of the entity and its parts along the entity axes, in meters.
+     * Parts are the children with relative position.
+     * @protected
+     * @type {NumberArray6}
+     */
+    protected _localBounds: NumberArray6;
+
+    /**
+     * The same box along the axes of the parent.
+     * @protected
+     * @type {NumberArray6}
+     */
+    protected _parentBounds: NumberArray6;
+
+    protected _bsphere: Sphere | null;
+    protected _bbox: Box | null;
 
     constructor(options: IEntityParams = {}) {
         options.properties = options.properties || {};
@@ -366,6 +396,8 @@ class Entity {
 
         this._independentPicking = options.independentPicking || false;
 
+        this._batch = options.batch || false;
+
         this._relativePosition = options.relativePosition || false;
 
         this._pitchRad = options.pitch || 0;
@@ -373,7 +405,7 @@ class Entity {
         this._rollRad = options.roll || 0;
 
         this._scale = utils.createVec3(options.scale, new Vec3(1, 1, 1));
-        this._absoluteScale = new Vec3();
+        this._absoluteScale = this._scale.clone();
 
         this._qFrame = Quat.IDENTITY;
         this._qRot = Quat.IDENTITY;
@@ -381,6 +413,11 @@ class Entity {
         this._useDirectQuaternion = false;
         this._directQRot = Quat.IDENTITY;
         this._opacity = null;
+
+        this._localBounds = EMPTY_BOUNDS;
+        this._parentBounds = EMPTY_BOUNDS;
+        this._bsphere = null;
+        this._bbox = null;
 
         this._featureConstructorArray = {
             billboard: [Billboard, this.setBillboard],
@@ -458,6 +495,33 @@ class Entity {
     }
 
     /**
+     * Bounding sphere of the geo objects of the entity and its children with relative position, in the scene
+     * coordinates. It is always ready and follows the entity. Does not include `scaleByDistance`.
+     * @public
+     * @type {Sphere}
+     */
+    public get bsphere(): Sphere {
+        if (!this._bsphere) {
+            this._bsphere = new Sphere();
+            this._updateAbsoluteBounds();
+        }
+        return this._bsphere;
+    }
+
+    /**
+     * Bounding box of the same geo objects as in `bsphere`. It is turned together with the entity.
+     * @public
+     * @type {Box}
+     */
+    public get bbox(): Box {
+        if (!this._bbox) {
+            this._bbox = new Box();
+            this._updateAbsoluteBounds();
+        }
+        return this._bbox;
+    }
+
+    /**
      * Sets whether the entity position is relative to its parent.
      * @param {boolean} isRelative - Relative-position flag.
      */
@@ -469,6 +533,7 @@ class Entity {
                 roll = this.getAbsoluteRoll();
 
             this._relativePosition = isRelative;
+            this._updateBatch();
 
             // TODO: probably should use this.rootEntity here.
             if (this.parent) {
@@ -496,6 +561,56 @@ class Entity {
      */
     public get relativePosition(): boolean {
         return this._relativePosition;
+    }
+
+    /**
+     * Sets whether geo objects of the entity and its children with relative position are drawn as one mesh.
+     * It is for models with many parts, the parts still can be picked, moved and changed one by one.
+     * @param {boolean} batch - Batch flag.
+     */
+    public set batch(batch: boolean) {
+        if (batch !== this._batch) {
+            this._batch = batch;
+            this._updateBatch();
+        }
+    }
+
+    /**
+     * Returns whether geo objects of the entity and its children are drawn as one mesh.
+     * @public
+     * @returns {boolean}
+     */
+    public get batch(): boolean {
+        return this._batch;
+    }
+
+    /**
+     * Returns the root entity of the batch that this entity belongs to, null when there is no batch.
+     * @public
+     * @returns {Entity | null} -
+     */
+    public getBatchRoot(): Entity | null {
+        let entity: Entity | null = this;
+        while (entity && !entity._batch) {
+            entity = entity._relativePosition ? entity.parent : null;
+        }
+        return entity;
+    }
+
+    /**
+     * Moves geo objects of the entity and its children to the batch they belong to now.
+     * @protected
+     */
+    protected _updateBatch() {
+        if (this.geoObject && this._entityCollection) {
+            this._entityCollection.geoObjectHandler.add(this.geoObject);
+        }
+
+        for (let i = 0; i < this.childEntities.length; i++) {
+            if (!this.childEntities[i]._batch) {
+                this.childEntities[i]._updateBatch();
+            }
+        }
     }
 
     /**
@@ -978,21 +1093,14 @@ class Entity {
             return 1;
         }
 
-        let s = ec.scaleByDistance,
-            distMetric = 1;
+        let distMetric = 1;
 
         if (ec.scene && ec.scene.renderer) {
             let cam = ec.scene.renderer.activeCamera;
             distMetric = cam.isOrthographic ? cam.focusDistance : cam.eye.distance(this._rootCartesian);
         }
 
-        // the same in geo_object.vert.glsl; `near` is kept positive by createScaleByDistance
-        let scd = clamp(distMetric, s[0], s[1]) / s[0];
-        if (s[2] > s[1]) {
-            scd *= 1 - smoothstep(s[1], s[2], distMetric);
-        }
-
-        return scd * s[3];
+        return utils.getScaleByDistance(ec.scaleByDistance, distMetric);
     }
 
     /**
@@ -1081,11 +1189,34 @@ class Entity {
             for (let i = 0; i < this.childEntities.length; i++) {
                 this.childEntities[i]._updateAbsolutePosition();
             }
+
+            this._updateAbsoluteBounds();
+            this.updateParentBounds();
         }
     }
 
     public _updateAbsolutePosition() {
+        this._updateTransform();
+        this.updateParentBounds();
+    }
+
+    /**
+     * Places the entity and its children in the scene.
+     * @protected
+     * @returns {boolean} - True when the box of the entity has changed.
+     */
+    protected _updateTransform(): boolean {
         let parent = this.parent;
+
+        const scale = this._absoluteScale,
+            prevX = scale.x,
+            prevY = scale.y,
+            prevZ = scale.z,
+            rot = this._absoluteQRot,
+            prevRotX = rot.x,
+            prevRotY = rot.y,
+            prevRotZ = rot.z,
+            prevRotW = rot.w;
 
         if (parent && this._relativePosition) {
             this._scale.mulRes(parent._absoluteScale, this._absoluteScale);
@@ -1127,11 +1258,126 @@ class Entity {
 
         this._applyTransformToFeatures();
 
+        const isScaled = scale.x !== prevX || scale.y !== prevY || scale.z !== prevZ,
+            isTurned = rot.x !== prevRotX || rot.y !== prevRotY || rot.z !== prevRotZ || rot.w !== prevRotW,
+            // The scale works along the scene axes, so an uneven one moves the parts of a turned entity
+            isUneven = isTurned && (scale.x !== scale.y || scale.y !== scale.z);
+
+        let isResized = isScaled;
+
         for (let i = 0, len = this.childEntities.length; i < len; i++) {
-            this.childEntities[i]._updateAbsolutePosition();
+            const child = this.childEntities[i],
+                isChanged = child._updateTransform() || isScaled || isUneven || child.forceGlobalRotation;
+
+            if (isChanged && child._relativePosition) {
+                child._parentBounds = child._getParentBounds();
+                isResized = true;
+            }
         }
 
+        if (isResized) {
+            this._updateLocalBounds();
+        }
+
+        this._updateAbsoluteBounds();
+
         this._updateLonLat();
+
+        return isResized;
+    }
+
+    /**
+     * Finds the box of the entity by its geo object and the ready boxes of its parts.
+     * @protected
+     */
+    protected _updateLocalBounds() {
+        const bounds: NumberArray6 = this.geoObject ? this.geoObject.getBounds(this._absoluteScale) : [...EMPTY_BOUNDS];
+
+        for (let i = 0; i < this.childEntities.length; i++) {
+            extendBounds(bounds, this.childEntities[i]._parentBounds);
+        }
+
+        this._localBounds = bounds[0] <= bounds[3] ? bounds : EMPTY_BOUNDS;
+    }
+
+    /**
+     * Returns the box of the entity along the axes of its parent, the empty one when the entity is not a part of it.
+     * @protected
+     * @returns {NumberArray6} -
+     */
+    protected _getParentBounds(): NumberArray6 {
+        const parent = this.parent;
+
+        if (!parent || !this._relativePosition || this._localBounds === EMPTY_BOUNDS) {
+            return EMPTY_BOUNDS;
+        }
+
+        const q = parent._absoluteQRot,
+            offset = __tempVec3__.copy(this._absoluteLocalPosition).subA(parent._absoluteLocalPosition);
+
+        __tempQuat__.set(-q.x, -q.y, -q.z, q.w).mulVec3Res(offset, offset);
+
+        return transformBounds(this._localBounds, this._qRot, offset);
+    }
+
+    /**
+     * Passes a change of the box to the parents. A part that moves inside of the box does not touch the other parts.
+     * @public
+     * @param {Entity | null} [parent] - Parent that holds the box, for a removed entity it is the previous one.
+     */
+    public updateParentBounds(parent: Entity | null = this.parent) {
+        if (!parent) {
+            return;
+        }
+
+        const prev = this._parentBounds,
+            next = this._getParentBounds();
+
+        if (isEqualBounds(prev, next)) {
+            return;
+        }
+
+        this._parentBounds = next;
+
+        if (parent._localBounds === EMPTY_BOUNDS || isSideLeft(parent._localBounds, prev, next)) {
+            parent._updateLocalBounds();
+        } else {
+            extendBounds(parent._localBounds, next);
+        }
+
+        parent._updateAbsoluteBounds();
+        parent.updateParentBounds();
+    }
+
+    /**
+     * Updates the bounds of the entity and its parents when its geo object has changed.
+     * @public
+     */
+    public updateBounds() {
+        this._updateLocalBounds();
+        this._updateAbsoluteBounds();
+        this.updateParentBounds();
+    }
+
+    /**
+     * Moves the sphere and the box that are in use to the place of the entity.
+     * @protected
+     */
+    protected _updateAbsoluteBounds() {
+        const bounds = this._localBounds === EMPTY_BOUNDS ? POINT_BOUNDS : this._localBounds;
+
+        if (this._bsphere) {
+            this._bsphere.setFromBounds(bounds);
+            this._absoluteQRot.mulVec3Res(this._bsphere.center, this._bsphere.center).addA(this._absoluteCartesian);
+        }
+
+        if (this._bbox) {
+            const vertices = this._bbox.vertices;
+            this._bbox.setFromBoundsArr(bounds);
+            for (let i = 0; i < vertices.length; i++) {
+                this._absoluteQRot.mulVec3Res(vertices[i], vertices[i]).addA(this._absoluteCartesian);
+            }
+        }
     }
 
     protected _applyTransformToFeatures() {
@@ -1410,6 +1656,7 @@ class Entity {
         this.geoObject.setVisibility(this._visibility);
         this._opacity != null && this.geoObject.setOpacity(this._opacity);
         this._entityCollection && this._entityCollection.geoObjectHandler.add(geoObject);
+        this.updateBounds();
         return geoObject;
     }
 
@@ -1471,12 +1718,19 @@ class Entity {
      */
     public appendChild(entity: Entity) {
         entity._entityCollection = this._entityCollection;
+
         if (!entity._independentPicking) {
             entity._pickingColor = this._pickingColor;
         }
+
         entity.parent = this;
         this.childEntities.push(entity);
-        this._entityCollection && this._entityCollection.appendChildEntity(entity);
+
+        if (this._entityCollection) {
+            this._entityCollection.appendChildEntity(entity);
+        } else {
+            entity._updateAbsolutePosition();
+        }
     }
 
     /**

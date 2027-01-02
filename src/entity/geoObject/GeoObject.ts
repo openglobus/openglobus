@@ -3,6 +3,7 @@ import { Entity } from "../Entity";
 import { Quat } from "../../math/Quat";
 import { Vec3, type NumberArray3 } from "../../math/Vec3";
 import { Vec4, type NumberArray4 } from "../../math/Vec4";
+import type { NumberArray6 } from "../../bv/Sphere";
 import { GeoObjectHandler } from "./GeoObjectHandler";
 import { InstanceData } from "./InstanceData";
 import { Object3d } from "../../Object3d";
@@ -325,6 +326,37 @@ class GeoObject {
      */
     public setObject(object: Object3d) {
         this._object3d = object;
+        this._entity && this._entity.updateBounds();
+        this._tagData && this._handler && this._handler.updateBatchMesh(this._tagData);
+    }
+
+    /**
+     * Returns the box of the mesh with the given scale, along the axes of the object.
+     * @public
+     * @param {Vec3} scale - Scale of the object.
+     * @returns {NumberArray6} Bounds [minX, minY, minZ, maxX, maxY, maxZ].
+     */
+    public getBounds(scale: Vec3): NumberArray6 {
+        const vertices = this._object3d.bbox.vertices,
+            a = vertices[0],
+            b = vertices[6],
+            t = this._translate,
+            ax = a.x * scale.x + t.x,
+            ay = a.y * scale.y + t.y,
+            az = a.z * scale.z + t.z,
+            bx = b.x * scale.x + t.x,
+            by = b.y * scale.y + t.y,
+            bz = b.z * scale.z + t.z;
+
+        // A negative scale swaps the corners
+        return [
+            Math.min(ax, bx),
+            Math.min(ay, by),
+            Math.min(az, bz),
+            Math.max(ax, bx),
+            Math.max(ay, by),
+            Math.max(az, bz)
+        ];
     }
 
     /**
@@ -333,7 +365,10 @@ class GeoObject {
      */
     public setObjectSrc(src: string) {
         this._objectSrc = src;
-        this._handler && this._handler.setObjectSrc(src, this.tag);
+        if (this._handler) {
+            this._handler.add(this);
+            this._handler.setObjectSrc(src, this.tag);
+        }
     }
 
     /**
@@ -376,6 +411,7 @@ class GeoObject {
     public setTranslate3v(translate: Vec3) {
         this._translate.copy(translate);
         this._handler && this._handler.setTranslateArr(this._tagData!, this._tagDataIndex, translate);
+        this._entity && this._entity.updateBounds();
     }
 
     public getTranslate(): Vec3 {

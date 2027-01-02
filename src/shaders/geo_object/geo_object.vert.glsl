@@ -3,21 +3,19 @@ precision highp float;
 
 #include "../common/qrot.glsl"
 #include "../common/getDepthOffsetScale.glsl"
+#include "./geo_object_instance.glsl"
 
 in vec3 aVertexPosition;
 in vec3 aVertexNormal;
 
-in vec3 aRTCPositionHigh;
-in vec3 aRTCPositionLow;
-
-in vec4 aColor;
-in vec3 aScale;
-in vec3 aTranslate;
-in float aDispose;
 in float aUseTexture;
 in vec2 aTexCoord;
-in vec4 qRot;
-in vec3 aLocalPosition;
+
+#ifdef USE_BATCH
+out vec3 materialProperties;
+#else
+in vec4 aColor;
+#endif
 
 uniform vec4 uScaleByDistance;
 uniform float uFocusDistance;
@@ -42,11 +40,20 @@ out vec2 vTexCoords;
 
 void main(void) {
 
+    readInstance();
+
     if (aDispose == 0.0) {
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
         return;
     }
 
+    #ifdef USE_BATCH
+    vColor = getPartTexel(TEXEL_COLOR);
+    materialProperties = getPartTexel(TEXEL_MATERIAL).xyz;
+    #else
     vColor = aColor;
+    #endif
+
     vTexCoords = aTexCoord;
 
     mat4 viewMatrixRTE = viewMatrix;

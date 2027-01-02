@@ -89,6 +89,11 @@ export class Gltf {
         return result;
     }
 
+    /**
+     * Creates entities of the model. A root entity with more than one part is a batch, see `Entity.batch`.
+     * @public
+     * @returns {Entity[]} - Root entities.
+     */
     public toEntities(): Entity[] {
         const result: Entity[] = [];
         for (const scene of this.gltf.gltf.scenes) {
@@ -100,11 +105,29 @@ export class Gltf {
                 if (nodeData.mesh === undefined && nodeData.children === undefined) {
                     continue;
                 }
-                result.push(this._nodeToEntity(nodeData));
+                const entity = this._nodeToEntity(nodeData);
+                entity.batch = this._hasManyParts(entity);
+                result.push(entity);
             }
         }
 
         return result;
+    }
+
+    /**
+     * Returns true at the second part, without going through the whole hierarchy.
+     */
+    private _hasManyParts(root: Entity): boolean {
+        const entities = [root];
+        let numParts = 0;
+        while (entities.length > 0) {
+            const entity = entities.pop()!;
+            if (entity.geoObject && ++numParts > 1) {
+                return true;
+            }
+            entities.push(...entity.childEntities);
+        }
+        return false;
     }
 
     private _nodeToEntity(node: GltfNode, parent?: Entity): Entity {

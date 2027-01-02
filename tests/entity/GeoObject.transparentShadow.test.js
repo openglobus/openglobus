@@ -15,6 +15,7 @@ function createCollection(...opacities) {
         uniforms: {},
         attributes: {},
         activate: () => {},
+        variant: () => program,
         drawElementsInstanced: (mode, count, type, offset, instances) => draws.push(instances)
     };
     const renderer = {

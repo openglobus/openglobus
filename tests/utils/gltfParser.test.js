@@ -75,4 +75,18 @@ describe("Gltf", () => {
 
         expect(new GeoObject({ object3d }).getOpacity()).toBeCloseTo(opacity, 5);
     });
+
+    test("makes a batch of a model with several parts, a model of one part stays instanced", () => {
+        const data = triangle([1, 1, 1, 1]);
+
+        // A house with a door, and a stone beside it
+        data.gltf.scenes = [{ nodes: [0, 2] }];
+        data.gltf.nodes = [{ name: "house", mesh: 0, children: [1] }, { name: "door", mesh: 0 }, { name: "stone", mesh: 0 }];
+
+        const [house, stone] = new Gltf(data).toEntities();
+        const door = house.childEntities[0].childEntities.find((entity) => entity.name === "door");
+
+        expect([house, door, stone].map((entity) => entity.batch)).toEqual([true, false, false]);
+        expect(door.getBatchRoot()).toBe(house);
+    });
 });

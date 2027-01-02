@@ -581,6 +581,21 @@ class Frustum {
     }
 
     /**
+     * Returns true if the sphere is between the side planes of the frustum, near and far planes are ignored.
+     * @public
+     * @param {Vec3} center - Sphere center.
+     * @param {number} radius - Sphere radius.
+     * @returns {boolean} `true` when the sphere passes the side planes.
+     */
+    public containsSphereSidesOnly(center: Vec3, radius: number): boolean {
+        let r = -radius;
+        if (center.dotArr(this._f[0]) + this._f[0][3] <= r) return false;
+        if (center.dotArr(this._f[1]) + this._f[1][3] <= r) return false;
+        if (center.dotArr(this._f[2]) + this._f[2][3] <= r) return false;
+        return center.dotArr(this._f[3]) + this._f[3][3] > r;
+    }
+
+    /**
      * Returns true if the box intersects or is inside the frustum.
      * @public
      * @param {Box} box - Bounding box.

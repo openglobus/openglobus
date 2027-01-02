@@ -42,6 +42,34 @@ class Sphere {
     }
 
     /**
+     * Grows the sphere to hold another one.
+     * @public
+     * @param {Vec3} center - Center of the other sphere.
+     * @param {number} radius - Radius of the other sphere.
+     */
+    public extend(center: Vec3, radius: number) {
+        const distance = this.center.distance(center);
+
+        if (distance + radius <= this.radius) {
+            return;
+        }
+
+        if (distance + this.radius <= radius) {
+            this.center.copy(center);
+            this.radius = radius;
+            return;
+        }
+
+        const grown = (distance + this.radius + radius) * 0.5,
+            t = (grown - this.radius) / distance;
+
+        this.center.x += (center.x - this.center.x) * t;
+        this.center.y += (center.y - this.center.y) * t;
+        this.center.z += (center.z - this.center.z) * t;
+        this.radius = grown;
+    }
+
+    /**
      * Sets bounding sphere coordinates by ellipsoid geodetic extend.
      * @param {Ellipsoid} ellipsoid - Ellipsoid.
      * @param {Extent} extent - Geodetic extent.

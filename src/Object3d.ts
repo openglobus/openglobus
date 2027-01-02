@@ -4,6 +4,9 @@ import { Vec3 } from "./math/Vec3";
 import type { NumberArray3 } from "./math/Vec3";
 import { DEGREES_DOUBLE, MAX, MIN, RADIANS_HALF } from "./math";
 import { Mat4 } from "./math/Mat4";
+import { Box } from "./bv/Box";
+import { Sphere } from "./bv/Sphere";
+import type { NumberArray6 } from "./bv/Sphere";
 import { Obj } from "./utils/objParser";
 import type { IObjGeometry } from "./utils/objParser";
 import { getColorSpace, SRGB } from "./utils/colorSpace";
@@ -16,21 +19,6 @@ function getColor(color?: number[] | TypedArray | string): Float32Array {
     }
     return new Float32Array([1, 1, 1, 1]);
 }
-
-// function getColor3v(color?: NumberArray3 | TypedArray | string): Float32Array {
-//     let res = new Float32Array([1.0, 1.0, 1.0]);
-//     if (color instanceof Array) {
-//         res[0] = color[0];
-//         res[1] = color[1];
-//         res[2] = color[2];
-//     } else if (typeof color === "string") {
-//         let c = htmlColorToFloat32Array(color);
-//         res[0] = c[0];
-//         res[1] = c[1];
-//         res[2] = c[2];
-//     }
-//     return res;
-// }
 
 interface IObject3dParams {
     name?: string;
@@ -83,7 +71,21 @@ class Object3d {
     public metallicRoughnessTextureSrc: string | null;
     public metallicRoughnessTextureImage: HTMLImageElement | null;
 
-    public center: Vec3;
+    public center!: Vec3;
+
+    /**
+     * Bounding box of the mesh, in the mesh coordinates.
+     * @public
+     * @type {Box}
+     */
+    public bbox!: Box;
+
+    /**
+     * Bounding sphere of the mesh, in the mesh coordinates.
+     * @public
+     * @type {Sphere}
+     */
+    public bsphere!: Sphere;
 
     constructor(data: IObject3dParams = {}) {
         this._name = data.name || "noname";
@@ -127,7 +129,7 @@ class Object3d {
             Object3d.centering(this._vertices);
         }
 
-        this.center = Object3d.getCenter(this._vertices);
+        this._updateBounds();
 
         if (data.indices) {
             this._indices = data.indices;
@@ -141,7 +143,30 @@ class Object3d {
         }
     }
 
-    static getCenter(verts: number[]): Vec3 {
+    /**
+     * Finds the bounds of the mesh again. A tag keeps the bounds of the mesh it has uploaded, so new ones are made.
+     * @protected
+     */
+    protected _updateBounds() {
+        const bounds = Object3d.getBounds(this._vertices);
+
+        this.bbox = new Box(bounds);
+        this.bsphere = new Sphere();
+        this.bsphere.setFromBounds(bounds);
+        this.center = this.bsphere.center.clone();
+    }
+
+    /**
+     * Returns the bounds of mesh vertices, zeros for an empty mesh.
+     * @public
+     * @param {number[]} verts - Mesh vertices.
+     * @returns {NumberArray6} Bounds [minX, minY, minZ, maxX, maxY, maxZ].
+     */
+    static getBounds(verts: number[]): NumberArray6 {
+        if (verts.length === 0) {
+            return [0, 0, 0, 0, 0, 0];
+        }
+
         let min_x = MAX,
             min_y = MAX,
             min_z = MAX,
@@ -161,7 +186,12 @@ class Object3d {
             if (z > max_z) max_z = z;
         }
 
-        return new Vec3(min_x + (max_x - min_x) * 0.5, min_y + (max_y - min_y) * 0.5, min_z + (max_z - min_z) * 0.5);
+        return [min_x, min_y, min_z, max_x, max_y, max_z];
+    }
+
+    static getCenter(verts: number[]): Vec3 {
+        const b = Object3d.getBounds(verts);
+        return new Vec3(b[0] + (b[3] - b[0]) * 0.5, b[1] + (b[4] - b[1]) * 0.5, b[2] + (b[5] - b[2]) * 0.5);
     }
 
     static centering(verts: number[]) {
@@ -201,6 +231,7 @@ class Object3d {
 
     public centering(): this {
         Object3d.centering(this._vertices);
+        this._updateBounds();
         return this;
     }
 
@@ -220,11 +251,13 @@ class Object3d {
             this._normals[i + 1] = n.y;
             this._normals[i + 2] = n.z;
         }
+        this._updateBounds();
         return this;
     }
 
     public scale(s: Vec3): this {
         Object3d.scale(this._vertices, s);
+        this._updateBounds();
         return this;
     }
 
@@ -234,6 +267,7 @@ class Object3d {
             this._vertices[i + 1] += v.y;
             this._vertices[i + 2] += v.z;
         }
+        this._updateBounds();
         return this;
     }
 
@@ -1046,6 +1080,12 @@ class Object3d {
     }
 
     public merge(other: Object3d): Object3d {
+        this._append(other);
+        this._updateBounds();
+        return this;
+    }
+
+    protected _append(other: Object3d) {
         const offset = this._vertices.length / 3;
 
         let temp = this._vertices.length;
@@ -1073,16 +1113,15 @@ class Object3d {
         }
 
         this._numVertices = this._vertices.length / 3;
-
-        return this;
     }
 
     static merge(objects: Object3d[], maxSize?: number): Object3d {
         let res = new Object3d();
         let size = maxSize ? maxSize : objects.length;
         for (let i = 0; i < size; i++) {
-            res.merge(objects[i]);
+            res._append(objects[i]);
         }
+        res._updateBounds();
         return res;
     }
 }

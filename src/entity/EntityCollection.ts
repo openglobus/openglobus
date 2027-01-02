@@ -727,7 +727,8 @@ class EntityCollection {
 
     protected _removeEntity(entity: Entity) {
         if (entity.parent) {
-            let arr = entity.parent.childEntities;
+            const parent = entity.parent;
+            let arr = parent.childEntities;
             for (let i = 0, len = arr.length; i < len; i++) {
                 if (arr[i].isEqual(entity)) {
                     arr.splice(i, 1);
@@ -735,6 +736,11 @@ class EntityCollection {
                 }
             }
             entity.parent = null;
+            entity.updateParentBounds(parent);
+
+            if (entity._pickingColor === parent._pickingColor) {
+                entity._pickingColor = new Vec3();
+            }
         } else {
             this._entities.splice(entity._entityCollectionIndex, 1);
             this.reindexEntitiesArray(entity._entityCollectionIndex);
